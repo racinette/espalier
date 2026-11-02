@@ -76,11 +76,14 @@ export function readObjects(root: string, objects: string[]): Map<string, Buffer
 /**
  * The object id each working-tree file would have, with the repository's own
  * filters applied, so a line-ending conversion is not mistaken for an edit.
+ * Paths given on stdin are read from the top level, unlike arguments, so git
+ * runs there and a root nested in its repository prefixes its own paths.
  */
 export function hashFiles(root: string, paths: string[]): Map<string, string> {
   const hashes = new Map<string, string>();
   if (paths.length === 0) return hashes;
-  const output = git(root, ["hash-object", "--stdin-paths"], `${paths.join("\n")}\n`).toString("utf8").trim().split("\n");
+  const [top, prefix = ""] = git(root, ["rev-parse", "--show-toplevel", "--show-prefix"]).toString("utf8").split("\n");
+  const output = git(top!, ["hash-object", "--stdin-paths"], `${paths.map((file) => prefix + file).join("\n")}\n`).toString("utf8").trim().split("\n");
   paths.forEach((file, index) => hashes.set(file, output[index]!));
   return hashes;
 }

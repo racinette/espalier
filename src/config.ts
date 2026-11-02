@@ -158,18 +158,20 @@ export function parseLintConfig(value: unknown): Config["lint"] {
 
 /**
  * Reads and validates a repository's configuration. A base revision is read
- * with `ignoreVersionRecords`: it predates the change being checked, so it
- * may still carry the removed `pin` or `version`, which mean nothing now.
- * docs/LOCKS.MD "Checking against a base revision".
+ * with `ignoreRemoved`: it predates the change being checked, so it may still
+ * carry the removed `pin`, `version`, `build.guidanceMode` or `build.inline`,
+ * which mean nothing now. A base that sets `build.guidanceMode` predates
+ * locks, so none were in force there. docs/LOCKS.MD "Checking against a base
+ * revision".
  */
-export function loadConfig(explicit: string | undefined, cwd: string, options: { ignoreVersionRecords?: boolean } = {}): Config {
+export function loadConfig(explicit: string | undefined, cwd: string, options: { ignoreRemoved?: boolean } = {}): Config {
   const configPath = locateConfig(explicit, cwd);
   const root = path.dirname(configPath);
   const { values } = readConfigFile(configPath);
 
   for (const key of Object.keys(values)) {
     if (key === "version" || key === "pin") {
-      if (options.ignoreVersionRecords === true) continue;
+      if (options.ignoreRemoved === true) continue;
       // Removed version records, named so the fix is obvious. docs/CONFIG.MD.
       fail("config_unknown_key", `${key} has been removed: a repository no longer records an espalier version. Delete the line, or run espalier migrate`);
     }
@@ -238,14 +240,14 @@ export function loadConfig(explicit: string | undefined, cwd: string, options: {
       fail("config_invalid_value", "build must be a mapping");
     }
     const entries = build as Record<string, unknown>;
-    if ("inline" in entries) {
+    if ("inline" in entries && options.ignoreRemoved !== true) {
       fail("config_unknown_key", "build.inline has been removed; run espalier migrate to use the ESPALIER.mjs fold export");
     }
-    if ("guidanceMode" in entries) {
+    if ("guidanceMode" in entries && options.ignoreRemoved !== true) {
       fail("config_unknown_key", "build.guidanceMode has been removed; run espalier migrate, which turns fixed into `locked = true` on the espalier root's ESPALIER.mjs");
     }
     for (const key of Object.keys(entries)) {
-      if (!KNOWN_BUILD.has(key)) {
+      if (!KNOWN_BUILD.has(key) && !(options.ignoreRemoved === true && (key === "inline" || key === "guidanceMode"))) {
         fail("config_unknown_key", `unknown configuration key "build.${key}"`);
       }
     }

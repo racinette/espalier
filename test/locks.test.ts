@@ -210,6 +210,54 @@ test("a base still recording a version is read, and a revision that is not there
   }
 });
 
+test("a base from before locks is read without its removed keys, and adding a lock is a change", async () => {
+  const before = `root: espalier\nignoreFiles: []\nskip: []\nbuild:\n  guidanceMode: fixed\n  inline: false\n`;
+  assert.deepEqual(await compare({ "espalier/main.ts.mjs": RULE, "main.ts": "" }, (put) => {
+    put("espalier.config.yaml", `root: espalier\nignoreFiles: []\nskip: []\n`);
+    put("espalier/main.ts.mjs", `${RULE}// edited\n`);
+  }, before), []);
+  assert.deepEqual(await compare({ "espalier/main.ts.mjs": RULE, "main.ts": "" }, (put) => {
+    put("espalier.config.yaml", `root: espalier\nignoreFiles: []\nskip: []\n`);
+    put("espalier/ESPALIER.mjs", "export const locked = true;\n");
+  }, before), ["lock_changed espalier/ESPALIER.mjs"]);
+});
+
+test("a root nested in its repository compares its own files", async () => {
+  const top = mkdtempSync(path.join(os.tmpdir(), "espalier-locks-"));
+  const root = path.join(top, "contracts");
+  try {
+    const put = (name: string, contents: string) => {
+      mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
+      writeFileSync(path.join(root, name), contents);
+    };
+    put("espalier.config.yaml", `root: espalier\nignoreFiles: []\nskip: []\n`);
+    put(".espalierignore", ".git\n");
+    put("espalier/frozen.sql.mjs", 'export const description = "x"; export const guidance = ""; export const frozen = true;\n');
+    put("espalier/sealed/ESPALIER.mjs", "export const sealed = true;\n");
+    put("espalier/sealed/[name=a+].ts.mjs", RULE);
+    put("espalier/main.ts.mjs", `${RULE}export const locked = true;\n`);
+    put("frozen.sql", "create table a;\n");
+    put("sealed/a.ts", "");
+    put("main.ts", "");
+    writeFileSync(path.join(top, "README"), "");
+    git(top, "init", "-q");
+    git(top, "add", "-A");
+    git(top, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "base");
+    assert.deepEqual(await check({ cwd: root, jobs: 1, base: "HEAD" }), []);
+    put("frozen.sql", "create table b;\n");
+    put("sealed/b.ts", "");
+    put("espalier/main.ts.mjs", `${RULE}export const locked = true; // edited\n`);
+    const issues = await check({ cwd: root, jobs: 1, base: "HEAD" });
+    assert.deepEqual(issues.filter((issue) => CHECKS.includes(issue.code)).map((issue) => `${issue.code} ${issue.path}`).sort(), [
+      "frozen_file_changed frozen.sql",
+      "locked_module_changed espalier/main.ts.mjs",
+      "sealed_collection_changed sealed/b.ts",
+    ]);
+  } finally {
+    rmSync(top, { recursive: true, force: true });
+  }
+});
+
 const MIGRATIONS = {
   "espalier/migrations/[num=0000][ord=00]_[table=a+].sql.mjs": `${RULE}export const groups = { set: { by: ["num", "table"], description: "a set", guidance: "" } };\n`,
   "espalier/migrations/0001[ord=00]_users.sql.mjs": 'export const instanceOf = "[num=0000][ord=00]_[table=a+].sql.mjs"; export const description = "users"; export const guidance = ""; export const frozen = true;\n',
