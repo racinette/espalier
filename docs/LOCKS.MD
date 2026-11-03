@@ -203,7 +203,7 @@ consults git, and its answer depends on the working tree alone.
 | `locked_module_changed` | a locked module, or a repository file it imports, changed; or a locked module was removed |
 | `locked_directory_changed` | a module was added to a locked directory |
 | `lock_changed` | a `locked` export was added, removed or changed |
-| `untraceable_import` | a locked module imports a computed path |
+| `untraceable_import` | a locked module, or a repository file it imports, imports a computed path: an expression, or a template with a substitution |
 | `frozen_file_changed` | a file frozen at the base changed, or was removed or renamed |
 | `sealed_collection_changed` | a file joined or left a collection sealed at the base |
 

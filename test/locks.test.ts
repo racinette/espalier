@@ -161,6 +161,34 @@ test("a locked module that imports a computed path is reported, since nothing ca
   assert.deepEqual(issues, ["locked_module_changed espalier/src/core/http.ts.mjs", "untraceable_import espalier/src/core/http.ts.mjs"]);
 });
 
+test("a template with a substitution is a computed path, and one without is a literal", async () => {
+  const importing = (template: string) => ({
+    "espalier/main.ts.mjs": `${RULE}export const locked = true; const name = "a"; export const load = () => import(\`${template}\`);\n`,
+    "tools/data-a.mjs": "export const value = 1;\n",
+    ".espalierignore": "tools/\n",
+    "main.ts": "",
+  });
+  assert.deepEqual(await compare(importing("../tools/data-${name}.mjs"), () => {}), ["untraceable_import espalier/main.ts.mjs"]);
+  assert.deepEqual(await compare(importing("../tools/data-a.mjs"), (put) => {
+    put("tools/data-a.mjs", "export const value = 2;\n");
+  }), ["locked_module_changed tools/data-a.mjs"]);
+});
+
+test("import.meta imports nothing, in a locked module or in a file it imports", async () => {
+  const base = {
+    "espalier/direct.ts.mjs": `${RULE}export const locked = true; export const here = import.meta.url;\n`,
+    "espalier/indirect.ts.mjs": `import "../tools/helper.mjs"; ${RULE}export const locked = true;\n`,
+    "tools/helper.mjs": "export const here = import.meta.url;\n",
+    ".espalierignore": "tools/\n",
+    "direct.ts": "",
+    "indirect.ts": "",
+  };
+  assert.deepEqual(await compare(base, () => {}), []);
+  assert.deepEqual(await compare(base, (put) => {
+    put("tools/helper.mjs", "export const here = import.meta.dirname;\n");
+  }), ["locked_module_changed tools/helper.mjs"]);
+});
+
 test("the addons module counts as part of every locked rule", async () => {
   const config = `root: espalier\nignoreFiles: []\nskip: []\naddons: tools/addons.mjs\n`;
   const base = {

@@ -245,8 +245,11 @@ function closure(entry: string, root: string, extra: string[] = []): Closure {
       continue;
     }
     for (const found of imports) {
+      // The lexer lists `import.meta` beside the imports, and it imports nothing.
+      if (found.type === "import-meta") continue;
       const specifier = found.specifier;
-      if (specifier === undefined || specifier === null) {
+      // A template with a substitution comes back as a glob, not a path.
+      if (specifier === undefined || (found.type === "dynamic" && found.glob)) {
         untraceable = true;
         continue;
       }
