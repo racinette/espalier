@@ -1,0 +1,56 @@
+{
+  "exit": 1,
+  "issues": [
+    {
+      "path": "app/dashboard/@b/page.tsx",
+      "code": "missing_required_file"
+    },
+    {
+      "path": "app/dashboard/@c/default.tsx",
+      "code": "missing_required_file"
+    }
+  ],
+  "explain": {
+    "app/dashboard/@c/page.tsx": {
+      "exit": 0,
+      "object": {
+        "rule": "app/[segment](0..)/@[slot]/page.tsx.mjs",
+        "captures": {
+          "segment": [
+            "dashboard",
+            "@c"
+          ],
+          "slot": "c"
+        },
+        "inherited": [
+          {
+            "rule": "app/[segment](0..)/page.tsx.mjs"
+          }
+        ],
+        "recursive": {
+          "contract": "app/[segment](0..)/",
+          "instance": "app/dashboard/@c/"
+        }
+      }
+    },
+    "app/dashboard/@a/": {
+      "exit": 0,
+      "object": {
+        "prefix": "app/dashboard/@a/",
+        "recursive": {
+          "contract": "app/[segment](0..)/",
+          "instance": null,
+          "child": "app/[segment](0..)/@[slot]/",
+          "level": true
+        }
+      }
+    }
+  },
+  "ownership": {
+    "app/dashboard/@a/default.tsx": "app/[segment](0..)/@[slot]/default.tsx.mjs",
+    "app/dashboard/@b/default.tsx": "app/[segment](0..)/@[slot]/default.tsx.mjs",
+    "app/dashboard/@b/layout.tsx": "app/[segment](0..)/layout.tsx.mjs",
+    "app/dashboard/@c/page.tsx": "app/[segment](0..)/@[slot]/page.tsx.mjs",
+    "app/dashboard/page.tsx": "app/[segment](0..)/page.tsx.mjs"
+  }
+}

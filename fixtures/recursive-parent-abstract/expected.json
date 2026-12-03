@@ -1,0 +1,61 @@
+{
+  "exit": 1,
+  "issues": [
+    {
+      "path": "routes/",
+      "code": "undeclared_instance",
+      "message": "this directory matches the abstract contract `routes/[segment](0..)/` and is not declared; declare it with `export const instanceOf = \"[segment](0..)\";` in `espalier/routes/ESPALIER.mjs`, or see `espalier help instances`",
+      "metadata": {
+        "contract": "routes/[segment](0..)/"
+      }
+    },
+    {
+      "path": "routes/orders/",
+      "code": "undeclared_instance",
+      "message": "this directory matches the abstract contract `routes/[segment](0..)/` and is not declared; declare it in `espalier/routes/orders/ESPALIER.mjs`, or see `espalier help instances`"
+    }
+  ],
+  "again": {
+    "apply": "after",
+    "exit": 1,
+    "issues": [
+      {
+        "path": "routes/orders/",
+        "code": "undeclared_instance",
+        "message": "this directory matches the abstract contract `routes/[segment](0..)/` and is not declared; declare it in `espalier/routes/orders/ESPALIER.mjs`, or see `espalier help instances`"
+      }
+    ]
+  },
+  "explain": {
+    "routes/": {
+      "exit": 0,
+      "object": {
+        "prefix": "routes/",
+        "recursive": {
+          "contract": "routes/[segment](0..)/",
+          "instance": "routes/",
+          "declaredBy": null,
+          "parent": "routes/"
+        }
+      }
+    },
+    "routes/route.ts": {
+      "exit": 0,
+      "object": {
+        "rule": "routes/[segment](0..)/route.ts.mjs",
+        "captures": {
+          "segment": []
+        }
+      }
+    }
+  },
+  "ownership": {
+    "routes/index.ts": "routes/index.ts.mjs",
+    "routes/orders/route.ts": "routes/[segment](0..)/route.ts.mjs",
+    "routes/orders/schema.ts": "routes/[segment](0..)/schema.ts.mjs",
+    "routes/referrals/route.ts": "routes/[segment](0..)/route.ts.mjs",
+    "routes/referrals/schema.ts": "routes/[segment](0..)/schema.ts.mjs",
+    "routes/route.ts": "routes/[segment](0..)/route.ts.mjs",
+    "routes/schema.ts": "routes/[segment](0..)/schema.ts.mjs"
+  }
+}

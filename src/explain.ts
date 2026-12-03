@@ -145,7 +145,8 @@ export async function explain(options: ExplainOptions, reporter: Reporter): Prom
     // "Instances are occupied directories".
     const step = found.instance === undefined ? null : recursiveStep(espalier, target, repository.visible);
     // The directory holding a contract that reaches it is a level of it, and
-    // an ordinary directory too: its own files are required as authored.
+    // an ordinary directory too: its own files are required as authored, and
+    // those refining the contract's where it is an instance.
     // docs/MATCHING.MD "The parent as a level".
     const level = found.node.levelOf === undefined ? null : recursiveStep(espalier, target, repository.visible);
     const instances = new Map<string, boolean>();
@@ -161,6 +162,15 @@ export async function explain(options: ExplainOptions, reporter: Reporter): Prom
       return known;
     };
     const required = new Set(requiredUnder(found.node));
+    // A level's module or directory refining one of the contract's demands
+    // what it declares only where the level is an instance.
+    const refinement = (relative: string): boolean => {
+      const contract = found.node.levelOf;
+      const first = relative.split("/")[0];
+      return contract !== undefined && [...found.node.children].some(([key, child]) =>
+        (child.display === first || child.name === first) && child.refines !== undefined && contract.children.has(key));
+    };
+    const demanded = (relative: string): boolean => level === null || level.instance !== null || !refinement(relative);
 
     // Beneath a child that leads back the contract's rules apply again, so
     // they are declared there too, through the way back as the rule tree
@@ -191,7 +201,7 @@ export async function explain(options: ExplainOptions, reporter: Reporter): Prom
         description: visit.node.rule!.module.description,
         guidance: visit.node.rule!.module.guidance.trim(),
         referenceImplementation: visit.node.rule!.module.referenceImplementation,
-        required: required.has(visit.at) && inInstance(`${prefix}${visit.shown}`),
+        required: required.has(visit.at) && inInstance(`${prefix}${visit.shown}`) && demanded(visit.at),
         ...((groups) => groups.length > 0 ? { groups: groups.map(({ grouping, members, guidance, abstract, sealed }) => ({
           name: grouping.name, by: grouping.by, description: grouping.description, guidance,
           ...(abstract ? { abstract: true as const } : {}),
@@ -215,7 +225,7 @@ export async function explain(options: ExplainOptions, reporter: Reporter): Prom
       captures: found.captures,
       rules,
       map: mapEntries(espalier, found.node, found.path).map((entry) =>
-        entry.required !== true || entry.path.endsWith("/") || inInstance(`${prefix}${entry.path}`) ? entry : relaxed(entry)),
+        entry.required !== true || entry.path.endsWith("/") || (inInstance(`${prefix}${entry.path}`) && demanded(entry.path)) ? entry : relaxed(entry)),
       closedSet: closedSet(target),
       // Named for the reason a generated document names them: the sentence
       // above is absolute, and a boundary the reader can see has to be one the

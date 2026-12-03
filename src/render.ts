@@ -659,7 +659,9 @@ export function mapEntries(
       ...(nodeFrozen(espalier, visit.node, absolute) ? { frozen: true } : {}),
       ...(nodeSealed(espalier, visit.node, absolute) ? { sealed: true } : {}),
       required:
-        visit.node.instanceOf !== undefined ? !visit.node.optional : directory || (visit.node.segment.dynamic && visit.node.rule?.module.optional !== false)
+        visit.node.instanceOf !== undefined ? !visit.node.optional
+        : visit.node.declaredLevel !== undefined ? !visit.node.declaredLevel.optional
+        : directory || (visit.node.segment.dynamic && visit.node.rule?.module.optional !== false)
           ? null
           : visit.node.rule?.module.optional !== true,
       // The declaration's rank and back-references, as ownership sees them;
@@ -1404,10 +1406,10 @@ function addingInstances(name: string, directory: boolean, abstract: boolean, le
  * and under an abstract contract each instance is declared first.
  * docs/cli/build/README.MD "Recursive directories".
  */
-function addingSteps(name: string, holder: string, abstract: boolean, level: number, zero = false): string[] {
+function addingSteps(name: string, holder: string, abstract: boolean, level: number, zero = false, declared = false): string[] {
   const where = holder === "" ? "in this project" : `beneath ${codeSpan(`${holder}/`)}`;
   const admitted = zero
-    ? `${holder === "" ? "The project root" : codeSpan(`${holder}/`)} is a ${codeSpan(`${name}/`)} level itself, and a directory at any depth ${where} that the layout does not name is one more.`
+    ? `${holder === "" ? "The project root" : codeSpan(`${holder}/`)} is a ${codeSpan(`${name}/`)} level itself${declared ? ", declared an instance of it" : ""}, and a directory at any depth ${where} that the layout does not name is one more.`
     : `A directory at any depth ${where} that the layout does not name is one more ${codeSpan(`${name}/`)} level.`;
   const complete = "One that holds any of the contract's files is an instance and needs every file the contract requires";
   return [
@@ -1599,10 +1601,18 @@ function renderSections(espalier: Espalier, point: Placement, level: number, doc
           const own = documents.below.includes(at) ? `, in ${codeSpan(`${shown}/${documents.filename}`)}` : "";
           return `- ${codeSpan(`${shown}/`)}${described}${own}`;
         });
+        const holder = [point.path, shownAt(espalier, point, prefix.slice(0, -1) || point.at).text].filter(Boolean).join("/");
+        // The directory holding a `(0..)` contract, declared an instance of
+        // it, is listed first. docs/INSTANCES.MD "Declaring the parent".
+        const declaredLevel = recursive && parent?.declaredLevel !== undefined;
+        if (declaredLevel) {
+          const doc = espalier.nodes.get(prefix.slice(0, -1));
+          const described = doc?.description == null ? "" : ` — ${doc.description}`;
+          items.unshift(`- ${holder === "" ? "the project root" : codeSpan(`${holder}/`)}${described}, the directory holding it`);
+        }
         if (items.length > 0 || abstract) blocks.push(items.length === 0 ? "No instances are declared yet." : `Concrete instances:\n${items.join("\n")}`);
         if (recursive) {
-          const holder = [point.path, shownAt(espalier, point, prefix.slice(0, -1) || point.at).text].filter(Boolean).join("/");
-          blocks.push(...addingSteps(node!.display, holder, abstract, level + 1, node!.segment.zero === true));
+          blocks.push(...addingSteps(node!.display, holder, abstract, level + 1, node!.segment.zero === true, declaredLevel));
         } else {
           blocks.push(...addingInstances(node!.display, true, abstract, level + 1));
         }
@@ -1852,7 +1862,16 @@ function directoryProse(espalier: Espalier, point: Placement, documents: Documen
   if (doc === null) return [];
   const blocks: string[] = [];
   const step = espalier.steps.get(point.at);
-  if (step?.child !== undefined) {
+  const declaredLevel = point.node?.declaredLevel;
+  const zero = point.node?.levelOf;
+  if (declaredLevel !== undefined && zero !== undefined) {
+    // The directory holding a `(0..)` contract, declared an instance of it.
+    // docs/cli/build/README.MD "Recursive directories".
+    const contract = codeSpan(`${[point.at, zero.display].filter(Boolean).join("/")}/`);
+    blocks.push(declaredLevel.optional
+      ? `An instance of ${contract} at depth zero, declared optional: it may be absent, and once it exists it holds every file the contract requires, beside its own.`
+      : `An instance of ${contract} at depth zero, declared: it must exist and hold every file the contract requires, beside its own.`);
+  } else if (step?.child !== undefined) {
     // One of a contract's children that leads back, at its real path.
     // docs/cli/build/README.MD "Recursive directories".
     const guided = (espalier.nodes.get(step.child)?.body.trim() ?? "") !== "" || contractRules(espalier, step.child);

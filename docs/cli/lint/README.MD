@@ -272,7 +272,11 @@ never reports it. A partial run reports only directories inside the scope.
 
 `undeclared_instance` — an abstract contract admits this file, or this
 directory reported with a trailing slash, and no instance declares it. The
-message names the module to write; `metadata.contract` is the contract's
+message names the module to write, and for the directory holding an abstract
+`[name](0..)` contract, reported as `.` at the project root, or a child that
+leads back to one with `{name}(0..)`, the `instanceOf` line it needs; see
+[Declaring the parent](../../INSTANCES.MD#declaring-the-parent).
+`metadata.contract` is the contract's
 declaration, `clients/[provider].ts` or `app/[route]/`. The path
 is owned, so the contract's own checks still run. An abstract grouping
 reports a group no module declares the same way, on the group's directory,

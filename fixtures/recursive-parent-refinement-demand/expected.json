@@ -1,0 +1,53 @@
+{
+  "exit": 0,
+  "issues": [],
+  "again": {
+    "apply": "after",
+    "exit": 1,
+    "issues": [
+      {
+        "path": "routes/queries.ts",
+        "code": "missing_required_file"
+      },
+      {
+        "path": "routes/present.ts",
+        "code": "missing_required_file"
+      },
+      {
+        "path": "routes/route.ts",
+        "code": "missing_required_file"
+      }
+    ]
+  },
+  "explain": {
+    "routes/": {
+      "exit": 0,
+      "object": {
+        "prefix": "routes/",
+        "recursive": {
+          "contract": "routes/[segment](0..)/",
+          "instance": null,
+          "declaredBy": null,
+          "parent": "routes/"
+        }
+      }
+    },
+    "routes/markets/route.ts": {
+      "exit": 0,
+      "object": {
+        "rule": "routes/[segment](0..)/route.ts.mjs",
+        "captures": {
+          "segment": [
+            "markets"
+          ]
+        }
+      }
+    }
+  },
+  "ownership": {
+    "routes/markets/present.ts": "routes/[segment](0..)/present.ts.mjs",
+    "routes/markets/queries.ts": "routes/[segment](0..)/queries.ts.mjs",
+    "routes/markets/route.ts": "routes/[segment](0..)/route.ts.mjs",
+    "routes/markets/schema.ts": "routes/[segment](0..)/schema.ts.mjs"
+  }
+}

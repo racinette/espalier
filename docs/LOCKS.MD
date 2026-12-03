@@ -206,13 +206,13 @@ anything do directory modules speak, in this order:
 Under `[segment](0..)` the directory holding the contract is a level of it,
 and the order holds there with nothing on the way: for a file the contract
 owns in the parent, refined there or not, the contract's directory module
-speaks first, then the parent's and the ones above it. In one of the
-contract's own directories at depth zero, a directory module of the parent's
-directory that refines it speaks first, then the contract's directory, its
-module, and the parent. The parent's own files, which no rule of the contract
-owns, hear only the parent and the directories above it. This last part is
-provisional: whether a statement on the contract's module reaches the
-parent's own files is not decided, and for now it does not.
+speaks first, then the parent's and the ones above it, and so it does where
+the parent is [declared an instance](INSTANCES.MD#declaring-the-parent). In
+one of the contract's own directories at depth zero, a directory module of
+the parent's directory that refines it speaks first, then the contract's
+directory, its module, and the parent. The parent's own files, which no rule
+of the contract owns, hear only the parent and the directories above it: a
+statement on the contract's module never reaches them.
 
 A statement about one real directory is more specific than the contract's
 statement about all of them. Elsewhere the order is interleaved: a directory,
@@ -232,7 +232,7 @@ each.
 
 | Sealed | Its members |
 |---|---|
-| the contract's directory module | one collection: every file beneath every directory the contract reaches, owned or not, path directories included; the files directly in the directory holding a `[segment]+` contract are not among them, and under `[segment](0..)` only the files the contract owns there are, never the parent's own (provisional) |
+| the contract's directory module | one collection: every file beneath every directory the contract reaches, owned or not, path directories included; the files directly in the directory holding a `[segment]+` contract are not among them, and under `[segment](0..)` only the files the contract owns there are, never the parent's own |
 | one of the contract's own directories, such as `[segment]+/components/` or a child that leads back, `[segment](0..)/@[slot]/` | one collection for each real directory it matches, everything beneath it included, levels reached through its way back too |
 | a rule of the contract | the files it owns in all instances, so no instance is added or removed |
 | a declared instance or a path directory | every file beneath that repository directory, nested instances included, as one collection named by its real path |

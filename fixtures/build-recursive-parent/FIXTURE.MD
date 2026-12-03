@@ -8,8 +8,9 @@ explain/README.MD "Beneath a recursive directory".
 zero: `app/page.tsx` and `app/blog/[slug]/page.tsx` are owned by the one
 `page.tsx` rule, with `segment: []` and `segment: ["blog", "[slug]"]`.
 `app/layout.tsx.mjs` refines the contract's optional layout and makes it
-required at the root alone, so `app/layout.tsx` is owned by the parent's
-module with the contract's in its inherited chain; `app/dashboard/layout.tsx`
+required at the root alone, where the root is an instance, as it is here, so
+`app/layout.tsx` is owned by the parent's module with the contract's in its
+inherited chain; `app/dashboard/layout.tsx`
 stays the contract's and optional. `app/globals.css.mjs` is the parent's own.
 `app/api/` holds no file of the contract and is a path directory.
 

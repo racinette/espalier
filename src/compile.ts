@@ -387,6 +387,14 @@ export interface TrieNode {
    */
   levelOf?: TrieNode;
   /**
+   * The directory holding a `[name](0..)` contract, declared an instance of it
+   * by its own directory module, which names the contract's segment in
+   * `instanceOf`: it must exist unless `optional`, and its declaration
+   * occupies it. `module` is that directory module, espalier-relative.
+   * docs/INSTANCES.MD "Declaring the parent".
+   */
+  declaredLevel?: { optional: boolean; module: string };
+  /**
    * A module or directory the parent of a `[name](0..)` contract writes, at
    * depth zero, with the name of one of the contract's own: the contract's
    * node it refines. A refined directory's children are only the ones it
@@ -1285,12 +1293,16 @@ export async function compile(root: string, espalierRoot: string, skip: string[]
 
   const ways = planWayBacks(trie, nodes);
   checkRecursiveDirectories(trie, nodes, ways);
-  const { steps, independents } = planSteps(trie, nodes, entries, ways);
+  const levels = planLevels(trie, nodes);
+  const { steps, independents } = planSteps(trie, nodes, entries, ways, levels);
   for (const [at, step] of steps) {
     if (step.declared) modules.get(`${at}/${nodes.get(at)!.source ?? NODE_DESCRIPTION}`)!.contract = `${step.child ?? step.contract}/${NODE_DESCRIPTION}`;
   }
+  for (const [at, contractAt] of levels) {
+    modules.get(at === "" ? nodes.get(at)!.source ?? NODE_DESCRIPTION : `${at}/${nodes.get(at)!.source ?? NODE_DESCRIPTION}`)!.contract = `${contractAt}/${NODE_DESCRIPTION}`;
+  }
   markAbstract(trie, nodes);
-  materializeInstances(trie, nodes, steps, independents);
+  materializeInstances(trie, nodes, steps, independents, levels);
   for (const { modulePath, grouping } of extensions) {
     if (grouping.extends !== null) continue;
     fail("module_invalid_export", `${modulePath}: \`groups.${grouping.name}\` has no \`by\`; only a rule restating an inherited one leaves it out, to add to the inherited grouping of that name`);
@@ -1765,14 +1777,11 @@ function planWayBacks(root: TrieNode, docs: Map<string, NodeDoc>): Set<string> {
       if (above.some((segment) => segment !== null && captureNames(segment).includes(name!))) continue;
       fail("unbound_backreference", `${module}: "${part}" leads back to a recursive directory "[${name}]+" or "[${name}](0..)", and none encloses it; a way back names a contract it stands beneath`, { name });
     }
-    const contract = above[enclosing]!;
     const contractAt = parts.slice(0, enclosing + 1).join("/");
-    const shape = contract.zero === true ? `{${name}}(0..)` : `{${name}}+`;
+    // Its repetition says whether the child is a level, whatever the
+    // contract's says about the directory holding it.
     if (range !== undefined && range !== "0..") {
-      fail("malformed_placeholder", `${module}: "${part}" is not a way back: one takes "+" or "(0..)", whichever ${contract.source} takes, and so is written "${shape}"`);
-    }
-    if ((range === "0..") !== (contract.zero === true)) {
-      fail("malformed_placeholder", `${module}: "${part}" leads back to ${contract.source}, which ${contract.zero === true ? "reaches the directory holding it" : "matches one directory or more"}; a way back takes whichever the contract takes, so it is written "${shape}"`);
+      fail("malformed_placeholder", `${module}: "${part}" is not a way back: one takes "+", for the directories beneath the child, or "(0..)", for the child itself as well, and so is written "{${name}}+" or "{${name}}(0..)"`);
     }
     if (index === enclosing + 1) {
       fail("malformed_placeholder", `${module}: "${part}" stands directly in ${contractAt}/, which already contains itself; a way back stands in one of its child directories`);
@@ -1802,9 +1811,12 @@ function planWayBacks(root: TrieNode, docs: Map<string, NodeDoc>): Set<string> {
       if (depth === enclosing) leading = child;
       node = child;
     }
+    if (node.wayBack !== undefined) {
+      fail("multiple_recursive_placeholders", `${module}: ${parts.slice(0, index).join("/")}/ holds two ways back, "${node.wayBack.display}" and "${part}", and a directory holds at most one`, { left: node.wayBack.display, right: part });
+    }
     node.leadsBack = leading!;
     node.wayBack = { ...emptyNode(part, parseSegment(part, module)), directory: true };
-    if (contract.zero === true) node.levelOf = leading!;
+    if (range === "0..") node.levelOf = leading!;
     ways.add(at);
   }
   return ways;
@@ -1843,6 +1855,56 @@ function checkRecursiveDirectories(root: TrieNode, docs: Map<string, NodeDoc>, w
 }
 
 /**
+ * The directories that hold a `[name](0..)` contract and declare themselves an
+ * instance of it, with `instanceOf` naming its segment in their own directory
+ * module: the contract's level of depth zero, declared. Each is marked, and
+ * returned with the contract's directory as authored. A directory holding a
+ * `[name]+` contract is never one of its levels, and one naming another
+ * segment than the contract it holds names nothing it can be; both are
+ * refused, as are a placeholder on the way and a declaration inside a named
+ * instance, as for any declaration at depth. A directory holding no contract
+ * is left to `planSteps`. docs/INSTANCES.MD "Declaring the parent".
+ */
+function planLevels(root: TrieNode, docs: Map<string, NodeDoc>): Map<string, string> {
+  const levels = new Map<string, string>();
+  const isDirectoryNode = (node: TrieNode): boolean => node.children.size > 0 || node.directory === true;
+  for (const [at, doc] of docs) {
+    const reference = doc.instanceOf;
+    if (reference === undefined || !isRecursiveReference(reference) || reference.includes("/")) continue;
+    const parts = at.split("/").filter(Boolean);
+    let node: TrieNode | undefined = root;
+    for (const part of parts) node = node === undefined ? undefined : [...node.children.values()].find((child) => child.display === part && isDirectoryNode(child));
+    const contract = node === undefined ? undefined : [...node.children.values()].find((child) => child.segment.repeat === true);
+    if (contract === undefined) continue;
+    const module = at === "" ? doc.source ?? NODE_DESCRIPTION : `${at}/${doc.source ?? NODE_DESCRIPTION}`;
+    const contractAt = at === "" ? contract.display : `${at}/${contract.display}`;
+    const holder = at === "" ? "the project root" : `${at}/`;
+    if (contract.segment.zero !== true) {
+      fail("invalid_instance", `${module}: ${holder} holds ${contractAt}/, which matches one directory or more, so ${holder} is never one of its levels and cannot be declared an instance of it; only a contract written "[${captureNames(contract.segment)[0]}](0..)" reaches the directory holding it`);
+    }
+    if (canonicalName(parseSegment(reference, module)) !== canonicalName(contract.segment)) {
+      fail("invalid_instance", `${module}: instanceOf names ${reference}, and the contract ${holder} holds is ${contractAt}/; the directory holding a contract declares itself an instance of that one, instanceOf = "${contract.display}"`);
+    }
+    for (const part of parts) {
+      const segment = parseSegment(part, module);
+      if (segment.dynamic || segment.resolved) {
+        fail("invalid_instance", `${module}: "${part}" is a placeholder on the way to a declaration of ${contract.display}; a directory with that name is written ${quoteName(part)}, and one declaration for a family of directories is not supported`);
+      }
+    }
+    for (let depth = 1; depth < parts.length; depth += 1) {
+      const above = parts.slice(0, depth).join("/");
+      const named = docs.get(above)?.instanceOf;
+      if (named !== undefined && !isRecursiveReference(named)) {
+        fail("invalid_instance", `${module}: declares an instance of ${contract.display} inside the named instance ${above}/, which is not supported yet`);
+      }
+    }
+    node!.declaredLevel = { optional: doc.optional === true, module };
+    levels.set(at, contractAt);
+  }
+  return levels;
+}
+
+/**
  * The static directories a recursive contract's rule tree names beside the
  * contract or beneath one of its declarations, classified by what the rule
  * tree holds beneath each: a declared instance, which exports `instanceOf`;
@@ -1857,7 +1919,7 @@ function checkRecursiveDirectories(root: TrieNode, docs: Map<string, NodeDoc>, w
  * instances are materialized. docs/INSTANCES.MD "Declaring an instance at
  * depth", docs/MATCHING.MD "Leading back to the contract".
  */
-function planSteps(root: TrieNode, docs: Map<string, NodeDoc>, entries: string[], ways: ReadonlySet<string>): { steps: Map<string, StepDirectory>; independents: Set<TrieNode> } {
+function planSteps(root: TrieNode, docs: Map<string, NodeDoc>, entries: string[], ways: ReadonlySet<string>, levels: ReadonlyMap<string, string>): { steps: Map<string, StepDirectory>; independents: Set<TrieNode> } {
   const steps = new Map<string, StepDirectory>();
   const independents = new Set<TrieNode>();
   const join = (at: string, name: string): string => at === "" ? name : `${at}/${name}`;
@@ -1908,7 +1970,8 @@ function planSteps(root: TrieNode, docs: Map<string, NodeDoc>, entries: string[]
   // Declarations: directory modules naming a recursive directory by segment.
   const declarations = new Map<string, string>();
   for (const [at, doc] of docs) {
-    if (doc.instanceOf === undefined || !isRecursiveReference(doc.instanceOf)) continue;
+    // The directory holding the contract it names is its level of depth zero.
+    if (doc.instanceOf === undefined || !isRecursiveReference(doc.instanceOf) || levels.has(at)) continue;
     const module = moduleOf(at);
     const segment = doc.instanceOf.slice(doc.instanceOf.lastIndexOf("/") + 1);
     if (doc.instanceOf.includes("/")) {
@@ -1972,11 +2035,6 @@ function planSteps(root: TrieNode, docs: Map<string, NodeDoc>, entries: string[]
     const contractAt = join(parent.at, contract.display);
     const placeholder = parent.at.split("/").filter(Boolean).find((part) => parseSegment(part, contractAt).dynamic || parseSegment(part, contractAt).resolved);
     const zero = contract.segment.zero === true;
-    // Provisional: the parent is a level with no directory of its own beside
-    // the contract to declare it in. docs/MATCHING.MD "The parent as a level".
-    if (zero && docs.get(contractAt)?.abstract === true) {
-      fail("malformed_node_description", `${moduleOf(contractAt)}: \`abstract\` asks every instance to be declared, and ${contract.display} makes ${parent.at === "" ? "the project root" : `${parent.at}/`} one of its levels, which has no directory of its own to declare it in; \`abstract\` on a contract that reaches its parent is not supported yet`);
-    }
     if (docs.get(contractAt)?.abstract === true && placeholder !== undefined) {
       fail("malformed_node_description", `${moduleOf(contractAt)}: \`abstract\` asks every instance to be declared, and a declaration needs a path with no placeholder; "${placeholder}" is one`);
     }
@@ -2191,11 +2249,12 @@ function markAbstract(root: TrieNode, docs: Map<string, NodeDoc>): void {
 }
 
 /** Compile named instances into one effective tree, keeping source rule identity. */
-function materializeInstances(root: TrieNode, docs: Map<string, NodeDoc>, steps: ReadonlyMap<string, StepDirectory>, independents: ReadonlySet<TrieNode>): void {
+function materializeInstances(root: TrieNode, docs: Map<string, NodeDoc>, steps: ReadonlyMap<string, StepDirectory>, independents: ReadonlySet<TrieNode>, levels: ReadonlyMap<string, string>): void {
   // Directory metadata ordinarily does not declare structure. An instance does.
-  // A declaration at depth is a step, which planning has placed.
+  // A declaration at depth is a step, and a declared parent of a `(0..)`
+  // contract its level of depth zero, which planning has placed.
   for (const [at, doc] of docs) {
-    if (!doc.instanceOf || steps.has(at)) continue;
+    if (!doc.instanceOf || steps.has(at) || levels.has(at)) continue;
     let node = root;
     const parts = at.split("/");
     for (const part of parts) {

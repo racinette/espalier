@@ -295,11 +295,16 @@ its owner and the contract's rule first in `inherited`:
 "recursive":{"contract":"app/[segment](0..)/","instance":"app/","declaredBy":null,"parent":"app/"}
 ```
 
-The parent's prefix answer draws its own children, the contract among them,
-and its rules are required as authored, whether or not it is an instance. The
-human form says what the parent is, and when it is not occupied, that it
-becomes an instance once it holds one of the contract's files; inside it, one
-of the contract's directories names it the same way:
+The parent's prefix answer draws its own children, the contract among them.
+Its own rules are required as authored, whether or not it is an instance; a
+rule refining one of the contract's is required only where the parent is an
+instance, and is otherwise `required: false` and drawn without ❗. A parent
+[declared an instance](../../INSTANCES.MD#declaring-the-parent) is one
+wherever it exists: `instance` is the parent and `declaredBy` its directory
+module, such as `app/ESPALIER.mjs`. The human form says what the parent is,
+and when it is not occupied, that it becomes an instance once it holds one of
+the contract's files; inside it, one of the contract's directories names it
+the same way:
 
 ```text
 $ espalier explain app/
@@ -310,6 +315,9 @@ app/
   instance of it, occupied by the contract's files.
 ```
 
+A declared parent reads `…: an instance of it, declared in app/ESPALIER.mjs,
+which needs every file the contract requires.`
+
 For a name in the parent that nothing owns, what is declared there is the
 parent's children and the contract's.
 
@@ -317,14 +325,15 @@ A child directory that [leads back to the
 contract](../../MATCHING.MD#leading-back-to-the-contract), such as a slot
 `app/dashboard/@a/` beneath `app/[segment](0..)/@[slot]/{segment}(0..)/`,
 adds `child` to `recursive`: the child's directory as authored, with a
-trailing slash. Under `{name}(0..)` the child is a level of the contract, and
+trailing slash. Under `{name}(0..)` the child is a level of the contract,
+whatever the contract's own repetition: `recursive` adds `level: true`, and
 `instance` is the child itself when the contract's files occupy it, or null;
 under `{name}+` it is the level the child is in. A file the contract owns
 beneath the child is answered with the array down to its level, the child's
 name included, and its own `recursive` names that level:
 
 ```json
-"recursive":{"contract":"app/[segment](0..)/","instance":"app/dashboard/@a/","declaredBy":null,"child":"app/[segment](0..)/@[slot]/"}
+"recursive":{"contract":"app/[segment](0..)/","instance":"app/dashboard/@a/","declaredBy":null,"child":"app/[segment](0..)/@[slot]/","level":true}
 ```
 
 The child's prefix answer draws the child's own entries, the way back among

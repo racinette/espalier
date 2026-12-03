@@ -628,14 +628,14 @@ export async function create(options: CreateOptions, reporter: Reporter): Promis
   const directory = isDirectoryOwnership(directoryAnswer) ? directoryAnswer : null;
   const directorySpelling = /[\\/]$/.test(displayTarget);
 
-  const refuseUndeclared = (contract: string, declare: string): never =>
-    fail("invalid_create_target", `${options.target} matches the abstract contract \`${contract}\` and is not declared; declare it in \`${repository.config.espalierRoot}/${declare}\` first, or see \`espalier help instances\``, {
+  const refuseUndeclared = (contract: string, declare: string, line?: string): never =>
+    fail("invalid_create_target", `${options.target} matches the abstract contract \`${contract}\` and is not declared; declare it ${line === undefined ? "" : `with \`${line}\` `}in \`${repository.config.espalierRoot}/${declare}\` first, or see \`espalier help instances\``, {
       path: target, contract, declare: `${repository.config.espalierRoot}/${declare}`,
     });
 
   if (fileOwner !== null && (directory === null || !directorySpelling)) {
     const blocking = fileOwner.undeclared?.[0];
-    if (blocking !== undefined) refuseUndeclared(`${blocking.contract}/`, blocking.module ?? `${blocking.path}/ESPALIER.mjs`);
+    if (blocking !== undefined) refuseUndeclared(`${blocking.contract}/`, blocking.module ?? `${blocking.path}/ESPALIER.mjs`, blocking.line);
     if (fileOwner.rule.module.abstract) refuseUndeclared(fileOwner.rule.pattern, `${target}.mjs`);
     const chain = structuralChecks(fileOwner.rule, target, fileOwner.captures);
     for (const { rule, captures } of chain) {
@@ -659,7 +659,13 @@ export async function create(options: CreateOptions, reporter: Reporter): Promis
 
   if (directory !== null) {
     const blocking = directory.undeclared?.[0];
-    if (blocking !== undefined) refuseUndeclared(`${blocking.contract}/`, blocking.module ?? `${blocking.path}/ESPALIER.mjs`);
+    if (blocking !== undefined) refuseUndeclared(`${blocking.contract}/`, blocking.module ?? `${blocking.path}/ESPALIER.mjs`, blocking.line);
+    // The directory holding an abstract `(0..)` contract is created as an
+    // instance of it, so it is declared first. docs/INSTANCES.MD "Declaring the parent".
+    const zero = directory.node.levelOf;
+    if (zero?.abstract === true && directory.node.leadsBack === undefined && directory.node.declaredLevel === undefined) {
+      refuseUndeclared(`${[directory.path, zero.display].filter(Boolean).join("/")}/`, [directory.path, "ESPALIER.mjs"].filter(Boolean).join("/"), `export const instanceOf = ${JSON.stringify(zero.display)};`);
+    }
     const excluded = repository.ungoverned(target, true);
     if (excluded !== null) {
       fail("invalid_create_target", `${options.target} is excluded by ${excluded}`, {
@@ -722,7 +728,9 @@ function directoryInstance(repository: Repository, target: string): string[] {
   const step = recursiveStep(repository.espalier, target, repository.visible);
   if (step === null) return [];
   if (step.parent === `${target}/` || (target === "" && step.parent === "")) {
-    return [`  the directory holding ${step.contract}, and its level of depth zero, created as an instance of it`];
+    return [step.declaredBy === null
+      ? `  the directory holding ${step.contract}, and its level of depth zero, created as an instance of it`
+      : `  the directory holding ${step.contract}, and its level of depth zero, declared an instance of it in ${repository.config.espalierRoot}/${step.declaredBy}`];
   }
   return [step.declaredBy === null
     ? `  a level of ${step.contract}, created as an instance of it`

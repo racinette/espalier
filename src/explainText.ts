@@ -310,7 +310,7 @@ function stepLine(step: RecursiveStep, prefix: string): string {
   // docs/cli/explain/README.MD "Beneath a recursive directory".
   if (step.child !== undefined) {
     const lead = `A directory of ${step.child}, which leads back to ${step.contract}`;
-    if (step.contract.endsWith("(0..)/")) {
+    if (step.level === true) {
       return step.instance === null
         ? `${lead}: a level of it as well, which becomes an instance once it holds one of the contract's files.`
         : `${lead}: a level of it as well, and an instance of it, occupied by the contract's files.`;
@@ -321,7 +321,9 @@ function stepLine(step: RecursiveStep, prefix: string): string {
   if (step.parent !== undefined && step.parent === prefix) {
     return step.instance === null
       ? `The directory holding ${step.contract}, and its level of depth zero: it becomes an instance once it holds one of the contract's files, which then needs every file the contract requires.`
-      : `The directory holding ${step.contract}, and its level of depth zero: an instance of it, occupied by the contract's files.`;
+      : step.declaredBy !== null
+        ? `The directory holding ${step.contract}, and its level of depth zero: an instance of it, declared in ${step.declaredBy}, which needs every file the contract requires.`
+        : `The directory holding ${step.contract}, and its level of depth zero: an instance of it, occupied by the contract's files.`;
   }
   if (step.parent !== undefined && step.instance === null) {
     return `Inside ${step.parent || "./"}, the level of depth zero of ${step.contract}, which becomes an instance once it holds one of the contract's files.`;

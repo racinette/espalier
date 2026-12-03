@@ -7,12 +7,15 @@
 // base revision, locks, constraints beneath a contract reached through a
 // placeholder or scoped to one instance, and what create, guard, unguard,
 // explain and build do with a contract that loops. Under `[name](0..)` they
-// also reach the parent as a level: the provisional order of its directory
-// statements, create and guard at depth zero, a contract at the project root,
-// and a named instance of a directory that holds one. Ways back, `{name}+`
-// and `{name}(0..)`, reach what fixtures cannot see: which directory module
-// decides a freeze or seal beneath a slot, guard at a slot's real path, the
-// captures create passes a template, and explain's sentence for a slot.
+// also reach the parent as a level: the order of its directory statements,
+// declared or not, create and guard at depth zero, what explain requires of a
+// parent that is not an instance, a contract at the project root, declared
+// and abstract, and a named instance of a directory that holds one. Ways back,
+// `{name}+` and `{name}(0..)`, reach what fixtures cannot see: which directory
+// module decides a freeze or seal beneath a slot, guard at a slot's real path,
+// the captures create passes a template, explain's sentence for a slot under
+// either repetition, and a way back whose repetition differs from its
+// contract's.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -552,7 +555,7 @@ test("under (0..) the contract's module speaks for its files in the parent befor
     // The contract's file at depth zero: the contract's module, before the parent's.
     assert.deepEqual(frozen("routes/route.ts"), { frozen: true, by: "routes/[segment](0..)/ESPALIER.mjs" });
     assert.deepEqual(seals("routes/route.ts"), [contract]);
-    // The parent's own file: provisionally the contract's module says nothing about it.
+    // The parent's own file: the contract's module says nothing about it.
     assert.deepEqual(frozen("routes/index.ts"), { frozen: false, by: "routes/ESPALIER.mjs" });
     assert.deepEqual(seals("routes/index.ts"), []);
     // A file in the contract's directory at depth zero: the parent's directory refining it speaks first.
@@ -564,7 +567,126 @@ test("under (0..) the contract's module speaks for its files in the parent befor
   });
 });
 
-test("lint --base judges a file joining the parent of a (0..) contract by the provisional seal", async () => {
+test("a declared parent hears the contract's module before its own for the contract's files, and its own files hear only it", async () => {
+  await scratch(async (root, put) => {
+    parentEndpoints(put);
+    put("espalier/routes/[segment](0..)/ESPALIER.mjs", "export const frozen = true;\nexport const sealed = true;\n");
+    put("espalier/routes/ESPALIER.mjs", 'export const instanceOf = "[segment](0..)";\nexport const frozen = false;\nexport const sealed = true;\n');
+    put("espalier/routes/route.ts.mjs", 'export const guidance = "The root handler.";\n');
+    for (const name of ["schema", "route", "index"]) put(`routes/${name}.ts`);
+    const { espalier, resolve } = await open(undefined, root);
+    const frozen = (file: string) => {
+      const owner = resolve(file);
+      assert.ok(isOwnership(owner), file);
+      return fileFrozen(espalier, file, owner);
+    };
+    const seals = (file: string) => fileSeals(espalier, file, resolve(file)).map((seal) => `${seal.key} by ${seal.by}`);
+    const contract = "contract routes/[segment](0..) by routes/[segment](0..)/ESPALIER.mjs";
+    const parent = "directory routes by routes/ESPALIER.mjs";
+    // The contract's files in the parent, refined or not: the contract's module first.
+    assert.deepEqual(frozen("routes/schema.ts"), { frozen: true, by: "routes/[segment](0..)/ESPALIER.mjs" });
+    assert.deepEqual(frozen("routes/route.ts"), { frozen: true, by: "routes/[segment](0..)/ESPALIER.mjs" });
+    assert.deepEqual(seals("routes/route.ts"), [parent, contract]);
+    // The parent's own file hears the parent alone.
+    assert.deepEqual(frozen("routes/index.ts"), { frozen: false, by: "routes/ESPALIER.mjs" });
+    assert.deepEqual(seals("routes/index.ts"), [parent]);
+  });
+});
+
+test("explain requires a parent's refinement only where the parent is an instance", async () => {
+  await scratch(async (root, put) => {
+    parentEndpoints(put);
+    put("espalier/routes/route.ts.mjs", 'export const guidance = "The root handler.";\n');
+    put("routes/index.ts");
+    put("routes/orders/route.ts");
+    put("routes/orders/schema.ts");
+    const answer = () => {
+      const result = run(root, ["explain", "routes/", "--format", "jsonl"]);
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      const parsed = JSON.parse(result.stdout);
+      const rule = (at: string) => parsed.rules.find((entry: { path: string }) => entry.path === at).required;
+      const mapped = (at: string) => parsed.map.find((entry: { path: string }) => entry.path === at).required;
+      return { instance: parsed.recursive.instance, refined: rule("routes/route.ts"), own: rule("routes/index.ts"), map: mapped("route.ts") };
+    };
+    // Not an instance: the refinement requires nothing, and the parent's own file is required as authored.
+    assert.deepEqual(answer(), { instance: null, refined: false, own: true, map: false });
+    assert.equal(run(root, ["lint"]).status, 0);
+    // Occupied, it is an instance, and the refinement is required with the contract's files.
+    put("routes/schema.ts");
+    assert.deepEqual(answer(), { instance: "routes/", refined: true, own: true, map: true });
+    const linted = run(root, ["lint", "--format", "jsonl"]);
+    assert.deepEqual(linted.stdout.trim().split("\n").map((line) => JSON.parse(line)).map((issue) => `${issue.code} ${issue.path}`), ["missing_required_file routes/route.ts"]);
+  });
+});
+
+test("create refuses the parent of an abstract (0..) contract until it is declared, and creates a declared one whole", async () => {
+  await scratch(async (root, put) => {
+    parentEndpoints(put);
+    put("espalier/routes/[segment](0..)/ESPALIER.mjs", "export const abstract = true;\n");
+    for (const target of ["routes/", "routes/route.ts"]) {
+      const refused = run(root, ["create", target]);
+      assert.equal(refused.status, 2, refused.stdout + refused.stderr);
+      const said = refused.stdout + refused.stderr;
+      assert.match(said, /\(invalid_create_target\)/);
+      assert.ok(said.includes('declare it with `export const instanceOf = "[segment](0..)";` in `espalier/routes/ESPALIER.mjs` first'), said);
+    }
+    assert.equal(existsSync(path.join(root, "routes")), false);
+    put("espalier/routes/ESPALIER.mjs", 'export const instanceOf = "[segment](0..)";\n');
+    put("espalier/routes/route.ts.mjs", 'export const guidance = "The root handler.";\n');
+    const help = run(root, ["create", "routes/", "help"]);
+    assert.equal(help.status, 0, help.stdout + help.stderr);
+    assert.match(help.stdout, /\n {2}the directory holding routes\/\[segment\]\(0\.\.\)\/, and its level of depth zero, declared an instance of it in espalier\/routes\/ESPALIER\.mjs\n/);
+    const created = run(root, ["create", "routes/"]);
+    assert.equal(created.status, 0, created.stdout + created.stderr);
+    for (const name of ["index", "schema", "route"]) assert.ok(existsSync(path.join(root, `routes/${name}.ts`)), name);
+    assert.equal(run(root, ["lint"]).status, 0);
+    // A file at depth zero of the declared parent is created as any other.
+    rmSync(path.join(root, "routes/route.ts"));
+    assert.equal(run(root, ["create", "routes/route.ts"]).status, 0);
+  });
+});
+
+test("an abstract contract at the project root asks the root to be declared, and a declared root is an instance wherever it is", async () => {
+  await scratch(async (root, put) => {
+    put("espalier/[segment](0..)/ESPALIER.mjs", "export const abstract = true;\n");
+    put("espalier/[segment](0..)/page.md.mjs");
+    put("espalier/[segment](0..)/notes.md.mjs", "export const optional = true;\n");
+    put("notes.md", "notes\n");
+    const linted = run(root, ["lint", "--format", "jsonl"]);
+    assert.equal(linted.status, 1, linted.stdout + linted.stderr);
+    const issues = linted.stdout.trim().split("\n").map((line) => JSON.parse(line));
+    // The root holds one of the contract's files, so it is an instance, undeclared and incomplete.
+    assert.deepEqual(issues.map((issue) => `${issue.code} ${issue.path}`).sort(), ["missing_required_file page.md", "undeclared_instance ."]);
+    assert.equal(issues.find((issue) => issue.code === "undeclared_instance").message, 'this directory matches the abstract contract `[segment](0..)/` and is not declared; declare it with `export const instanceOf = "[segment](0..)";` in `espalier/ESPALIER.mjs`, or see `espalier help instances`');
+    const refused = run(root, ["create", "page.md"]);
+    assert.equal(refused.status, 2, refused.stdout + refused.stderr);
+    assert.ok((refused.stdout + refused.stderr).includes("in `espalier/ESPALIER.mjs` first"), refused.stdout + refused.stderr);
+    // Declared, the root is an instance even with no file of the contract in it.
+    put("espalier/ESPALIER.mjs", 'export const instanceOf = "[segment](0..)";\n');
+    rmSync(path.join(root, "notes.md"));
+    const declared = run(root, ["lint", "--format", "jsonl"]);
+    assert.deepEqual(declared.stdout.trim().split("\n").map((line) => JSON.parse(line)).map((issue) => `${issue.code} ${issue.path}`), ["missing_required_file page.md"]);
+    const explained = run(root, ["explain", "./", "--format", "jsonl"]);
+    assert.equal(explained.status, 0, explained.stdout + explained.stderr);
+    assert.deepEqual(JSON.parse(explained.stdout).recursive, { contract: "[segment](0..)/", instance: "", declaredBy: "ESPALIER.mjs", parent: "" });
+    assert.equal(run(root, ["create", "page.md"]).status, 0);
+    assert.equal(run(root, ["lint"]).status, 0);
+  });
+});
+
+test("a declaration of the parent needs a path without a placeholder, and a parent outside a named instance", async () => {
+  await scratch(async (root, put) => {
+    put("espalier/[app]/routes/[segment](0..)/route.ts.mjs");
+    put("espalier/[app]/routes/ESPALIER.mjs", 'export const instanceOf = "[segment](0..)";\n');
+    await assert.rejects(open(undefined, root), { code: "invalid_instance", message: /"\[app\]" is a placeholder on the way/ });
+    rmSync(path.join(root, "espalier/[app]/routes/ESPALIER.mjs"));
+    put("espalier/shop/ESPALIER.mjs", 'export const instanceOf = "../[app]";\n');
+    put("espalier/shop/routes/ESPALIER.mjs", 'export const instanceOf = "[segment](0..)";\n');
+    await assert.rejects(open(undefined, root), { code: "invalid_instance", message: /inside the named instance shop\// });
+  });
+});
+
+test("lint --base judges a file joining the parent of a (0..) contract by the contract's seal, and the parent's own by the parent's", async () => {
   await scratch(async (root, put) => {
     parentEndpoints(put);
     put("espalier/routes/[segment](0..)/ESPALIER.mjs", "export const sealed = true;\n");
@@ -834,6 +956,63 @@ test("explain says a child that leads back is a level of the contract, or leads 
     assert.match(human("app/dashboard/@a/"), /A directory of app\/\[segment\]\(0\.\.\)\/@\[slot\]\/, which leads back to app\/\[segment\]\(0\.\.\)\/: a level of it as well, and an instance of it, occupied by the contract's files\./);
     assert.match(human("app/dashboard/@b/"), /a level of it as well, which becomes an instance once it holds one of the contract's files\./);
     assert.match(human("routes/shop/@side/"), /A directory of routes\/\[segment\]\+\/@\[slot\]\/, which leads back to routes\/\[segment\]\+\/: each directory beneath it that it does not name is a level of the contract again\. It lies in the instance routes\/shop\/\./);
+  });
+});
+
+test("a way back's repetition is its own: a parameter directory under {segment}+ is no endpoint, and under {segment}(0..) it is", async () => {
+  await scratch(async (root, put) => {
+    // The masked endpoint contract of docs/MATCHING.MD "Naming the steps".
+    for (const name of ["schema", "queries", "present", "route"]) {
+      put(`espalier/routes/[segment@kebab]+/${name}.ts.mjs`);
+      put(`routes/markets/[address]/${name}.ts`);
+      put(`routes/markets/[address]/candles/${name}.ts`);
+    }
+    put("espalier/routes/[segment@kebab]+/'['[param@camel]']'/{segment}+/ESPALIER.mjs");
+    const plus = run(root, ["lint", "--format", "jsonl"]);
+    assert.equal(plus.status, 1, plus.stdout + plus.stderr);
+    assert.deepEqual(plus.stdout.trim().split("\n").map((line) => JSON.parse(line)).map((issue) => `${issue.code} ${issue.path}`).sort(),
+      ["present", "queries", "route", "schema"].map((name) => `unexpected_path routes/markets/[address]/${name}.ts`));
+    const child = run(root, ["explain", "routes/markets/[address]/"]);
+    assert.match(child.stdout.replace(/\s+/g, " "), /which leads back to routes\/\[segment@kebab\]\+\/: each directory beneath it that it does not name is a level of the contract again\. It lies in a path directory\./);
+    rmSync(path.join(root, "espalier/routes/[segment@kebab]+/'['[param@camel]']'/{segment}+"), { recursive: true });
+    put("espalier/routes/[segment@kebab]+/'['[param@camel]']'/{segment}(0..)/ESPALIER.mjs");
+    assert.equal(run(root, ["lint"]).status, 0);
+    const level = run(root, ["explain", "routes/markets/[address]/"]);
+    assert.match(level.stdout.replace(/\s+/g, " "), /which leads back to routes\/\[segment@kebab\]\+\/: a level of it as well, and an instance of it, occupied by the contract's files\./);
+    // Without its files the parameter directory is a level that requires nothing, and its neighbour one that does.
+    for (const name of ["schema", "queries", "present"]) rmSync(path.join(root, `routes/markets/[address]/${name}.ts`));
+    const partial = run(root, ["lint", "--format", "jsonl"]);
+    assert.deepEqual(partial.stdout.trim().split("\n").map((line) => JSON.parse(line)).map((issue) => `${issue.code} ${issue.path}`).sort(),
+      ["present", "queries", "schema"].map((name) => `missing_required_file routes/markets/[address]/${name}.ts`));
+  });
+});
+
+test("under an abstract (0..) contract an occupied slot level is declared at its real path by its own segment", async () => {
+  await scratch(async (root, put) => {
+    nextApp(put);
+    put("espalier/app/[segment](0..)/ESPALIER.mjs", "export const abstract = true;\n");
+    put("app/dashboard/@a/default.tsx");
+    put("app/dashboard/@a/page.tsx");
+    const undeclared = () => {
+      const linted = run(root, ["lint", "--format", "jsonl"]);
+      return linted.stdout.trim().split("\n").filter(Boolean).map((line) => JSON.parse(line)).map((issue) => `${issue.path} ${issue.message}`).sort();
+    };
+    const dashboard = "app/dashboard/ this directory matches the abstract contract `app/[segment](0..)/` and is not declared; declare it in `espalier/app/dashboard/ESPALIER.mjs`, or see `espalier help instances`";
+    assert.deepEqual(undeclared(), [
+      dashboard,
+      'app/dashboard/@a/ this directory matches the abstract contract `app/[segment](0..)/` and is not declared; declare it with `export const instanceOf = "@[slot]";` in `espalier/app/dashboard/@a/ESPALIER.mjs`, or see `espalier help instances`',
+    ]);
+    put("espalier/app/dashboard/@a/ESPALIER.mjs", 'export const instanceOf = "@[slot]";\n');
+    assert.deepEqual(undeclared(), [dashboard]);
+  });
+});
+
+test("a child holds one way back", async () => {
+  await scratch(async (root, put) => {
+    put("espalier/app/[segment](0..)/page.tsx.mjs", "export const optional = true;\n");
+    put("espalier/app/[segment](0..)/@[slot]/{segment}+/ESPALIER.mjs");
+    put("espalier/app/[segment](0..)/@[slot]/{segment}(0..)/ESPALIER.mjs");
+    await assert.rejects(open(undefined, root), { code: "multiple_recursive_placeholders" });
   });
 });
 

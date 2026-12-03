@@ -1010,6 +1010,7 @@ depth zero:
 
 ```text
 espalier/app/
+  ESPALIER.mjs                instanceOf = "[segment](0..)": the root is a level
   layout.tsx.mjs              refines the contract's: required here
   globals.css.mjs             the parent's own
   [segment](0..)/
@@ -1019,8 +1020,10 @@ espalier/app/
 ```
 
 The parent is an instance when it is occupied, by the rule of
-[Instances are occupied directories](#instances-are-occupied-directories), and
-the contract's files in it are owned by the contract's rules with an empty
+[Instances are occupied directories](#instances-are-occupied-directories), or
+when its own directory module
+[declares it one](INSTANCES.MD#declaring-the-parent), as `app/ESPALIER.mjs`
+does above. The contract's files in it are owned by the contract's rules with an empty
 array: `app/page.tsx` is owned by `app/[segment](0..)/page.tsx` with
 `segment: []`, and `app/blog/[slug]/page.tsx` by the same rule with
 `segment: ["blog", "[slug]"]`. In the parent the contract's children are
@@ -1038,8 +1041,8 @@ too, and keeps declarations of its own.
   the file, with the contract's rule in its inherited chain, and the file stays
   in the contract's collections. It may add guidance and a check, and may make
   an optional leaf required, so `app/layout.tsx.mjs` makes the root layout
-  mandatory while the contract leaves it optional elsewhere. Making a required
-  leaf optional is `invalid_instance`.
+  required where the root is an instance, while the contract leaves it
+  optional elsewhere. Making a required leaf optional is `invalid_instance`.
 - A static directory in the parent with the name of one of the contract's
   static child directories is that directory at depth zero, refined: its
   modules refine the contract's leaves of the same name, and one the
@@ -1055,12 +1058,17 @@ too, and keeps declarations of its own.
   a pattern equivalent to one of the contract's.
 
 The parent requires what its own modules require, whether or not it is an
-instance: a static module there is required unless it exports
-`optional = true`, a refining one included. When the parent is an instance it
-also requires what the contract requires at depth zero, with its refinements
-in place, each file once. A refining module therefore requires its file even
-where nothing else occupies the parent, and that file then occupies it. Above,
-`app/layout.tsx` and `app/globals.css` are required and nothing else is.
+instance: a static module there that refines nothing, such as
+`app/globals.css.mjs`, is required unless it exports `optional = true`. A
+refining module, and a module inside a refined directory, demands its file
+only when the parent is an instance, as everything at a level is demanded only
+then: `routes/route.ts.mjs`, written to give the root handler guidance, does
+not make a root endpoint exist. When the parent is an instance it requires
+what the contract requires at depth zero, with its refinements in place, each
+file once. Above, `app/` is declared, so `app/layout.tsx` and
+`app/globals.css` are required although `app/` holds no other file of the
+contract, and nothing else is. Without the declaration `app/layout.tsx` is
+required only once a file of the contract occupies `app/`.
 
 Instances deeper down inherit nothing from the parent: what
 `app/layout.tsx.mjs` says is about `app/layout.tsx` alone.
@@ -1108,9 +1116,10 @@ directory, selected further by the constraint's extension or `targets`.
   instance, so an aggregate runs there once it holds anything, even when none
   of its own files are selected.
 - Under `[name](0..)` the directory that holds the contract is a level, and
-  gets a run when it is occupied: its `[name]` array is empty, and it reaches
-  the contract's files in it and in the contract's own directories there,
-  refined or not, and none of the parent's own.
+  gets a run when it is occupied, or when it is declared and holds anything:
+  its `[name]` array is empty, and it reaches the contract's files in it and in
+  the contract's own directories there, refined or not, and none of the
+  parent's own.
 
 The path before `[name]+` is matched against the repository directory that
 holds the contract the file was owned through, so a constraint reaches only
@@ -1159,7 +1168,9 @@ contract again. `{name}(0..)` says that the child is itself a level as well,
 by the rules of [The parent as a level](#the-parent-as-a-level): a slot keeps
 its own `default.tsx` and has the contract's `page.tsx` and `layout.tsx` too,
 and a module of the child with the name of one of the contract's leaves
-refines that leaf at the child's level.
+refines that leaf at the child's level and demands its file only where that
+level is an instance. The child's own files, such as its `default.tsx`, are
+required wherever the child exists.
 
 Brackets introduce a name; braces never do. `[segment]+` declares a contract
 and calls it `segment`; `{segment}+` is that contract, used again, as
@@ -1173,8 +1184,10 @@ A way back:
   that names no enclosing recursive directory is `unbound_backreference`; one
   standing directly in the contract, which already contains itself, is
   `malformed_placeholder`.
-- takes `+` or `(0..)`, whichever the contract itself takes. Any other
-  repetition, or the other of the two, is `malformed_placeholder`.
+- takes `+` or `(0..)`, whatever the contract takes. Its repetition says
+  whether the child is a level; the contract's says whether the directory
+  holding the contract is. Any other repetition is `malformed_placeholder`,
+  and a second way back in one child is `multiple_recursive_placeholders`.
 - is a whole segment with no mask, since the contract's own applies to every
   step: `{segment@kebab}+` is `malformed_placeholder`.
 - is a directory holding a directory module and nothing else. Git does not
@@ -1241,19 +1254,21 @@ espalier/routes/
     schema.ts.mjs
     …
     '['[param@camel]']'/
-      {segment}+/
+      {segment}(0..)/
         ESPALIER.mjs
 ```
 
-A step is then a kebab-case name, or a camel-case name in brackets followed by
-further steps, and nothing else. The two patterns share no name, so neither is
-ambiguous with the other. `routes/markets/[address]/candles/route.ts` is owned
-by `routes/[segment@kebab]+/route.ts`, with
-`segment: ["markets", "[address]", "candles"]` and `param: "address"`. The
-contract's mask holds the names its own segment matched, `markets` and
-`candles`; the parameter directory is held to its own. A parameter directory
-is an endpoint only under a contract that reaches its parent, whose way back
-is `{segment}(0..)`.
+A step is then a kebab-case name or a camel-case name in brackets, and
+nothing else. The two patterns share no name, so neither is ambiguous with
+the other. `routes/markets/[address]/candles/route.ts` is owned by
+`routes/[segment@kebab]+/route.ts`, with
+`segment: ["markets", "[address]", "candles"]` and `param: "address"`, and a
+parameter directory is an endpoint when it holds the contract's files:
+`routes/markets/[address]/route.ts` gives `segment: ["markets", "[address]"]`.
+The contract's mask holds the names its own segment matched, `markets` and
+`candles`; the parameter directory is held to its own. With `{segment}+` in
+its place a parameter directory is never an endpoint itself, and only the
+directories beneath it are levels.
 
 An unmasked segment accepts every name, bracketed ones included, and needs
 none of this.
@@ -1264,9 +1279,6 @@ These forms are rejected when the espalier compiles:
 
 - A rule module inside a way back, refining the contract for the levels
   reached through it, such as routes inside a slot: `invalid_espalier_entry`.
-- `abstract` on the directory module of a `[name](0..)` contract:
-  `malformed_node_description`. How the parent, which has no directory of its
-  own beside the contract, would be declared is not decided.
 - `abstract` beneath the contract's directory module: on a directory module
   inside the contract, `malformed_node_description`, unless it is the
   directory module of a child that leads back, and on a rule module inside it,

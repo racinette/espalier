@@ -2,7 +2,7 @@
 
 import { statSync } from "node:fs";
 import path from "node:path";
-import { declaredGroups, groupDeclared, groupModulePath, groupName, type Constraint, type StructuralRule } from "./compile.js";
+import { declaredGroups, groupDeclared, groupModulePath, groupName, isRecursiveReference, type Constraint, type StructuralRule } from "./compile.js";
 import { loadConfig } from "./config.js";
 import { fail } from "./errors.js";
 import { startImplementations } from "./implementation.js";
@@ -150,7 +150,7 @@ async function lintOne(
   // An abstract contract admits a path, so the path is not unexpected, but it
   // asks every member to be declared. docs/INSTANCES.MD.
   const undeclaredDirectories = new Map<string, UndeclaredDirectory>();
-  const declareHint = (module: string): string => `declare it in \`${config.espalierRoot}/${module}\`, or see \`espalier help instances\``;
+  const declareHint = (module: string, line?: string): string => `declare it ${line === undefined ? "" : `with \`${line}\` `}in \`${config.espalierRoot}/${module}\`, or see \`espalier help instances\``;
   for (const file of allOwned) {
     for (const entry of file.undeclared ?? []) undeclaredDirectories.set(entry.path, entry);
     if (!file.rule.module.abstract || !inScope(file.path)) continue;
@@ -158,10 +158,11 @@ async function lintOne(
       `this file matches the abstract contract \`${file.rule.pattern}\` and is not declared; ${declareHint(`${file.path}.mjs`)}`,
       { contract: file.rule.pattern, captures: file.captures });
   }
-  for (const [directory, { contract, module }] of [...undeclaredDirectories].sort(([a], [b]) => a.localeCompare(b))) {
+  for (const [directory, { contract, module, line }] of [...undeclaredDirectories].sort(([a], [b]) => a.localeCompare(b))) {
     if (!inScope(directory)) continue;
-    builtin(`${directory}/`, "undeclared_instance",
-      `this directory matches the abstract contract \`${contract}/\` and is not declared; ${declareHint(module ?? `${directory}/ESPALIER.mjs`)}`,
+    // The project root, when it holds a `(0..)` contract.
+    builtin(directory === "" ? "." : `${directory}/`, "undeclared_instance",
+      `this directory matches the abstract contract \`${contract}/\` and is not declared; ${declareHint(module ?? `${directory}/ESPALIER.mjs`, line)}`,
       { contract: `${contract}/` });
   }
 
@@ -336,6 +337,16 @@ async function lintOne(
       const found = resolveDirectory(espalier, real);
       if (!isDirectoryOwnership(found) || found.instance !== real) continue;
       if (beneathContract(constraints[0]!, found) !== null) instanceAggregate(constraints, real);
+    }
+    // The directory holding a `(0..)` contract, declared an instance of it.
+    // docs/INSTANCES.MD "Declaring the parent".
+    for (const [at, doc] of espalier.nodes) {
+      if (doc.instanceOf === undefined || !isRecursiveReference(doc.instanceOf) || espalier.steps.has(at)) continue;
+      const real = at.split("/").filter(Boolean).map(unquote).join("/");
+      if (!repository.visible.some((candidate) => real === "" || candidate.startsWith(`${real}/`))) continue;
+      const found = resolveDirectory(espalier, real);
+      if (!isDirectoryOwnership(found) || found.node.declaredLevel === undefined) continue;
+      if (beneathContract(constraints[0]!, { instance: real, holder: real }) !== null) instanceAggregate(constraints, real);
     }
   }
 

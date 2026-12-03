@@ -282,15 +282,68 @@ or a path directory's module, or on a directory module inside the contract
 other than a child's that leads back, it is `malformed_node_description`, and on a rule module inside the contract
 it is `module_invalid_export`. A contract reached through a placeholder, such as
 `[app]/routes/[segment]+/`, cannot be abstract, since a declaration needs a
-path without one: `malformed_node_description`. Nor can a contract that
-reaches its parent, `[segment](0..)`: the parent is one of its levels, has no
-directory of its own beside the contract to be declared in, and how it would
-be declared is not decided. That is `malformed_node_description` too.
+path without one: `malformed_node_description`.
 
-The parent of a `(0..)` contract is not declared: it is a level of the
-contract, an instance of it when it is occupied, and its own modules with the names of the
-contract's refine them at depth zero, as a declared instance's do; see
-[The parent as a level](MATCHING.MD#the-parent-as-a-level).
+A contract that reaches its parent, `[segment](0..)`, may be abstract. The
+parent is one of its levels, and an occupied parent without a
+[declaration of its own](#declaring-the-parent) is `undeclared_instance` too.
+A child that leads back with `{segment}(0..)` is a level as well, and an
+occupied one is declared at its real path by its own segment, such as
+`instanceOf = "@[slot]"`; the message names that line.
+
+### Declaring the parent
+
+Under `[segment](0..)` the directory that holds the contract is the
+contract's [level of depth zero](MATCHING.MD#the-parent-as-a-level), an
+instance when the contract's files occupy it. Its own directory module
+declares it an instance by naming the contract it holds:
+
+```js
+// espalier/app/ESPALIER.mjs
+export const instanceOf = "[segment](0..)";
+```
+
+The class is the subdirectory and the instance is the directory around it,
+which is what depth zero means. The parent is then a declared instance: it
+must exist and be complete, so the contract's required files and the parent's
+refinements are required there. An absent parent is
+`missing_required_directory`, and each required file it lacks is
+`missing_required_file`. `app/layout.tsx.mjs` beside that declaration makes
+the root layout required although `app/` holds no other file of the contract.
+`optional = true` lets the parent be absent, and nothing else: once it exists
+it must be complete, and while it is absent nothing in it is required, its
+own files included. The project root declares itself in
+`espalier/ESPALIER.mjs`, and always exists.
+
+`instanceOf` names the contract by its segment, as a declaration at depth
+does. Each of these is `invalid_instance`:
+
+- the directory holds a `[segment]+` contract, whose parent is never one of
+  its levels;
+- `instanceOf` names a segment other than the contract the directory holds;
+- a placeholder on the way, such as `[app]/routes/`, which would declare a
+  family of directories;
+- a declaration inside a named instance, which is not supported yet.
+
+Under an abstract contract an occupied parent without the declaration is
+`undeclared_instance`, on the directory with a trailing slash, or `.` for the
+project root. The message names the module to write and the line it needs:
+
+```text
+declare it with `export const instanceOf = "[segment](0..)";` in `espalier/app/ESPALIER.mjs`
+```
+
+`espalier create` refuses the parent, and a file the contract owns in it, as
+`invalid_create_target`, naming the same.
+
+A freeze or seal keeps its order in a declared parent: for the files the
+contract owns there the contract's directory module speaks before the
+parent's, and it never reaches the parent's own; see
+[LOCKS.MD](LOCKS.MD#beneath-a-recursive-directory).
+
+In generated guidance the parent's document opens by naming it a declared
+instance of the contract at depth zero, the map above it marks a parent that
+must exist ❗, and the contract's section lists it among its instances.
 
 ## Declaring a group
 

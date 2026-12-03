@@ -448,7 +448,8 @@ Each match's captures carry the instance's steps as the `[name]+` array.
 `patterns` are that instance's admission globs, and the default issue path is
 the instance's directory with a trailing slash. A path directory gets no run.
 Under `[name](0..)` the directory holding the contract is an instance when it
-is occupied, and its run has the empty array.
+is occupied, or declared and holding anything, and its run has the empty
+array.
 
 An aggregate's issues record the constraint's declaration as `pattern`, as
 every rule's issues do; the admission globs stay on `context.patterns`.
@@ -546,10 +547,10 @@ file. Its exports are:
 | `description` | absent | string or sync/async function returning the directory description for maps |
 | `guidance` | empty | Markdown string or function returning a string, synchronously or asynchronously |
 | `fold` | `false` | fold this subtree's generated documents into its enclosing document |
-| `instanceOf` | absent | a matching sibling dynamic directory contract, such as `"../[feature]"`, or a recursive directory by its segment alone, such as `"[segment]+"` or `"[segment](0..)"`, at any depth, or a child of one that leads back by its own segment, such as `"@[slot]"`, at the child's real path; see [Declaring an instance at depth](INSTANCES.MD#declaring-an-instance-at-depth) |
+| `instanceOf` | absent | a matching sibling dynamic directory contract, such as `"../[feature]"`, or a recursive directory by its segment alone, such as `"[segment]+"` or `"[segment](0..)"`, at any depth, or a child of one that leads back by its own segment, such as `"@[slot]"`, at the child's real path; see [Declaring an instance at depth](INSTANCES.MD#declaring-an-instance-at-depth). In the directory holding a `[name](0..)` contract, that contract's segment declares the directory its level of depth zero; see [Declaring the parent](INSTANCES.MD#declaring-the-parent) |
 | `optional` | `false` | permit a named directory instance to be absent; valid only with `instanceOf` |
 | `literalName` | — | removed: a directory whose brackets are its name is quoted, as `'[slug]'/`; see [Literal names](MATCHING.MD#literal-names) |
-| `abstract` | `false` | on a dynamic directory, every matching directory must be a declared instance, and on a `[name]+` recursive directory every occupied one; not accepted on a `[name](0..)` one; inside a recursive directory, accepted only on a dynamic child that leads back to it; see [INSTANCES.MD](INSTANCES.MD) |
+| `abstract` | `false` | on a dynamic directory, every matching directory must be a declared instance, and on a recursive directory every occupied one, under `[name](0..)` the directory holding it among them; inside a recursive directory, accepted only on a dynamic child that leads back to it; see [INSTANCES.MD](INSTANCES.MD) |
 | `locked` | inherited | lock this directory and, until a deeper module says otherwise, everything declared below it; see [LOCKS.MD](LOCKS.MD) |
 | `frozen` | inherited | existing files beneath this directory keep their content, until a deeper module says otherwise; a declared instance directory follows its contract's; see [LOCKS.MD](LOCKS.MD#frozen-files) |
 | `sealed` | absent | `true`: no file joins or leaves this directory, at any depth, nor, on a contract, any directory it matches; `false`: take this subtree out of the sealed directories above it; see [LOCKS.MD](LOCKS.MD#sealed-collections), and for a recursive directory, which is one collection, [Beneath a recursive directory](LOCKS.MD#beneath-a-recursive-directory) |

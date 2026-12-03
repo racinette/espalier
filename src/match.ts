@@ -21,6 +21,13 @@ export interface UndeclaredDirectory {
    * name on the way in quotes.
    */
   module?: string;
+  /**
+   * The statement that module would make, where it is not plain: the parent
+   * of a `[name](0..)` contract declares itself with `instanceOf` naming the
+   * contract, and a child that leads back with its own segment.
+   * docs/INSTANCES.MD "Declaring the parent".
+   */
+  line?: string;
 }
 
 export interface Ownership {
@@ -442,15 +449,22 @@ function walk(start: TrieNode, names: string[], initial: Record<string, CaptureV
   }
   // An abstract recursive contract asks each instance to be declared. A path
   // the walk passes through needs no declaration; the directory the last step
-  // reached is the one its files occupy. docs/INSTANCES.MD "Abstract contracts".
-  if (instance !== undefined && instance.contract.abstract === true && instance.node.instanceOf === undefined) {
+  // reached is the one its files occupy. The directory holding a `(0..)`
+  // contract declares itself by naming the contract, and a child that leads
+  // back by its own segment. docs/INSTANCES.MD "Abstract contracts",
+  // "Declaring the parent".
+  if (instance !== undefined && instance.contract.abstract === true && instance.node.instanceOf === undefined && instance.node.declaredLevel === undefined) {
     const spelled = trail.slice(from, instance.end).map((entry) => entry.node.stepOf !== undefined || entry.node.through !== undefined
       ? entry.node.display
       : quoteName(entry.real.slice(entry.real.lastIndexOf("/") + 1)));
+    const level = instance.node.levelOf === instance.contract
+      ? instance.node.leadsBack === undefined ? instance.contract : instance.node.through ?? instance.node.refines ?? instance.node
+      : undefined;
     undeclared.push({
       path: instance.path,
       contract: contract!.at,
       module: [...contract!.walked, ...spelled, NODE_DESCRIPTION].join("/"),
+      ...(level === undefined ? {} : { line: `export const instanceOf = ${JSON.stringify(level.display)};` }),
     });
   }
   return done(true);
@@ -521,6 +535,11 @@ export interface RecursiveStep {
    * is in. docs/MATCHING.MD "Leading back to the contract".
    */
   child?: string;
+  /**
+   * With `child`: the child leads back with `{name}(0..)`, so it is a level
+   * of the contract itself, whatever the contract's own repetition.
+   */
+  level?: true;
 }
 
 /**
@@ -541,19 +560,22 @@ export function recursiveStep(espalier: Espalier, directory: string, visible: re
   const shown = (step: string): string => step === "" ? "" : `${step}/`;
   const zero = found.node.levelOf;
   if (found.instance === undefined && zero !== undefined) {
-    // The directory holding a contract that reaches it is its level of depth zero.
-    return { contract: `${[...found.walked, zero.display].join("/")}/`, instance: occupies(directory) ? shown(directory) : null, declaredBy: null, parent: shown(directory) };
+    // The directory holding a contract that reaches it is its level of depth
+    // zero, occupied by its declaration when it has one.
+    const declaredBy = found.node.declaredLevel?.module ?? null;
+    return { contract: `${[...found.walked, zero.display].join("/")}/`, instance: declaredBy !== null || occupies(directory) ? shown(directory) : null, declaredBy, parent: shown(directory) };
   }
   if (found.instance === undefined || found.contract === undefined) return null;
   const last = found.trail.at(-1);
   const child = found.node.leadsBack !== undefined && last?.equivalent !== undefined ? { child: `${last.equivalent}/` } : {};
   if (found.node.leadsBack !== undefined && found.node.levelOf !== undefined) {
     // A child that leads back with `{name}(0..)` is a level of the contract.
-    return { contract: `${found.contract.at}/`, instance: occupies(directory) ? shown(directory) : null, declaredBy: null, ...child };
+    return { contract: `${found.contract.at}/`, instance: occupies(directory) ? shown(directory) : null, declaredBy: null, ...child, ...("child" in child ? { level: true as const } : {}) };
   }
   const step = found.instance.path;
   if (step === found.instance.holder) {
-    return { contract: `${found.contract.at}/`, instance: occupies(step) ? shown(step) : null, declaredBy: null, parent: shown(step) };
+    const declaredBy = found.instance.node.declaredLevel?.module ?? null;
+    return { contract: `${found.contract.at}/`, instance: declaredBy !== null || occupies(step) ? shown(step) : null, declaredBy, parent: shown(step) };
   }
   const authored = found.trail.find((entry) => entry.real === step)?.authored;
   const declaredBy = found.instance.node.instanceOf === undefined || authored === undefined
@@ -601,8 +623,10 @@ export interface RequiredGroup {
  *
  * A level of a contract that reaches it, `[name](0..)`, requires what its own
  * modules require, and when it is an instance, what the contract requires at
- * depth zero. With `asLevel`, `node` itself is taken to be an instance, as
- * create makes it. docs/MATCHING.MD "The parent as a level".
+ * depth zero, with the level's modules that refine the contract's in place:
+ * those demand their files only then. A level declared an instance is one
+ * wherever it exists. With `asLevel`, `node` itself is taken to be an
+ * instance, as create makes it. docs/MATCHING.MD "The parent as a level".
  */
 export function requirements(
   node: TrieNode,
@@ -646,11 +670,15 @@ export function requirements(
     level = false,
   ): void => {
     const children = childrenOf(parent, level);
-    for (const child of children.values()) {
+    for (const [key, child] of children) {
       // A declared instance or path directory of a recursive contract, and
       // one of its children named at its real path, are reached through the
       // contract, below.
       if (child.stepOf !== undefined || child.through !== undefined) continue;
+      // A level's module or directory refining one of the contract's demands
+      // what it declares only where the level is an instance, below, as
+      // everything at a level is. docs/MATCHING.MD "The parent as a level".
+      if (parent.levelOf !== undefined && child.refines !== undefined && parent.levelOf.children.has(key)) continue;
       // A static name as the repository holds it; a pattern as authored.
       const here = child.segment.resolved ? resolveSegment(child.segment, captures) : child.name;
       if (here === null) continue;
@@ -689,6 +717,14 @@ export function requirements(
         if (child.optional && !present) continue;
         if (!child.optional) directories.push(at);
       }
+      // The directory holding a `(0..)` contract, declared an instance of it,
+      // exists unless optional, and then holds the contract's files.
+      // docs/INSTANCES.MD "Declaring the parent".
+      if (child.declaredLevel !== undefined) {
+        const present = directoryExists(at) || paths.some((candidate) => candidate.startsWith(`${at}/`));
+        if (child.declaredLevel.optional && !present) continue;
+        if (!child.declaredLevel.optional) directories.push(at);
+      }
       if (child.children.size === 0) continue;
       if (child.segment.repeat === true) {
         // A recursive contract's instances are the directories its own files
@@ -720,6 +756,9 @@ export function requirements(
         declaredSteps(parent, prefix, [], captures);
         const root = prefix === "" ? "" : `${prefix}/`;
         const occupied = new Map<string, { level: TrieNode; captures: Record<string, CaptureValue> }>();
+        // The directory holding the contract, declared an instance of it, is
+        // occupied by its declaration. docs/INSTANCES.MD "Declaring the parent".
+        if (parent.declaredLevel !== undefined && parent.levelOf === child) occupied.set(prefix, { level: parent, captures: { ...captures, [capture]: [] } });
         // Children that lead back exist where any governed file lies beneath
         // them, as a dynamic directory does, whether or not the level they
         // are in is occupied.
@@ -1012,8 +1051,9 @@ const directoryModule = (at: string): string => at === "" ? NODE_DESCRIPTION : `
  * At depth zero of a `[name](0..)` contract the directories the parent
  * refines come first, then the contract's, then its module and the parent.
  * With `level`, the directory is the parent and the files asked about are
- * the contract's there, so the contract's module speaks before the parent's;
- * the parent's own files never hear it, which is provisional.
+ * the contract's there, refined or not, so the contract's module speaks
+ * before the parent's, declared an instance or not; the parent's own files
+ * never hear it.
  */
 function speakerLevels(espalier: Espalier, directoryPath: string, level = false): { at: string; key: string }[][] {
   const parts = directoryPath.split("/").filter(Boolean);
@@ -1041,7 +1081,7 @@ function speakerLevels(espalier: Espalier, directoryPath: string, level = false)
     ends = found.contract.ends;
   } else if (level && found.complete && found.node.levelOf !== undefined) {
     // The contract's files in the directory holding it hear the contract's
-    // module first. Provisional: the parent's own files do not.
+    // module first, and the parent's own files do not.
     const at = [...found.walked, found.node.levelOf.display].join("/");
     levels.push([{ at, key: `contract ${at}` }]);
   }

@@ -161,6 +161,17 @@ Directory:
   the directory holding routes/[segment](0..)/, and its level of depth zero, created as an instance of it
 ```
 
+A parent [declared an instance](../../INSTANCES.MD#declaring-the-parent) is
+created the same way, and its help line ends "declared an instance of it in
+espalier/routes/ESPALIER.mjs" in place of "created as an instance of it".
+Under an abstract `[segment](0..)` contract an undeclared parent is refused as
+`invalid_create_target`, and so is a file the contract owns in it, naming the
+module to write and the line it needs:
+
+```text
+declare it with `export const instanceOf = "[segment](0..)";` in `espalier/routes/ESPALIER.mjs` first
+```
+
 Beneath a child that [leads back to the
 contract](../../MATCHING.MD#leading-back-to-the-contract) a file takes the
 array down to its level, the child's name included:

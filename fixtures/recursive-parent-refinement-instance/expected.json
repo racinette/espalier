@@ -1,0 +1,47 @@
+{
+  "exit": 0,
+  "issues": [
+    {
+      "path": "routes/route.ts",
+      "code": "ran_contract_route",
+      "rule": "routes/[segment](0..)/route.ts.mjs",
+      "captures": {
+        "segment": []
+      }
+    },
+    {
+      "path": "routes/route.ts",
+      "code": "ran_parent_route",
+      "rule": "routes/route.ts.mjs"
+    }
+  ],
+  "explain": {
+    "routes/route.ts": {
+      "exit": 0,
+      "object": {
+        "rule": "routes/route.ts.mjs",
+        "guidance": "The root handler answers health checks and nothing else.",
+        "inherited": [
+          {
+            "rule": "routes/[segment](0..)/route.ts.mjs",
+            "captures": {
+              "segment": []
+            }
+          }
+        ],
+        "recursive": {
+          "contract": "routes/[segment](0..)/",
+          "instance": "routes/",
+          "declaredBy": null,
+          "parent": "routes/"
+        }
+      }
+    }
+  },
+  "ownership": {
+    "routes/present.ts": "routes/[segment](0..)/present.ts.mjs",
+    "routes/queries.ts": "routes/[segment](0..)/queries.ts.mjs",
+    "routes/route.ts": "routes/route.ts.mjs",
+    "routes/schema.ts": "routes/[segment](0..)/schema.ts.mjs"
+  }
+}

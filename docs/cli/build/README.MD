@@ -670,7 +670,22 @@ sub-section opens by naming the parent as a level: "`app/` is a
 `[segment](0..)/` level itself, and a directory at any depth beneath `app/`
 that the layout does not name is one more." The parent's modules that refine
 the contract's leaves are its own rules in its own document: a section each,
-which names the contract's rule it inherits, as a restated file does.
+which names the contract's rule it inherits, as a restated file does. Their ❗
+reads as the contract's does, required where the parent is an instance.
+
+A parent [declared an instance](../../INSTANCES.MD#declaring-the-parent) of
+its contract is listed first in the contract's section, as "- `app/` — …, the
+directory holding it", and the closing sub-section reads "`app/` is a
+`[segment](0..)/` level itself, declared an instance of it, and …". The map
+above the parent marks it ❗ unless it is declared `optional`, and its own
+document opens by saying what the declaration demands:
+
+```markdown
+An instance of `app/[segment](0..)/` at depth zero, declared: it must exist and hold every file the contract requires, beside its own.
+```
+
+With `optional = true` it reads "…, declared optional: it may be absent, and
+once it exists it holds every file the contract requires, beside its own."
 
 Under an abstract contract the closing sub-section reads: "… is one more
 `[segment]+/` level. One that holds any of the contract's files is an instance

@@ -1,0 +1,38 @@
+{
+  "exit": 1,
+  "issues": [
+    {
+      "path": "api",
+      "code": "missing_required_directory"
+    },
+    {
+      "path": "api/handler.ts",
+      "code": "missing_required_file"
+    }
+  ],
+  "again": {
+    "apply": "after",
+    "exit": 1,
+    "issues": [
+      {
+        "path": "api",
+        "code": "missing_required_directory"
+      },
+      {
+        "path": "api/handler.ts",
+        "code": "missing_required_file"
+      },
+      {
+        "path": "routes/route.ts",
+        "code": "missing_required_file"
+      },
+      {
+        "path": "routes/schema.ts",
+        "code": "missing_required_file"
+      }
+    ]
+  },
+  "ownership": {
+    "README.md": "README.md.mjs"
+  }
+}

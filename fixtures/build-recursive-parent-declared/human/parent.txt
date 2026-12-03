@@ -1,0 +1,52 @@
+app/                                     the application routes
+
+  The directory holding app/[segment](0..)/, and its level of depth zero: an
+  instance of it, declared in app/ESPALIER.mjs, which needs every file the
+  contract requires.
+
+  Declared here:
+    ├─ [segment](0..)/ 🔁  a route segment
+    │  │
+    │  ├─ layout.tsx       a layout around the pages beneath
+    │  │
+    │  ├─ page.tsx         the page
+    │  │
+    │  └─ route.ts         a route handler
+    │
+    ├─ globals.css ❗      global styles
+    │
+    └─ layout.tsx ❗       the root layout
+
+  ❗ marks a named file or directory that must exist; one without it may be
+  absent. 🔁 marks a directory pattern that reaches any depth: each directory
+  beneath it that the layout does not name is one more level of it, an instance
+  where it holds the pattern's files and only a path to deeper ones where it
+  does not. One written with `(0..)` reaches the directory that holds it too:
+  that directory is a level of it as well as a directory of its own, and the
+  pattern's files may stand in it.
+
+  Every path under app/ must fit the project layout or a documented
+  repository-specific purpose.
+
+── app/[segment](0..)/layout.tsx ─────────────────────────────────────
+
+  a layout around the pages beneath
+
+── app/[segment](0..)/page.tsx ───────────────────────────────────────
+
+  the page
+
+── app/[segment](0..)/route.ts ───────────────────────────────────────
+
+  a route handler
+
+── app/globals.css ───────────────────────────────────────────────────
+
+  global styles
+
+── app/layout.tsx ────────────────────────────────────────────────────
+
+  the root layout
+
+  Guidance
+    Wraps every page in the site shell and loads the global styles.

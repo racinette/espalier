@@ -1,0 +1,77 @@
+{
+  "exit": 1,
+  "issues": [
+    {
+      "path": "app/dashboard/@a/page.tsx",
+      "code": "unexpected_path",
+      "metadata": {
+        "recognized": "app/[segment](0..)/@[slot]"
+      }
+    }
+  ],
+  "explain": {
+    "app/page.tsx": {
+      "exit": 0,
+      "object": {
+        "rule": "app/[segment](0..)/page.tsx.mjs",
+        "captures": {
+          "segment": []
+        }
+      }
+    },
+    "app/dashboard/@a/x/page.tsx": {
+      "exit": 0,
+      "object": {
+        "rule": "app/[segment](0..)/page.tsx.mjs",
+        "captures": {
+          "segment": [
+            "dashboard",
+            "@a",
+            "x"
+          ],
+          "slot": "a"
+        },
+        "recursive": {
+          "contract": "app/[segment](0..)/",
+          "instance": "app/dashboard/@a/x/",
+          "declaredBy": null
+        }
+      }
+    },
+    "app/dashboard/@a/default.tsx": {
+      "exit": 0,
+      "object": {
+        "rule": "app/[segment](0..)/@[slot]/default.tsx.mjs",
+        "captures": {
+          "segment": [
+            "dashboard"
+          ],
+          "slot": "a"
+        },
+        "recursive": {
+          "contract": "app/[segment](0..)/",
+          "instance": "app/dashboard/",
+          "declaredBy": null
+        }
+      }
+    },
+    "app/dashboard/@a/": {
+      "exit": 0,
+      "object": {
+        "prefix": "app/dashboard/@a/",
+        "recursive": {
+          "contract": "app/[segment](0..)/",
+          "instance": "app/dashboard/",
+          "declaredBy": null,
+          "child": "app/[segment](0..)/@[slot]/"
+        }
+      }
+    }
+  },
+  "ownership": {
+    "app/dashboard/@a/default.tsx": "app/[segment](0..)/@[slot]/default.tsx.mjs",
+    "app/dashboard/@a/page.tsx": null,
+    "app/dashboard/@a/x/page.tsx": "app/[segment](0..)/page.tsx.mjs",
+    "app/page.tsx": "app/[segment](0..)/page.tsx.mjs"
+  }
+}
