@@ -1,0 +1,6 @@
+root: espalier
+
+ignoreFiles: []
+
+skip:
+  - .gitkeep

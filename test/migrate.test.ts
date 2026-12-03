@@ -140,7 +140,7 @@ test("migrating from 0.10 keeps what A and X masks matched, once", () => {
     const at = (relative: string): boolean => existsSync(path.join(root, "espalier", relative));
     assert.ok(at("codes/[code=lll].txt.mjs") && !at("codes/[code=AAA].txt.mjs"));
     assert.ok(at("codes/[kind={A,X}].sql.mjs"), "a list keeps its letters");
-    assert.ok(at("pages/[id=AA].tsx.mjs"), "a literal name keeps its letters");
+    assert.ok(at("pages/'[id=AA]'.tsx.mjs") && !at("pages/[id=AA].tsx.mjs"), "a literal name keeps its letters, and is quoted");
     assert.ok(at("regions/[region=w+]/api.ts.mjs") && !at("regions/[region=X+]"), "the directory moves, and the old one goes");
     assert.equal(readFileSync(path.join(root, "espalier/regions/eu/ESPALIER.mjs"), "utf8"), "export const instanceOf = \"../[region=w+]\";\n");
 
@@ -153,6 +153,61 @@ test("migrating from 0.10 keeps what A and X masks matched, once", () => {
     assert.equal(again.status, 0);
     assert.ok(at("codes/[code=AAA].md.mjs"));
     assert.doesNotMatch(again.stdout + again.stderr, /mean capitals only/);
+  });
+});
+
+test("migrate quotes every literal name, drops literalName, and quotes an apostrophe that cannot be a quote", () => {
+  scratch((root) => {
+    const write = (relative: string, contents: string): void => {
+      mkdirSync(path.dirname(path.join(root, relative)), { recursive: true });
+      writeFileSync(path.join(root, relative), contents);
+    };
+    const read = (relative: string): string => readFileSync(path.join(root, "espalier", relative), "utf8");
+    const at = (relative: string): boolean => existsSync(path.join(root, "espalier", relative));
+    write("espalier.config.yaml", "root: espalier\nignoreFiles: []\nskip: []\n");
+    write("espalier/app/[route]/ESPALIER.mjs", "export const description = \"a route\";\n");
+    write("espalier/app/[route]/page.tsx.mjs", "export const description = \"a page\";\n");
+    write("espalier/app/[slug]/ESPALIER.mjs", "export const literalName = true;\nexport const instanceOf = \"../[route]\";\n");
+    write("espalier/pages/[id].tsx.mjs", "// the pages router\nexport const literalName = true;\nexport const description = \"a page\";\n");
+    write("espalier/docs/[draft]/ESPALIER.mjs", "export const literalName = true;\n");
+    write("espalier/docs/[draft]/notes.md.mjs", "export const description = \"notes\";\n");
+    write("espalier/notes/it's.md.mjs", "export const description = \"a note\";\n");
+    write("espalier/teams/[team]'s/ESPALIER.mjs", "export const description = \"a team's\";\n");
+    write("espalier/teams/[team]'s/readme.md.mjs", "export const description = \"its readme\";\n");
+    write("espalier/teams/core's/ESPALIER.mjs", "export const instanceOf = \"../[team]'s\";\n");
+    for (const file of ["app/[slug]/page.tsx", "pages/[id].tsx", "docs/[draft]/notes.md", "notes/it's.md", "teams/core's/readme.md"]) write(file, "");
+
+    const migrated = run(root, ["migrate"]);
+    assert.equal(migrated.status, 0, migrated.stdout + migrated.stderr);
+    assert.equal(read("app/'[slug]'/ESPALIER.mjs"), "export const instanceOf = \"../[route]\";\n", "the export goes, the rest stays");
+    assert.ok(!at("app/[slug]"), "the old directory goes");
+    assert.equal(read("pages/'[id]'.tsx.mjs"), "// the pages router\nexport const description = \"a page\";\n");
+    assert.ok(!at("pages/[id].tsx.mjs"));
+    assert.ok(at("docs/'[draft]'/notes.md.mjs"), "a renamed directory takes its modules with it");
+    assert.ok(!at("docs/'[draft]'/ESPALIER.mjs") && !at("docs/[draft]"), "a directory module left holding nothing goes");
+    assert.ok(at("notes/'it''s'.md.mjs") && !at("notes/it's.md.mjs"), "an apostrophe with no partner is quoted");
+    assert.ok(at("teams/[team]'''s'/readme.md.mjs"), "the apostrophe is quoted and the placeholder kept");
+    assert.equal(read("teams/'core''s'/ESPALIER.mjs"), "export const instanceOf = \"../[team]'''s'\";\n", "a reference follows its renamed contract");
+
+    const lint = run(root, ["lint", "--format", "jsonl"]);
+    assert.equal(lint.status, 0, lint.stdout + lint.stderr);
+
+    // Nothing holds literalName or a lone apostrophe now, so a second run changes nothing.
+    const again = run(root, ["migrate", "--format", "jsonl"]);
+    assert.equal(again.status, 0);
+    assert.doesNotMatch(again.stdout, /"path":"espalier\//);
+  });
+});
+
+test("migrate reports quotes around text that needed none, and leaves the name alone", () => {
+  scratch((root) => {
+    writeFileSync(path.join(root, "espalier.config.yaml"), "root: espalier\nignoreFiles: []\nskip: []\n");
+    mkdirSync(path.join(root, "espalier", "music"));
+    writeFileSync(path.join(root, "espalier", "music", "rock'n'roll.md.mjs"), "export const description = \"a genre\";\n");
+    const dry = run(root, ["migrate", "--dry-run"]);
+    assert.equal(dry.status, 0, dry.stdout + dry.stderr);
+    assert.match(dry.stdout + dry.stderr, /espalier\/music\/rock'n'roll\.md\.mjs: a quote in a rule-tree name opens quoted text, so "rock'n'roll\.md" names "rocknroll\.md"/);
+    assert.ok(existsSync(path.join(root, "espalier", "music", "rock'n'roll.md.mjs")));
   });
 });
 

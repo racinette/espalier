@@ -332,8 +332,9 @@ and directory instances. Collection entries include `minMatches` when the
 minimum exceeds one. Named specializations include `instanceOf`, the sibling
 contract name without a module suffix and with a trailing `/` for directories.
 Human maps, including `--concise`, render it as `instance of <contract>`. A
-node declared `literalName` carries `"literal":true`, rendered as
-`literal name`; an abstract contract carries `"abstract":true`, rendered as
+static name whose quoted text holds a bracket, a brace or a quote carries
+`"literal":true`, rendered as `literal name`, and its `path` shows the name
+as the repository has it, without quotes; an abstract contract carries `"abstract":true`, rendered as
 📋; a locked node carries `"locked":true`, a frozen node `"frozen":true`, and
 a node whose module seals its files `"sealed":true`. The JSON states each
 node's own state; a human map marks only where a state begins or ends, as a

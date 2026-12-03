@@ -12,6 +12,7 @@ import { admitConstraint, admissionGlobs } from "./targets.js";
 import { isOwnership, requirements, structuralChecks, type CaptureValue, type UndeclaredDirectory } from "./match.js";
 import type { Issue, Reporter } from "./output.js";
 import { eachChild } from "./nested.js";
+import { segmentName } from "./pattern.js";
 import { openConfig, type Repository } from "./repository.js";
 import { ignores } from "./ignore.js";
 import { guardedModules } from "./guardMarks.js";
@@ -279,7 +280,7 @@ async function lintOne(
       const fixed: string[] = [];
       for (const segment of constraint.directory) {
         if (segment.dynamic || segment.resolved) break;
-        fixed.push(segment.source);
+        fixed.push(segmentName(segment));
       }
       aggregate = {
         modulePath: constraint.modulePath,

@@ -48,7 +48,6 @@ aggregate form.
 | `optional` | no | whether a named file may be absent |
 | `instanceOf` | no | matching inherited contract for a named member, or a file named by back-references |
 | `minMatches` | no | minimum membership of a dynamic collection |
-| `literalName` | no | the filename's brackets or braces are the name, not placeholders |
 | `abstract` | no | on a dynamic leaf, every match must be a declared instance |
 | `locked` | no | changing what this module declares needs explicit authorization; see [LOCKS.MD](LOCKS.MD) |
 | `frozen` | no | on a structural rule or declaration, existing files it owns keep their content; see [LOCKS.MD](LOCKS.MD#frozen-files) |
@@ -338,18 +337,12 @@ See [Named instances](MATCHING.MD#named-instances) for composition and requiredn
 
 ### `literalName`
 
-```js
-// espalier/pages/[id].tsx.mjs
-export const literalName = true;
-```
-
-The module's filename is a name, not a pattern: `[id].tsx` matches exactly
-the file called `[id].tsx`, as a Next.js pages router names its dynamic page.
-The leaf is static, so it is required by default, accepts `optional` and
-`instanceOf`, and captures nothing. The flag must be a boolean, is rejected on
-a constraint, and is rejected on a filename with no bracket or brace. The same
-export on a directory module makes the directory's name literal.
-See [Literal names](MATCHING.MD#literal-names).
+Removed. A name whose brackets or braces are text quotes them instead:
+`pages/'[id]'.tsx.mjs` governs `pages/[id].tsx`. A module that exports
+`literalName` is rejected with the quoted name to rename it to, as
+`module_invalid_export` on a rule module and `malformed_node_description` on a
+directory module, and `espalier migrate` makes the rename. See
+[Literal names](MATCHING.MD#literal-names).
 
 ### `abstract`
 
@@ -539,7 +532,7 @@ file. Its exports are:
 | `fold` | `false` | fold this subtree's generated documents into its enclosing document |
 | `instanceOf` | absent | a matching sibling dynamic directory contract, such as `"../[feature]"` |
 | `optional` | `false` | permit a named directory instance to be absent; valid only with `instanceOf` |
-| `literalName` | `false` | the directory's brackets or braces are its name, as in a Next.js `[slug]` route; see [Literal names](MATCHING.MD#literal-names) |
+| `literalName` | — | removed: a directory whose brackets are its name is quoted, as `'[slug]'/`; see [Literal names](MATCHING.MD#literal-names) |
 | `abstract` | `false` | on a dynamic directory, every matching directory must be a declared instance; see [INSTANCES.MD](INSTANCES.MD) |
 | `locked` | inherited | lock this directory and, until a deeper module says otherwise, everything declared below it; see [LOCKS.MD](LOCKS.MD) |
 | `frozen` | inherited | existing files beneath this directory keep their content, until a deeper module says otherwise; a declared instance directory follows its contract's; see [LOCKS.MD](LOCKS.MD#frozen-files) |

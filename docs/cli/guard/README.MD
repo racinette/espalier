@@ -57,6 +57,12 @@ Guard writes to the one module that speaks for exactly that set:
 | a pattern | `src/routes/[route].ts` | the rule module, for every file it admits |
 | a pattern directory | `src/components/[component]/` | the contract's `ESPALIER.mjs`, for every directory it admits |
 
+A repository path whose name holds brackets, such as `app/[slug]/`, names the
+module the rule tree declares it at, `app/'[slug]'/ESPALIER.mjs`, and a
+declaration guard creates for one is written at the
+[quoted name](../../MATCHING.MD#literal-names). Brackets outside quotes in a
+target's own name are the espalier's, as in a group or a pattern.
+
 A trailing `/` names a directory; one that exists is a directory either way.
 A declaration guard creates carries only `instanceOf` and the export, which is
 all a declaration needs. Guard never invents architecture: a target the

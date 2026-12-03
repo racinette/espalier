@@ -23,6 +23,7 @@ import { collectCandidates, PROVENANCE } from "./files.js";
 import { ignores, type IgnoreRule } from "./ignore.js";
 import type { Reporter } from "./output.js";
 import { eachChild } from "./nested.js";
+import { unquote } from "./pattern.js";
 import {
   assignChildren,
   isFolded,
@@ -186,8 +187,8 @@ function commonScope(scopes: string[]): string {
 
 function pointFor(points: Placement[], scope: string): Placement {
   return points
-    .filter((point) => point.at === "" || scope === point.at || scope.startsWith(`${point.at}/`))
-    .sort((left, right) => left.at.length - right.at.length)
+    .filter((point) => point.path === "" || scope === point.path || scope.startsWith(`${point.path}/`))
+    .sort((left, right) => left.path.length - right.path.length)
     .at(-1)!;
 }
 
@@ -206,7 +207,8 @@ function generatedReason(repository: Repository, point: Placement): string {
       : `${repository.config.espalierRoot}/${point.at}`;
   const fixed = "Generated repository guidance; edits here will be overwritten.";
   const filename = point.doc?.source ?? "ESPALIER.mjs";
-  const href = linkFrom(point.at, `${source}/${filename}`);
+  // From where the document is written to where its source is authored.
+  const href = linkFrom(point.path, `${source}/${filename}`);
   return point.doc === null
     ? `${fixed} Create [\`${filename}\`](${href}) to add persistent guidance to this document.`
     : `${fixed} Modify [\`${filename}\`](${href}) to change this document's persistent guidance.`;
@@ -227,8 +229,8 @@ function outsideAt(
   for (const point of points) exclusions.set(point.at, []);
   for (const group of exclusionGroups(repository.activeIgnoreRules)) {
     const target = pointFor(points, commonScope(group.scopes));
-    const relativeTo = group.base !== target.at && isFolded(repository.espalier, group.base)
-      ? `${path.posix.relative(target.at || ".", group.base)}/`
+    const relativeTo = group.base !== target.path && isFolded(repository.espalier, group.base)
+      ? `${path.posix.relative(target.path || ".", group.base)}/`
       : undefined;
     exclusions.get(target.at)!.push({ rules: group.rules, reason: group.reason, relativeTo });
   }
@@ -238,12 +240,12 @@ function outsideAt(
   for (const rule of repository.ignoreRules) {
     if (rule.base === "" || path.posix.basename(rule.origin) !== IGNORE_FILENAME) continue;
     const target = pointFor(points, path.posix.dirname(rule.origin));
-    localMachinery.get(target.at)!.add(path.posix.relative(target.at || ".", rule.origin));
+    localMachinery.get(target.at)!.add(path.posix.relative(target.path || ".", rule.origin));
   }
   for (const source of repository.visibilityRules) {
     if (source.base === "") continue;
     const target = pointFor(points, source.base);
-    localMachinery.get(target.at)!.add(path.posix.relative(target.at || ".", source.origin));
+    localMachinery.get(target.at)!.add(path.posix.relative(target.path || ".", source.origin));
   }
   const found = new Map<string, Outside>();
   for (const point of points) {
@@ -279,12 +281,12 @@ function planFor(
   const nested = hasAncestorConfig(root);
 
   const points = plan(repository.espalier).filter((point) => {
-    const excluded = repository.ungoverned(point.at, true);
+    const excluded = repository.ungoverned(point.path, true);
     if (excluded === "worktree") return false;
     // Rendering must not instantiate an absent optional source subtree.
     for (const [at, doc] of repository.espalier.nodes) {
       if (doc.instanceOf && doc.optional && (point.at === at || point.at.startsWith(`${at}/`)) &&
-          !existsSync(path.join(root, at))) return false;
+          !existsSync(path.join(root, ...at.split("/").map(unquote)))) return false;
     }
     return true;
   });
@@ -294,7 +296,7 @@ function planFor(
 
   const artifacts: GeneratedArtifact[] = [];
   for (const point of points) {
-    const at = point.at === "" ? settings.filename : `${point.at}/${settings.filename}`;
+    const at = point.path === "" ? settings.filename : `${point.path}/${settings.filename}`;
     artifacts.push({
       target: "default",
       path: at,

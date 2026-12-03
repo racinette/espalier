@@ -109,6 +109,11 @@ it does not establish that the instances share an architectural role.
 `stripe/` and `twilio/` holding the same filenames suggest a repeating unit.
 The author decides whether they share a responsibility and contract.
 
+A file or directory kept at its own name is declared at that name, quoted where
+it holds a bracket, a brace or a quote, so `pages/[id].tsx` is declared as
+`pages/'[id]'.tsx.mjs` and stays a name rather than becoming a pattern. See
+[Literal names](../../MATCHING.MD#literal-names).
+
 **Repeated filename shapes** become a dynamic leaf. Two or more files sharing a complete extension in one directory become `[tsx].tsx` rather than one node each. `.ts` and `.d.ts` are separate groups.
 
 **A file named after the directory holding it** becomes a [back-reference](../../MATCHING.MD#back-references). Where every instance of a dynamic directory holds a file whose name is the instance's own, that is `{client}.ts` — one file per client, named for it, required.

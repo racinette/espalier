@@ -203,6 +203,7 @@ That is a fixture technique, not a pattern for real espaliers. `info` does not a
 | `catalog-selector-guidance` | one inline generated document covering catalogs and SQL migrations, exact extensions, structural unions, target globs, and aggregates |
 | `captures-nested` | dynamic directories nest; every capture bound on the way down reaches the leaf |
 | `captures-literal-affix` | a capture is the text it matched, not the segment it sits in |
+| `quoted-names` | quoted text is literal: a wholly quoted name is static and shown without quotes, and quotes beside a placeholder make a pattern shown as authored |
 | `constraint-after-recursive` | a constraint with segments after `[...path]`, matched from the end and not captured |
 | `emit-path-override` | an issue attached to a file other than the one being linted |
 | `invalid-overlapping-siblings` | overlapping dynamic file patterns with no strictly narrower winner |
@@ -257,6 +258,7 @@ That is a fixture technique, not a pattern for real espaliers. `info` does not a
 | `adopt-skips-espalier-root` | a target containing the espalier root does not infer from it |
 | `adopt-root-target` | the root has no name to singularise, and no empty path segment |
 | `adopt-into-child` | a target inside a child is adopted by the child's espalier |
+| `adopt-quoted-names` | a name holding brackets or a quote is declared quoted, so it stays a name |
 | `adopt-named-after-directory` | a file named for its directory becomes `{client}.ts`, not three optional leaves |
 | `read-ungoverned` | `read` refuses an ignored file, though it exists and is readable |
 | `symlink-governed` | a link is the file it points at: owned, listed by `files`, opened by `read` |

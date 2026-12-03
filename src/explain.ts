@@ -136,7 +136,7 @@ export async function explain(options: ExplainOptions, reporter: Reporter): Prom
     const rules: RuleAnswer[] = [...subtree(found.node)]
       .filter((visit) => visit.node.rule !== null)
       .map((visit) => ({
-        path: `${prefix}${visit.at}`,
+        path: `${prefix}${visit.shown}`,
         pattern: visit.node.rule!.pattern,
         ...(visit.node.rule!.inherited?.length ? { inherited: visit.node.rule!.inherited!.map((rule) => ({
           rule: rule.modulePath, pattern: rule.pattern, description: rule.module.description, guidance: rule.module.guidance.trim(),

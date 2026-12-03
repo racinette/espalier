@@ -202,6 +202,32 @@ test("a group inside a directory a contract admits is declared there, and opens 
     assert.deepEqual(issues, ["features/orders/steps/0001_items.sql"]);
   }));
 
+/** A Next.js-shaped repository: a quoted `[slug]` route, a quoted `[id].tsx` page, and a `[route]` contract. */
+const BRACKETED: Record<string, string> = {
+  "espalier.config.yaml": "root: espalier\nignoreFiles: []\nskip: []\n",
+  ".espalierignore": ".git\n",
+  "espalier/app/[route]/ESPALIER.mjs": 'export const description = "a route";\n',
+  "espalier/app/[route]/page.tsx.mjs": "",
+  "espalier/app/'[slug]'/ESPALIER.mjs": 'export const instanceOf = "../[route]";\n',
+  "espalier/pages/'[id]'.tsx.mjs": "",
+  "app/[slug]/page.tsx": "slug\n",
+  "app/[post]/page.tsx": "post\n",
+  "pages/[id].tsx": "id\n",
+};
+
+test("a guard names a bracketed repository path by the quoted name the rule tree gives it", () =>
+  scratch(BRACKETED, (root) => {
+    const result = run(root, ["guard", "--no-build", "--freeze", "app/[slug]/", "--freeze", "app/[post]/", "--freeze", "pages/[id].tsx"]);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.match(readFileSync(path.join(root, "espalier/app/'[slug]'/ESPALIER.mjs"), "utf8"), /export const frozen = true/);
+    assert.match(readFileSync(path.join(root, "espalier/pages/'[id]'.tsx.mjs"), "utf8"), /export const frozen = true/);
+    // A concrete directory the contract admits is declared at its quoted name.
+    assert.match(readFileSync(path.join(root, "espalier/app/'[post]'/ESPALIER.mjs"), "utf8"), /instanceOf = "\.\.\/\[route\]"/);
+    for (const unquoted of ["espalier/app/[slug]", "espalier/app/[post]", "espalier/pages/[id].tsx.mjs"]) {
+      assert.equal(existsSync(path.join(root, unquoted)), false, `${unquoted} is not written`);
+    }
+  }));
+
 test("unguard gives every module back byte for byte, and deletes what the guard created", () =>
   scratch(PROJECT, (root) => {
     const before = espalierFiles(root);

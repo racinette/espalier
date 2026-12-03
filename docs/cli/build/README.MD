@@ -182,8 +182,10 @@ In `[num=0000]`, the text after `=` is a mask: each character matches one charac
 
 The legend is stated once per document, not once per section. A document
 with no masked or listed name says nothing about masks, and a
-[literal name](../../MATCHING.MD#literal-names) such as `[lang=a+].tsx` is a
-name, not a mask. A name with an empty
+[quoted name](../../MATCHING.MD#literal-names) such as `'[lang=a+]'.tsx` is a
+name, not a mask. A pattern shown with quotes, such as `'['[param@camel]']'/`,
+adds one sentence saying that text between quotes is part of the name as
+written. A name with an empty
 [alternative](../../MATCHING.MD#alternatives), such as `{,.[role=a+]}`, adds
 one sentence saying the empty one makes that part optional, and each
 [case style](../../MATCHING.MD#case-styles) a document shows adds one sentence
@@ -302,7 +304,7 @@ deeper generated document. Ordinary inherited children without their own
 `instanceOf` declaration do not acquire this annotation; they follow the
 containing directory's contract.
 
-**`literal name`** marks a node whose brackets or braces are its name, declared with `literalName`: a Next.js `[slug]/` route directory reads `[slug]/ ❗` with `(literal name, instance of [route]/)`. Without the suffix, a bracketed name on the map is a placeholder.
+**`literal name`** marks a static name, written in quotes, that holds a bracket, a brace or a quote. The map shows it as the repository has it, without its quotes: a Next.js route directory declared `'[slug]'/` reads `[slug]/ ❗` with `(literal name, instance of [route]/)`. Without the suffix, a bracketed name on the map is a placeholder. A pattern with quoted text beside a placeholder keeps its quotes, since they are what tell its literal brackets from its placeholder. See [Literal names](../../MATCHING.MD#literal-names).
 
 **`{provider} repeats what [provider] matched`** marks every node whose name holds a back-reference, one clause per placeholder, comma-joined inside the parentheses. It describes what the capture holds rather than what the segment was, which is the only phrasing that survives an affix: under `[provider]-provider/`, a `{provider}Impl.ts` in the directory named `stripe-provider` is `stripeImpl.ts`, and a suffix promising "the same name as the directory" would be wrong three times out of four.
 

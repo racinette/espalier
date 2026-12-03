@@ -3,9 +3,16 @@
 ## Project layout
 
     ./
-    ├─ app/    the app router
+    ├─ app/         the app router
     │
-    └─ pages/
+    ├─ drafts/
+    │  │
+    │  └─ {draft}/  a directory named in braces (literal name)
+    │
+    ├─ notes/
+    ├─ pages/
+    │
+    └─ routes/      the routes, each a bracketed name
 
 ## Other repository paths
 

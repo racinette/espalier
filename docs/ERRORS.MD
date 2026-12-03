@@ -26,7 +26,7 @@ Codes are chosen at the throw site, as each failure turns out to be real, and th
 
 Deciding late is fine; letting the record drift afterwards is not. A test scans `src/` for every `fail()` call and holds the two to each other in both directions: a code in the source and not here fails the suite, and so does a code here that the source cannot throw.
 
-Neither direction proves a code is *reachable*. A validation whose predicate was inverted would satisfy both — the code exists, this table lists it, and nothing ever throws it — so `test/failures.test.ts` drives a real run into each condition and asserts the code that comes out. Every code here is observed firing except `internal_error`, which is by definition a bug rather than an input, and `duplicate_structural_rule`, which nothing can currently reach; that test says why.
+Neither direction proves a code is *reachable*. A validation whose predicate was inverted would satisfy both — the code exists, this table lists it, and nothing ever throws it — so `test/failures.test.ts` drives a real run into each condition and asserts the code that comes out. Every code here is observed firing except `internal_error`, which is by definition a bug rather than an input.
 
 ## Configuration
 
@@ -55,17 +55,17 @@ repository linting begins.
 | Code | |
 |---|---|
 | `invalid_espalier_entry` | a file that is neither a `.mjs` module nor an `ESPALIER.mjs`, and is not skipped |
-| `malformed_placeholder` | an unclosed `[` or `{`, an unmatched `]`, a name that is not an identifier, a mask or list after `=`, or a case style after `@`, that is not in the vocabulary, such as `[name=kebab]`, `[name@kebab-case]`, `L` or `W`, or a mask that requires no character |
+| `malformed_placeholder` | an unclosed `[`, `{` or quote, an unmatched `]`, an empty pair of quotes, a quote inside a placeholder or a pair of braces, a name that is not an identifier, a mask or list after `=`, or a case style after `@`, that is not in the vocabulary, such as `[name=kebab]`, `[name@kebab-case]`, `L` or `W`, or a mask that requires no character |
 | `ambiguous_captures` | a segment whose captures could split some name in two ways; the message shows the name and both splits |
-| `malformed_constraint_leaf` | a constraint missing both selection forms, or a malformed filename extension selector |
-| `malformed_node_description` | invalid directory metadata, conflicting guidance formats, or a description/guidance function that throws or returns a non-string |
+| `malformed_constraint_leaf` | a constraint missing both selection forms, a malformed filename extension selector, or a quote in a constraint's leaf |
+| `malformed_node_description` | invalid directory metadata, conflicting guidance formats, a description/guidance function that throws or returns a non-string, or a `literalName` export, whose message names the quoted directory name to rename to |
 | `multiple_recursive_placeholders` | more than one `[...name]` in one path |
 | `duplicate_placeholder_name` | the same capture name twice in one path |
 | `unbound_backreference` | a `{name}` with no `[name]` earlier in the effective contract path, inherited bindings included |
 | `extension_list_on_structural_leaf` | `{ts,tsx}` on a literal structural leaf, or alternatives in a name with no placeholder, such as `README{,.local}.MD`, where it is unclear which alternative must exist; a name with a placeholder may hold alternatives |
 | `ambiguous_siblings` | overlapping siblings in one tier without a provably strictly narrower winner; names one file both match when it can, in its message and as `detail.name` beside `detail.left` and `detail.right` |
 | `inconsistent_capture_names` | one dynamic directory described under two names |
-| `duplicate_structural_rule` | two modules governing the same path |
+| `duplicate_structural_rule` | two modules governing the same path, such as `'main'.ts.mjs` beside `main.ts.mjs`, or one directory written two ways, such as `'src'/` beside `src/` |
 
 ## Rule modules
 
@@ -74,7 +74,7 @@ See [TYPES.MD](TYPES.MD).
 | Code | |
 |---|---|
 | `module_import_failed` | the module could not be parsed or threw while being imported |
-| `module_invalid_export` | an export of the wrong type or on the wrong rule kind, a grouping without `by` outside a restated rule, or one adding to an inherited grouping with a `description` or a `false` flag, `targets` together with a constraint filename extension, a `lint` that is not a function, or a `rule` export, which `espalier migrate` renames to `guidance` when it is a direct declaration and refuses when destructured or re-exported |
+| `module_invalid_export` | an export of the wrong type or on the wrong rule kind, a grouping without `by` outside a restated rule, or one adding to an inherited grouping with a `description` or a `false` flag, `targets` together with a constraint filename extension, a `lint` that is not a function, a `literalName` export, whose message names the quoted name to rename the module to, or a `rule` export, which `espalier migrate` renames to `guidance` when it is a direct declaration and refuses when destructured or re-exported |
 | `invalid_reference_implementation` | a `referenceImplementation` that is absent, is not a governed file, or is not actually owned or covered by its rule |
 | `invalid_instance` | a specialization has a missing, incompatible, or cyclic base, introduces an unsupported child, or weakens inherited requirements; or a group declaration names no sibling rule with groupings, changes more than its captures, writes in a value its placeholder does not admit, binds captures no grouping groups by, or declares a group of an inherited grouping away from its rule other than in one named instance; or a restated rule replaces an inherited grouping or adds to one it does not inherit |
 | `conflicting_frozen` | two declared groups of different groupings could share a file, and one freezes it while the other reopens it. See [LOCKS.MD](LOCKS.MD#frozen-files) |

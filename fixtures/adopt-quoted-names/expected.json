@@ -1,0 +1,10 @@
+{
+  "adopt": {
+    "exit": 0,
+    "args": ["pages"],
+    "report": [
+      { "kind": "written", "path": "espalier/pages/'O''Brien'.md.mjs" },
+      { "kind": "written", "path": "espalier/pages/'[id]'.tsx.mjs" }
+    ]
+  }
+}

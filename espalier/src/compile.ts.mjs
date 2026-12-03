@@ -6,8 +6,8 @@ command reads, and refuses anything ambiguous before a repository file is
 walked. \`docs/MATCHING.MD\` "Node kinds", "Classification" and "Ambiguity is
 rejected" say what it accepts; \`docs/INSTANCES.MD\` says what instances and
 declared groups compose into. Its passes are ordered. Every \`ESPALIER.mjs\` is
-read before any rule module. Each module is imported before its path is parsed,
-because \`literalName\` decides what its brackets are. Groups attach before
+read before any rule module. Quoted text in a name is literal, so every reading
+of a name as text goes through the parser's quote mask. Groups attach before
 instances are cloned, so an inherited contract carries them, and sibling
 ambiguity is checked only on the materialized tree. Function-valued
 \`guidance\` and \`description\` render once per declaration, never per

@@ -116,11 +116,11 @@ string. Each function receives its own isolated context with the resolved
 config, authored pattern, concrete path when known, inherited captures, and
 whether the directory is locked.
 It runs once per declaration during compilation, before lint workers start.
-`fold = true` folds the subtree's documents into its ancestor; `literalName`
-and `abstract` are described below.
+`fold = true` folds the subtree's documents into its ancestor; `abstract` is
+described below.
 Keep structural exports stable;
 compute prose from explicit inputs. Leave the module out when it has nothing
-to say and declares no instance, literal name, or abstract contract.
+to say and declares no instance or abstract contract.
 
 **A structural rule file names the repository file it governs, with `.mjs`
 appended.** The name can be literal, such as `main.ts.mjs`, or contain a
@@ -215,13 +215,15 @@ Distinct prefixes such as `a-[name]/` and `b-[name]/` are disjoint and may
 both sit beside a broad fallback. A directory placeholder and a file
 placeholder may coexist, because they match different kinds of path.
 
-A real path whose name holds brackets, such as a Next.js `app/[slug]/`
-route or `pages/[id].tsx`, is declared by a module at that name exporting
-`literalName = true`: on `ESPALIER.mjs` for the directory, on the rule module
-for the file. The name is then static text, required by default, and may
-declare `instanceOf` to inherit a dynamic sibling's contract. Globs and ignore
-files read brackets as character classes; escape a literal name there, as
-`\[slug\]/`.
+Text between single quotes in a rule-tree name is literal. A real path whose
+name holds brackets, such as a Next.js `app/[slug]/` route or
+`pages/[id].tsx`, is declared quoted: `app/'[slug]'/`, `pages/'[id]'.tsx.mjs`.
+The name is then static text, required by default, and may declare
+`instanceOf` to inherit a dynamic sibling's contract. Quotes may also sit
+beside a placeholder: `'['[param@camel]']'/` is any camel-case name in
+brackets. Inside quotes, `''` is one quote character, as in `'O''Brien'`.
+Globs and ignore files read brackets as character classes and quotes as
+text; escape a bracket there, as `\[slug\]/`.
 
 `{provider}` repeats the text captured by `[provider]` earlier in the same
 path:

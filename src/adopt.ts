@@ -11,6 +11,7 @@ import { sourceCode } from "./compile.js";
 import { isFolded } from "./render.js";
 import { fail } from "./errors.js";
 import { probe } from "./files.js";
+import { quoteName } from "./pattern.js";
 import { compileIgnore, ignores } from "./ignore.js";
 import type { Reporter } from "./output.js";
 import { delegated } from "./nested.js";
@@ -209,7 +210,7 @@ function infer(
       infer(
         root,
         member.holders,
-        under(at, member.name),
+        under(at, quoteName(member.name)),
         member.name,
         out,
         outside,
@@ -227,7 +228,7 @@ function infer(
     infer(
       root,
       member.holders,
-      under(at, member.name),
+      under(at, quoteName(member.name)),
       member.name,
       out,
       outside,
@@ -292,7 +293,8 @@ function infer(
     }
     for (const entry of group) {
       out.leaves.push({
-        at: under(at, entry.name),
+        // A name holding syntax is declared quoted, so it stays a name.
+        at: under(at, quoteName(entry.name)),
         description: `a ${stemOf(entry.name)}`,
         optional: entry.optional,
       });

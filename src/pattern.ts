@@ -97,10 +97,142 @@ export interface Segment {
   /** Captures in an extension-bearing structural filename cannot consume dots. */
   dotlessCaptures?: boolean;
   /**
-   * The module declared `literalName`: brackets and braces in the name are
-   * the name, as in a Next.js `[slug]` route. docs/MATCHING.MD "Literal names".
+   * The one name a static segment stands for in the repository: its literal
+   * text with the quotes removed, `[slug]` for `'[slug]'`. Absent on a segment
+   * that matches many or depends on a binding. docs/MATCHING.MD "Literal names".
    */
-  literal?: boolean;
+  name?: string;
+}
+
+/** What a name holds as syntax, so a name holding one as text quotes it. */
+const SYNTAX = /[\[\]{}']/;
+
+/**
+ * Where the quotes of an authored name are: each character as the
+ * structure sees it, quoted text replaced by `x` except a dot, which stays a
+ * dot because it takes part in the extension as any literal dot does, and each
+ * delimiter kept as `'`. Positions match the source, so a structural search on
+ * the mask is a quote-blind search on the name. An unclosed quote masks the
+ * rest; the parser reports it.
+ */
+export function quoteMask(source: string): string {
+  let mask = "";
+  for (let i = 0; i < source.length; ) {
+    if (source[i] !== "'") {
+      mask += source[i];
+      i += 1;
+      continue;
+    }
+    mask += "'";
+    i += 1;
+    while (i < source.length) {
+      if (source[i] === "'" && source[i + 1] === "'") {
+        mask += "xx";
+        i += 2;
+      } else if (source[i] === "'") {
+        break;
+      } else {
+        mask += source[i] === "." ? "." : "x";
+        i += 1;
+      }
+    }
+    if (i < source.length) {
+      mask += "'";
+      i += 1;
+    }
+  }
+  return mask;
+}
+
+/**
+ * A name's text with its quotes removed: `[slug]` for `'[slug]'`, `O'Brien`
+ * for `'O''Brien'`. Placeholders and braces outside quotes are left as they
+ * are, so for a static name this is the name the repository holds.
+ */
+export function unquote(source: string): string {
+  let text = "";
+  for (let i = 0; i < source.length; ) {
+    if (source[i] !== "'") {
+      text += source[i];
+      i += 1;
+      continue;
+    }
+    i += 1;
+    while (i < source.length) {
+      if (source[i] === "'" && source[i + 1] === "'") {
+        text += "'";
+        i += 2;
+      } else if (source[i] === "'") {
+        i += 1;
+        break;
+      } else {
+        text += source[i];
+        i += 1;
+      }
+    }
+  }
+  return text;
+}
+
+/**
+ * A repository name as a rule-tree name: unchanged when it holds no syntax,
+ * otherwise quoted from its start to the end of the dotted part that holds the
+ * last syntax character, so `[id].tsx` is `'[id]'.tsx`, `[slug]` is
+ * `'[slug]'` and `O'Brien.md` is `'O''Brien'.md`. docs/MATCHING.MD "Literal names".
+ */
+export function quoteName(name: string): string {
+  let last = -1;
+  for (let i = 0; i < name.length; i += 1) if (SYNTAX.test(name[i]!)) last = i;
+  if (last === -1) return name;
+  const dot = name.indexOf(".", last + 1);
+  const end = dot === -1 ? name.length : dot;
+  return `'${name.slice(0, end).replace(/'/g, "''")}'${name.slice(end)}`;
+}
+
+/** Literal text as a name writes it: quoted when it holds syntax. */
+function quoteText(text: string): string {
+  return SYNTAX.test(text) ? `'${text.replace(/'/g, "''")}'` : text;
+}
+
+/**
+ * A segment's parts written out in one canonical spelling: quoting only
+ * where text holds syntax. Two spellings of one name, `'main'.ts` and
+ * `main.ts`, print alike.
+ */
+function printParts(parts: readonly Part[]): string {
+  const print = (part: Part): string => {
+    if (part.kind === "literal") return quoteText(part.text);
+    if (part.kind === "backref") return `{${part.name}}`;
+    if (part.kind === "alternatives") return `{${part.branches.map((branch) => branch.map(print).join("")).join(",")}}`;
+    const { constraint } = part;
+    return `[${part.name}${constraint === undefined ? "" : `${constraint.kind === "style" ? "@" : "="}${constraint.source}`}]`;
+  };
+  return parts.map(print).join("");
+}
+
+/** The suffix an extension-bearing leaf ends with, `.ts` or `.{ts,tsx}`, as a name writes it. */
+function printExtensions(extensions: readonly string[]): string {
+  return `.${extensions.length === 1 ? quoteText(extensions[0]!) : `{${extensions.join(",")}}`}`;
+}
+
+/** A segment in its canonical spelling: what two spellings of one declaration share. */
+export function canonicalName(segment: Segment): string {
+  if (segment.recursive !== null) return segment.source;
+  const stem = printParts((segment.fileStem ?? segment).parts);
+  return segment.fileExtensions === undefined ? stem : stem + printExtensions(segment.fileExtensions);
+}
+
+/**
+ * How a segment reads where a reader looks for a real path: a static name as
+ * the repository holds it, anything else as authored. docs/MATCHING.MD "Literal names".
+ */
+export function segmentName(segment: Segment): string {
+  return segment.name ?? segment.source;
+}
+
+/** A static name whose text, shown without quotes, would read as a pattern. */
+export function literalLooking(segment: Segment): boolean {
+  return segment.name !== undefined && SYNTAX.test(segment.name);
 }
 
 const CAPTURE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -247,11 +379,8 @@ function parseCapture(inner: string, context: string): { name: string; constrain
 export function parseSegment(
   source: string,
   context: string,
-  options: { backrefs?: boolean; dotlessCaptures?: boolean; literal?: boolean } = {},
+  options: { backrefs?: boolean; dotlessCaptures?: boolean } = {},
 ): Segment {
-  if (options.literal === true) {
-    return { source, parts: [{ kind: "literal", text: source }], recursive: null, dynamic: false, resolved: false, literal: true };
-  }
   const backrefs = options.backrefs !== false;
 
   if (source.startsWith("[...")) {
@@ -277,20 +406,28 @@ export function parseSegment(
     );
   }
 
+  const resolved = !dynamic && parts.some((part) => part.kind === "backref");
   return {
     source,
     parts,
     recursive: null,
     dynamic,
-    resolved: !dynamic && parts.some((part) => part.kind === "backref"),
+    resolved,
     dotlessCaptures: options.dotlessCaptures === true,
+    ...(dynamic || resolved ? {} : { name: staticText(parts) }),
   };
 }
 
+/** The text of a segment whose every part is literal. */
+function staticText(parts: readonly Part[]): string {
+  return parts.map((part) => part.kind === "literal" ? part.text : "").join("");
+}
+
 /**
- * Literals, placeholders, back-references and, at the top level only,
- * alternatives. `{name}` is a back-reference and `{a,b}` alternatives: a
- * comma outside brackets is what tells them apart.
+ * Literals, quoted text, placeholders, back-references and, at the top level
+ * only, alternatives. `{name}` is a back-reference and `{a,b}` alternatives: a
+ * comma outside brackets is what tells them apart. Quoted text is literal text
+ * like any other, so it joins the text beside it. docs/MATCHING.MD "Literal names".
  */
 function parseParts(text: string, source: string, context: string, backrefs: boolean, top: boolean): Part[] {
   const parts: Part[] = [];
@@ -302,6 +439,27 @@ function parseParts(text: string, source: string, context: string, backrefs: boo
 
   for (let i = 0; i < text.length; ) {
     const char = text[i]!;
+
+    if (char === "'") {
+      let quoted = "";
+      let at = i + 1;
+      for (;;) {
+        if (at >= text.length) fail("malformed_placeholder", `unclosed quote in "${source}"; a quote character is written '' inside quotes, as in 'O''Brien' (${context})`);
+        if (text[at] === "'" && text[at + 1] === "'") {
+          quoted += "'";
+          at += 2;
+        } else if (text[at] === "'") {
+          break;
+        } else {
+          quoted += text[at];
+          at += 1;
+        }
+      }
+      if (quoted === "") fail("malformed_placeholder", `an empty pair of quotes in "${source}" quotes nothing; a quote character is written '' inside quotes, as in 'O''Brien' (${context})`);
+      literal += quoted;
+      i = at + 1;
+      continue;
+    }
 
     if (char === "]") {
       fail("malformed_placeholder", `unmatched "]" in "${source}" (${context})`);
@@ -348,6 +506,9 @@ function parseParts(text: string, source: string, context: string, backrefs: boo
       fail("malformed_placeholder", `unclosed "[" in "${source}" (${context})`);
     }
     const inner = text.slice(i + 1, close);
+    if (inner.includes("'")) {
+      fail("malformed_placeholder", `"[${inner}]" holds a quote; quotes stand between the parts of a name, never inside a placeholder (${context})`);
+    }
     if (inner.startsWith("...")) {
       fail("malformed_placeholder", `"[${inner}]" must occupy a whole segment, but the segment is "${source}" (${context})`);
     }
@@ -362,7 +523,9 @@ function parseParts(text: string, source: string, context: string, backrefs: boo
 /** The `}` closing the brace at `open`; braces inside a placeholder are its list. */
 function closingBrace(text: string, open: number, source: string, context: string): number {
   for (let i = open + 1; i < text.length; i += 1) {
-    if (text[i] === "[") {
+    if (text[i] === "'") {
+      fail("malformed_placeholder", `"${source}" holds a quote inside braces; quotes stand between the parts of a name, never inside a pair of braces (${context})`);
+    } else if (text[i] === "[") {
       const close = text.indexOf("]", i);
       if (close === -1) break;
       i = close;
@@ -397,22 +560,41 @@ function splitBranches(inner: string): string[] {
   return branches;
 }
 
-/** A dynamic structural filename has an exact full extension after its last placeholder. */
-export function parseStructuralLeaf(source: string, context: string, options: { literal?: boolean } = {}): Segment {
-  if (options.literal === true) return parseSegment(source, context, options);
-  const union = /^(.*)\.\{([^{}]*,[^{}]*)\}$/s.exec(source);
-  const lastVariable = Math.max(source.lastIndexOf("]"), source.lastIndexOf("}"));
-  const dot = union === null ? source.indexOf(".", lastVariable + 1) : union[1]!.length;
+/**
+ * A dynamic structural filename has an exact full extension after its last
+ * placeholder. The search runs on the quote mask, so a bracket inside quotes is
+ * text and a dot inside quotes is a dot: `'[id]'.tsx` has no placeholder.
+ */
+export function parseStructuralLeaf(source: string, context: string): Segment {
+  const mask = quoteMask(source);
+  const union = /^(.*)\.\{([^{}]*,[^{}]*)\}$/s.exec(mask);
+  const lastVariable = Math.max(mask.lastIndexOf("]"), mask.lastIndexOf("}"));
+  const dot = union === null ? mask.indexOf(".", lastVariable + 1) : union[1]!.length;
   if (lastVariable === -1 || dot === -1) return parseSegment(source, context);
 
-  const stem = parseSegment(source.slice(0, dot), context, { dotlessCaptures: true });
+  // A dot inside quotes splits the quoted text: each side keeps its own quotes.
+  let open = false;
+  for (let i = 0; i < dot; i += 1) if (mask[i] === "'") open = !open;
+  const closeAt = (text: string): string => text.endsWith("'") && !text.endsWith("''") ? text.slice(0, -1) : `${text}'`;
+  const stemSource = open ? closeAt(source.slice(0, dot)) : source.slice(0, dot);
+  const after = source.slice(dot + 1);
+  const suffixSource = open ? (after.startsWith("'") && !after.startsWith("''") ? after.slice(1) : `'${after}`) : after;
+
+  const stem = parseSegment(stemSource, context, { dotlessCaptures: true });
   if (!stem.dynamic) return parseSegment(source, context);
 
-  const suffix = source.slice(dot + 1);
-  const extensions = union === null ? [suffix] : union[2]!.split(",").map((entry) => entry.trim());
+  const suffixMask = quoteMask(suffixSource);
+  if (union !== null && suffixMask.includes("'")) {
+    fail("malformed_placeholder", `${context}: "${source}" holds a quote inside braces; quotes stand between the parts of a name, never inside a pair of braces`);
+  }
+  if ((suffixMask.split("'").length - 1) % 2 !== 0) {
+    fail("malformed_placeholder", `unclosed quote in "${source}"; a quote character is written '' inside quotes, as in 'O''Brien' (${context})`);
+  }
+  const extensions = union === null ? [unquote(suffixSource)] : union[2]!.split(",").map((entry) => entry.trim());
   if (
+    /[\[\]{},*?]/.test(union === null ? suffixMask : "") ||
     extensions.some((extension) =>
-      extension.split(".").some((part) => part === "" || /[\[\]{},*?]/.test(part))
+      extension.split(".").some((part) => part === "" || (union !== null && /[\[\]{},*?]/.test(part)))
     ) || new Set(extensions).size !== extensions.length
   ) {
     fail("malformed_placeholder", `${context}: malformed structural extension selector in "${source}"`);
@@ -454,7 +636,8 @@ export function backrefNames(segment: Segment): string[] {
  */
 export function trieKey(segment: Segment): string {
   if (segment.recursive !== null) return "\0...";
-  if (segment.parts.some((part) => part.kind === "backref")) return segment.source;
+  // Spelled canonically, so two quotings of one name share a key.
+  if (segment.parts.some((part) => part.kind === "backref")) return canonicalName(segment);
   // A placeholder keys with a NUL, which no filename can contain, so a
   // literal name such as `[slug]` can never share a node with a capture.
   const key = (part: SimplePart): string =>
@@ -573,25 +756,33 @@ export function bindSegment(segment: Segment, bound: Record<string, CaptureValue
   if (!backrefNames(segment).some((name) => value(name) !== null)) return segment;
   const bindPart = (part: SimplePart): SimplePart => part.kind === "backref" && value(part.name) !== null
     ? { kind: "literal", text: value(part.name)! } : part;
-  const print = (part: Part): string => {
-    if (part.kind === "literal") return part.text;
-    if (part.kind === "backref") return `{${part.name}}`;
-    if (part.kind === "alternatives") return `{${part.branches.map((branch) => branch.map(print).join("")).join(",")}}`;
-    const { constraint } = part;
-    return `[${part.name}${constraint === undefined ? "" : `${constraint.kind === "style" ? "@" : "="}${constraint.source}`}]`;
-  };
-  const parts = segment.parts.map((part): Part => {
+  // Adjacent text joins, so a bound value reads as one literal with the text beside it.
+  const join = (parts: SimplePart[]): SimplePart[] => parts.reduce<SimplePart[]>((joined, part) => {
+    const previous = joined.at(-1);
+    if (part.kind === "literal" && previous?.kind === "literal") joined[joined.length - 1] = { kind: "literal", text: previous.text + part.text };
+    else joined.push(part);
+    return joined;
+  }, []);
+  const written = segment.parts.map((part): Part => {
     if (part.kind !== "alternatives") return bindPart(part);
-    const branches = part.branches.map((branch) => branch.map(bindPart));
-    return { kind: "alternatives", branches, source: print({ ...part, branches }) };
+    const branches = part.branches.map((branch) => join(branch.map(bindPart)));
+    return { kind: "alternatives", branches, source: printParts([{ ...part, branches }]) };
   });
-  const stem = parts.map(print).join("");
-  const rest = segment.source.slice((segment.fileStem ?? segment).source.length);
+  const parts = written.reduce<Part[]>((joined, part) => {
+    const previous = joined.at(-1);
+    if (part.kind === "literal" && previous?.kind === "literal") joined[joined.length - 1] = { kind: "literal", text: previous.text + part.text };
+    else joined.push(part);
+    return joined;
+  }, []);
+  const stem = printParts(parts);
+  const resolved = !segment.dynamic && backrefNames({ ...segment, parts }).length > 0;
+  const { name: _name, ...rest } = segment;
   return {
-    ...segment,
-    source: segment.fileStem === undefined ? stem : stem + rest,
+    ...rest,
+    source: segment.fileExtensions === undefined ? stem : stem + printExtensions(segment.fileExtensions),
     parts,
-    resolved: !segment.dynamic && backrefNames({ ...segment, parts }).length > 0,
+    resolved,
+    ...(segment.dynamic || resolved ? {} : { name: staticText(parts) }),
     ...(segment.fileStem === undefined ? {} : { fileStem: { ...segment.fileStem, source: stem, parts } }),
   };
 }
@@ -622,7 +813,7 @@ export function matchSegment(
     return literal !== null && literal === text ? {} : null;
   }
 
-  if (!segment.dynamic) return segment.source === text ? {} : null;
+  if (!segment.dynamic) return segmentName(segment) === text ? {} : null;
 
   const held = backrefNames(segment);
   const build = (): RegExp | null => {

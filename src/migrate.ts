@@ -19,8 +19,8 @@ import {
   parseLintConfig,
   readConfigFile,
 } from "./config.js";
-import { listEntries, readLegacyNodeDoc, sourceCode } from "./compile.js";
-import { parseStructuralLeaf } from "./pattern.js";
+import { listEntries, NODE_DESCRIPTION, readLegacyNodeDoc, sourceCode } from "./compile.js";
+import { parseSegment, parseStructuralLeaf, quoteMask, quoteName, unquote } from "./pattern.js";
 import { vendorAuthoring } from "./init.js";
 import { fail } from "./errors.js";
 import { collectCandidates } from "./files.js";
@@ -41,6 +41,17 @@ const CURRENT_KEYS = new Set([
   "lint",
   "version",
 ]);
+
+/**
+ * One planned write: `contents` at `path`, replacing `remove` when the file
+ * moves. A dropped change only removes `remove`.
+ */
+interface Change {
+  path: string;
+  contents: string;
+  remove?: string;
+  drop?: boolean;
+}
 
 export interface MigrateOptions {
   cwd: string;
@@ -115,7 +126,7 @@ function legacyGuidanceMode(values: Record<string, unknown>): "evolving" | "fixe
  * A fixed guidance mode is a lock on the whole espalier: `locked = true` on
  * its root directory module, created when there is none. docs/LOCKS.MD.
  */
-function lockRoot(root: string, espalierRoot: string, changes: Array<{ path: string; contents: string; remove?: string }>): void {
+function lockRoot(root: string, espalierRoot: string, changes: Change[]): void {
   const destination = path.join(root, espalierRoot, "ESPALIER.mjs");
   const planned = changes.find((change) => change.path === destination);
   const declares = (source: string): boolean => /\bexport\s+const\s+locked\b/.test(sourceCode(source));
@@ -268,14 +279,17 @@ function migrateOne(options: MigrateOptions, reporter: Reporter): { root: string
       reporter.warning("`A` and `X` in masks now mean capitals only; masks that used them were renamed to `l` and `w`, which match what they did. Tighten any that meant capitals back to `A` or `X`.");
     }
   }
+  planQuotedNames(root, espalierRoot, skip, changes, reporter);
   reviewGuidanceMode(path.join(root, espalierRoot), espalierRoot, skip, reporter);
   for (const change of changes) {
     if (!options.dryRun) {
-      mkdirSync(path.dirname(change.path), { recursive: true });
-      writeFileSync(change.path, change.contents, "utf8");
+      if (!change.drop) {
+        mkdirSync(path.dirname(change.path), { recursive: true });
+        writeFileSync(change.path, change.contents, "utf8");
+      }
       if (change.remove) unlinkSync(change.remove);
     }
-    reporter.record({ kind: "written", path: path.relative(root, change.path).split(path.sep).join("/") });
+    if (!change.drop) reporter.record({ kind: "written", path: path.relative(root, change.path).split(path.sep).join("/") });
     if (change.remove) reporter.record({ kind: "deleted", path: path.relative(root, change.remove).split(path.sep).join("/") });
   }
   // A directory a rename emptied goes with it, deepest first.
@@ -463,7 +477,7 @@ export function eitherCaseMasks(name: string): string {
  * Rename every module whose path holds an `A` or `X` mask, and rewrite the
  * `instanceOf` paths that name one, on top of the conversions already planned.
  */
-function planEitherCaseMasks(root: string, rules: string, skip: string[], changes: Array<{ path: string; contents: string; remove?: string }>): number {
+function planEitherCaseMasks(root: string, rules: string, skip: string[], changes: Change[]): number {
   const directory = path.join(root, rules);
   if (!existsSync(directory)) return 0;
   let renamed = 0;
@@ -526,10 +540,10 @@ function reviewGuidanceMode(directory: string, source: string, skip: string[], r
 }
 
 /** Plan all syntax conversions before changing configuration or authored inputs. */
-function planGrammarMigration(root: string, rules: string, skip: string[], fold: boolean): Array<{ path: string; contents: string; remove?: string }> {
+function planGrammarMigration(root: string, rules: string, skip: string[], fold: boolean): Change[] {
   const directory = path.join(root, rules);
   const entries = existsSync(directory) ? listEntries(directory, compileIgnore(skip, "skip")) : [];
-  const changes: Array<{ path: string; contents: string; remove?: string }> = [];
+  const changes: Change[] = [];
   for (const entry of entries) {
     const absolute = path.join(directory, entry);
     if (path.basename(entry) === "ESPALIER.MD") {
@@ -557,8 +571,8 @@ function planGrammarMigration(root: string, rules: string, skip: string[], fold:
     // Constraints have nothing else to migrate; a literal name only looks
     // dynamic, and its `optional` is a named file's; a dynamic name with
     // `instanceOf` declares a group, and its `optional` is the group's.
-    if (entry.includes("[...") || /\bexport\s+const\s+(literalName\s*=\s*true|instanceOf)\b/.test(sourceCode(source))
-        || !parseStructuralLeaf(path.basename(entry).slice(0, -4), entry).dynamic) {
+    if (quoteMask(entry).includes("[...") || /\bexport\s+const\s+(literalName\s*=\s*true|instanceOf)\b/.test(sourceCode(source))
+        || !dynamicLeaf(path.basename(entry).slice(0, -4), entry)) {
       if (renamed) changes.push({ path: absolute, contents: source });
       continue;
     }
@@ -597,4 +611,197 @@ function planGrammarMigration(root: string, rules: string, skip: string[], fold:
     } else changes.push({ path: target, contents: "export const fold = true;\n" });
   }
   return changes;
+}
+
+/** Whether a leaf reads as a dynamic name; one that does not parse is left for lint to report. */
+function dynamicLeaf(leaf: string, entry: string): boolean {
+  try {
+    return parseStructuralLeaf(leaf, entry).dynamic;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether a name's quotes read as quotes: each one opened and closed, none
+ * empty, and none inside a placeholder or a pair of braces. A name where they
+ * do not was written before quotes existed, with its apostrophes as text.
+ */
+export function quotesRead(name: string): boolean {
+  let depth = 0;
+  for (let i = 0; i < name.length; i += 1) {
+    const char = name[i]!;
+    if (char === "[" || char === "{") depth += 1;
+    else if (char === "]" || char === "}") depth = Math.max(0, depth - 1);
+    else if (char === "'") {
+      if (depth > 0) return false;
+      let close = i + 1;
+      while (close < name.length && !(name[close] === "'" && name[close + 1] !== "'")) close += name[close] === "'" ? 2 : 1;
+      if (close >= name.length || close === i + 1) return false;
+      i = close;
+    }
+  }
+  return true;
+}
+
+/**
+ * A name written before quotes existed, with each apostrophe quoted as text:
+ * the run of text around it, from the placeholder or start before it to the
+ * end of its dotted part, so `it's.md` is `'it''s'.md`. Placeholders and
+ * braces keep their meaning. docs/MATCHING.MD "Literal names".
+ */
+export function quoteApostrophes(name: string): string {
+  let out = "";
+  let run = "";
+  let depth = 0;
+  const flush = (): void => {
+    if (!run.includes("'")) out += run;
+    else {
+      const last = run.lastIndexOf("'");
+      const dot = run.indexOf(".", last);
+      const end = dot === -1 ? run.length : dot;
+      out += `'${run.slice(0, end).replace(/'/g, "''")}'${run.slice(end)}`;
+    }
+    run = "";
+  };
+  for (const char of name) {
+    if (depth === 0 && (char === "[" || char === "{")) flush();
+    if (char === "[" || char === "{") depth += 1;
+    if (depth > 0) out += char;
+    else run += char;
+    if (char === "]" || char === "}") depth = Math.max(0, depth - 1);
+  }
+  flush();
+  return out;
+}
+
+/** A direct `literalName` declaration, its line included. */
+const LITERAL_NAME = /(^|\n)[ \t]*export\s+const\s+literalName\s*=\s*(true|false)\s*;?[ \t]*(?=\r?\n|$)/;
+
+/** `instanceOf` as a plain string, in any of JavaScript's three quotes. */
+const INSTANCE_OF = /(\bexport\s+const\s+instanceOf\s*=\s*)(?:"((?:[^"\\\n]|\\.)*)"|'((?:[^'\\\n]|\\.)*)'|`([^`$\\]*)`)/;
+
+/**
+ * `literalName` is removed: a name holding brackets quotes them. A module
+ * exporting `literalName = true` moves to its quoted name and loses the
+ * export; a directory module left holding nothing is deleted when the
+ * directory has other modules to keep it. A name with an apostrophe that does
+ * not read as quotes has the apostrophe quoted, and an `instanceOf` naming a
+ * renamed module or directory is rewritten to the new name. A name whose quotes
+ * read as quotes but hold nothing that needed quoting is reported: it may be
+ * an apostrophe written before quotes existed. docs/MATCHING.MD "Literal names".
+ */
+function planQuotedNames(root: string, rules: string, skip: string[], changes: Change[], reporter: Reporter): void {
+  const directory = path.join(root, rules);
+  if (!existsSync(directory)) return;
+  const entries = listEntries(directory, compileIgnore(skip, "skip"));
+  const planned = (absolute: string): Change | undefined => changes.find((change) => change.path === absolute || change.remove === absolute);
+  const contentsOf = (absolute: string): string | null => {
+    const change = planned(absolute);
+    if (change !== undefined) return change.contents;
+    return existsSync(absolute) ? readFileSync(absolute, "utf8") : null;
+  };
+  const declared = (absolute: string): RegExpExecArray | null => {
+    const source = contentsOf(absolute);
+    if (source === null) return null;
+    const found = LITERAL_NAME.exec(sourceCode(source));
+    return found === null ? null : found;
+  };
+  const literal = (absolute: string): boolean => declared(absolute)?.[2] === "true";
+  const warned = new Set<string>();
+  /** Where a name of the current tree moves, segment by segment, judged on the original path. */
+  const renamed = (original: string, current: string, module: boolean): string => {
+    const segments = original.split("/");
+    const now = current.split("/");
+    return now.map((segment, index) => {
+      const last = index === now.length - 1;
+      const isModule = module && last;
+      if (isModule && (segment === NODE_DESCRIPTION || segment === "ESPALIER.MD")) return segment;
+      const own = isModule
+        ? path.join(directory, original)
+        : path.join(directory, ...segments.slice(0, index + 1), NODE_DESCRIPTION);
+      const name = isModule ? segment.slice(0, -".mjs".length) : segment;
+      const suffix = isModule ? ".mjs" : "";
+      // A constraint's leaf is a rule name and a selector, and takes no quotes.
+      if (isModule && segments.some((part) => quoteMask(part).includes("[..."))) return segment;
+      if (literal(own)) return quoteName(name) + suffix;
+      if (!name.includes("'")) return segment;
+      if (!quotesRead(name)) return quoteApostrophes(name) + suffix;
+      const where = segments.slice(0, index + 1).join("/");
+      if (!warned.has(where) && needlessQuotes(name)) {
+        warned.add(where);
+        reporter.warning(`${rules}/${where}: a quote in a rule-tree name opens quoted text, so "${name}" names "${unquote(name)}"; if its quotes are apostrophes, write each as '' inside quotes, as in 'O''Brien'`);
+      }
+      return segment;
+    }).join("/");
+  };
+
+  // Every move first, so a reference can be rewritten to where its target goes.
+  const moves = new Map<string, string>();
+  const moved: { absolute: string; from: string; to: string }[] = [];
+  for (const entry of entries) {
+    const absolute = path.join(directory, entry);
+    const change = planned(absolute);
+    const current = path.relative(directory, change?.path ?? absolute).split(path.sep).join("/");
+    const destination = renamed(entry, current, true);
+    moved.push({ absolute, from: current, to: destination });
+    const from = current.split("/");
+    const to = destination.split("/");
+    for (let depth = 1; depth <= from.length; depth += 1) moves.set(from.slice(0, depth).join("/"), to.slice(0, depth).join("/"));
+  }
+
+  for (const { absolute, from, to } of moved) {
+    const change = planned(absolute);
+    const source = contentsOf(absolute)!;
+    let contents = source;
+    const own = LITERAL_NAME.exec(sourceCode(contents));
+    if (own !== null) contents = contents.slice(0, own.index) + (own.index === 0 ? "" : "\n") + contents.slice(own.index + own[0].length).replace(/^\r?\n/, own.index === 0 ? "" : "");
+    contents = contents.replace(INSTANCE_OF, (whole: string, lead: string, double?: string, single?: string, back?: string) => {
+      const raw = double ?? single ?? back ?? "";
+      const value = back !== undefined ? raw : raw.replace(/\\(.)/g, "$1");
+      const at = path.posix.dirname(from) === "." ? "" : path.posix.dirname(from);
+      const isDirectory = path.posix.basename(from) === NODE_DESCRIPTION;
+      // A directory names a sibling directory, a rule module a sibling module.
+      const target = isDirectory
+        ? path.posix.normalize(path.posix.join(at, value))
+        : path.posix.join(at, `${value.replace(/^\.\//, "").replace(/\.mjs$/, "")}.mjs`);
+      const destination = moves.get(target);
+      if (destination === undefined || destination === target) return whole;
+      const name = path.posix.basename(destination);
+      const written = `${value.slice(0, value.lastIndexOf("/") + 1)}${value.endsWith(".mjs") || isDirectory ? name : name.slice(0, -".mjs".length)}`;
+      return `${lead}${JSON.stringify(written)}`;
+    });
+    const destination = path.join(directory, to);
+    const drop = path.posix.basename(to) === NODE_DESCRIPTION && own !== null && sourceCode(contents).trim() === ""
+      && entries.some((other) => other !== path.relative(directory, absolute).split(path.sep).join("/")
+        && other.startsWith(`${path.posix.dirname(path.relative(directory, absolute).split(path.sep).join("/"))}/`));
+    if (drop) {
+      // Nothing is left but a name the directory's other modules already keep.
+      if (change !== undefined) {
+        change.drop = true;
+        change.remove ??= absolute;
+      } else changes.push({ path: destination, contents: "", remove: absolute, drop: true });
+      continue;
+    }
+    if (change !== undefined) {
+      change.contents = contents;
+      if (destination !== change.path) {
+        change.remove ??= absolute;
+        change.path = destination;
+      }
+    } else if (destination !== absolute || contents !== source) {
+      changes.push({ path: destination, contents, ...(destination === absolute ? {} : { remove: absolute }) });
+    }
+  }
+}
+
+/** Quotes that hold only text a name could have held without them. */
+function needlessQuotes(name: string): boolean {
+  try {
+    parseSegment(name, name);
+  } catch {
+    return false;
+  }
+  const spans = name.match(/'(?:[^']|'')*'/g) ?? [];
+  return spans.length > 0 && spans.every((span) => !/[\[\]{}]|''/.test(span.slice(1, -1)));
 }

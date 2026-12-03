@@ -27,6 +27,7 @@ import { fail, OperationalError } from "./errors.js";
 import { createdModule, guardedModules, markExports, type Protection, type Setting } from "./guardMarks.js";
 import { isDirectoryOwnership, isOwnership, resolve, resolveDirectory } from "./match.js";
 import type { Reporter } from "./output.js";
+import { quoteMask, quoteName } from "./pattern.js";
 import { open, type Repository } from "./repository.js";
 
 export interface GuardOptions {
@@ -109,6 +110,24 @@ function resolveTarget(repository: Repository, cwd: string, target: string): Slo
   const rulesDirectory = (at: string): boolean => {
     try { return statSync(path.join(rulesRoot, at)).isDirectory(); } catch { return false; }
   };
+  /**
+   * A repository path as the rule tree spells it: each static name the
+   * espalier declares as it is authored, `'[slug]'` for `[slug]`, and any
+   * other name quoted where it holds syntax. docs/MATCHING.MD "Literal names".
+   */
+  const spell = (concrete: string, file = false): string => {
+    const parts = concrete.split("/").filter(Boolean);
+    return parts.map((name, index) => {
+      const at = parts.slice(0, index + 1).join("/");
+      if (file && index === parts.length - 1) {
+        const owner = resolve(espalier, at);
+        const rule = isOwnership(owner) ? owner.rule : undefined;
+        return rule !== undefined && rule.segments?.at(-1)?.name === name ? leaf(declaration(rule.modulePath)) : quoteName(name);
+      }
+      const found = resolveDirectory(espalier, at);
+      return isDirectoryOwnership(found) && found.node.segment.name === name ? found.node.display : quoteName(name);
+    }).join("/");
+  };
   /** The espalier's directory for a concrete one, and the declarations it takes to reach it. */
   const reach = (directory: string): { authored: string; declares: { module: string; instanceOf: string }[] } => {
     const parts = directory.split("/").filter(Boolean);
@@ -120,16 +139,18 @@ function resolveTarget(repository: Repository, cwd: string, target: string): Slo
       if (!isDirectoryOwnership(found)) unknown(`no directory of the espalier admits ${concrete}/`);
       authored = (found as { path: string }).path;
       // A contract's own static child needs no declaration: it comes with its instance.
-      if (leaf(authored) !== leaf(concrete) && !rulesDirectory(concrete)) {
-        declares.push({ module: `${concrete}/${NODE_DESCRIPTION}`, instanceOf: `../${leaf(authored)}` });
+      if ((found as { node: TrieNode }).node.name !== leaf(concrete) && !rulesDirectory(spell(concrete))) {
+        declares.push({ module: `${spell(concrete)}/${NODE_DESCRIPTION}`, instanceOf: `../${leaf(authored)}` });
       }
     }
     return { authored, declares };
   };
 
-  // The espalier's own vocabulary first: a module or directory it already has.
-  if (!wantsDirectory && espalier.modules.has(`${relative}.mjs`)) {
-    const module = `${relative}.mjs`;
+  // The espalier's own vocabulary first: a module or directory it already
+  // has, named as the rule tree writes it or as the repository holds it.
+  const asFile = wantsDirectory ? relative : espalier.modules.has(`${relative}.mjs`) ? relative : spell(relative, true);
+  if (!wantsDirectory && espalier.modules.has(`${asFile}.mjs`)) {
+    const module = `${asFile}.mjs`;
     const record = espalier.modules.get(module)!;
     const rule = rules(espalier.root).find((entry) => entry.rule.modulePath === module);
     return {
@@ -138,12 +159,13 @@ function resolveTarget(repository: Repository, cwd: string, target: string): Slo
       ...(existsSync(path.join(config.root, relative)) ? { file: relative } : {}),
     };
   }
-  if (wantsDirectory && rulesDirectory(relative)) {
-    const module = relative === "" ? NODE_DESCRIPTION : `${relative}/${NODE_DESCRIPTION}`;
-    const source = espalier.nodes.get(relative)?.source;
+  const asDirectory = !wantsDirectory || rulesDirectory(relative) ? relative : spell(relative);
+  if (wantsDirectory && rulesDirectory(asDirectory)) {
+    const module = asDirectory === "" ? NODE_DESCRIPTION : `${asDirectory}/${NODE_DESCRIPTION}`;
+    const source = espalier.nodes.get(asDirectory)?.source;
     if (source !== undefined && source !== NODE_DESCRIPTION) unknown(`its directory guidance is ${source}; run espalier migrate first`);
     return {
-      target, module, scope: { kind: "directory", at: relative },
+      target, module, scope: { kind: "directory", at: asDirectory },
       ...(espalier.modules.has(module) ? {} : { create: { instanceOf: null } }),
     };
   }
@@ -151,19 +173,20 @@ function resolveTarget(repository: Repository, cwd: string, target: string): Slo
   // A concrete directory the espalier admits through a contract: declare it,
   // and every directory on the way that needs it.
   if (wantsDirectory) {
-    const module = `${relative}/${NODE_DESCRIPTION}`;
+    const module = `${asDirectory}/${NODE_DESCRIPTION}`;
     const { declares } = reach(relative);
     const own = declares.find((entry) => entry.module === module);
     return {
-      target, module, scope: { kind: "directory", at: relative },
+      target, module, scope: { kind: "directory", at: asDirectory },
       create: { instanceOf: own?.instanceOf ?? null },
       declares: declares.filter((entry) => entry !== own),
     };
   }
 
   // A group: a rule's name with its grouping's captures written as values.
-  // Brackets are the espalier's, so this comes before reading it as a file.
-  if (relative.includes("[") && isDirectoryOwnership(resolveDirectory(espalier, parent(relative)))) {
+  // Brackets outside quotes are the espalier's, so this comes before reading
+  // it as a file. Only the name can hold a group's captures.
+  if (quoteMask(leaf(relative)).includes("[") && isDirectoryOwnership(resolveDirectory(espalier, parent(relative)))) {
     const name = leaf(relative);
     const { authored: within, declares } = reach(parent(relative));
     const candidates = [...new Set(rules(espalier.root).filter(({ rule, directory }) => {
@@ -180,7 +203,7 @@ function resolveTarget(repository: Repository, cwd: string, target: string): Slo
     if (candidates.length === 1) {
       // Inside a named instance, the declaration speaks for that directory only.
       return {
-        target, module: `${relative}.mjs`, scope: { kind: "member" },
+        target, module: `${spell(parent(relative))}${parent(relative) === "" ? "" : "/"}${name}.mjs`, scope: { kind: "member" },
         create: { instanceOf: `${leaf(declaration(candidates[0]!.modulePath))}.mjs` },
         declares,
       };
@@ -193,11 +216,11 @@ function resolveTarget(repository: Repository, cwd: string, target: string): Slo
     const authored = leaf(declaration(owner.rule.modulePath));
     const { declares } = reach(parent(relative));
     return {
-      target, module: `${relative}.mjs`, scope: { kind: "member" },
+      target, module: `${spell(relative, true)}.mjs`, scope: { kind: "member" },
       ...(existsSync(path.join(config.root, relative)) ? { file: relative } : {}),
       // A pattern's file is declared as its instance; a fixed name the
       // directory's contract carries is taken over at the same name.
-      create: { instanceOf: authored === leaf(relative) ? null : `${authored}.mjs` },
+      create: { instanceOf: owner.rule.segments?.at(-1)?.name === leaf(relative) ? null : `${authored}.mjs` },
       declares,
     };
   }
@@ -287,7 +310,7 @@ export async function guard(options: GuardOptions, reporter: Reporter): Promise<
     if (flag !== "edit" && slot.scope.kind !== "directory") {
       fail("guard_invalid_target", `${target}: --${flag} opens a directory for new files, and this is not one; a single file is opened with --edit`, { target });
     }
-    if (flag === "edit" && slot.scope.kind === "member" && slot.file === undefined && !target.includes("[")) {
+    if (flag === "edit" && slot.scope.kind === "member" && slot.file === undefined && !quoteMask(path.basename(target)).includes("[")) {
       fail("guard_invalid_target", `${target} does not exist; to let the work create it, open its directory with --add or --open`, { target });
     }
     const planned = entry(slot);

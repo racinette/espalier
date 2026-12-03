@@ -4,7 +4,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ambiguousSplit, bindSegment, captureNames, commonName, specificity, intersectSegments, isStrictSubset, matchSegment, optionalCaptureNames, parseSegment, parseStructuralLeaf, resolveSegment, trieKey } from "../src/pattern.js";
+import { ambiguousSplit, bindSegment, canonicalName, captureNames, commonName, literalLooking, quoteName, segmentName, specificity, intersectSegments, isStrictSubset, matchSegment, optionalCaptureNames, parseSegment, parseStructuralLeaf, resolveSegment, trieKey, unquote } from "../src/pattern.js";
 
 const overlaps = (a: string, b: string): boolean => intersectSegments(parseSegment(a, "test"), parseSegment(b, "test"));
 
@@ -442,17 +442,86 @@ test("a segment whose captures could split a name two ways is reported with the 
   assert.equal(split("[k={ab,cd}][x=0+]"), null);
 });
 
-test("a literal name keeps its brackets as text and matches nothing else", () => {
-  const slug = parseSegment("[slug]", "test", { literal: true });
+test("quoted text is literal: a wholly quoted name is static and names one path", () => {
+  const slug = parseSegment("'[slug]'", "test");
   assert.equal(slug.dynamic, false);
-  assert.equal(slug.literal, true);
+  assert.equal(slug.name, "[slug]");
+  assert.equal(segmentName(slug), "[slug]", "shown as the repository holds it");
+  assert.equal(slug.source, "'[slug]'", "authored with its quotes");
+  assert.equal(literalLooking(slug), true);
   assert.deepEqual(matchSegment(slug, "[slug]"), {});
+  assert.equal(matchSegment(slug, "'[slug]'"), null, "the quotes are not part of the name");
   assert.equal(matchSegment(slug, "post"), null);
   assert.notEqual(trieKey(slug), trieKey(parseSegment("[route]", "test")), "a literal never shares a node with a placeholder");
-  const page = parseStructuralLeaf("[[...slug]].tsx", "test", { literal: true });
-  assert.deepEqual(matchSegment(page, "[[...slug]].tsx"), {});
-  assert.equal(page.fileExtensions, undefined, "a literal filename has no extension selector");
-  assert.throws(() => parseStructuralLeaf("[[...slug]].tsx", "test"), /capture name/);
+  assert.equal(literalLooking(parseSegment("'main'.ts", "test")), false, "quotes around plain text leave a plain name");
+});
+
+test("a bracket inside quotes stays text when the extension is read", () => {
+  const page = parseStructuralLeaf("'[id]'.tsx", "test");
+  assert.equal(page.dynamic, false);
+  assert.equal(page.fileExtensions, undefined, "no placeholder, so no extension selector");
+  assert.deepEqual(matchSegment(page, "[id].tsx"), {});
+  const catchAll = parseStructuralLeaf("'[[...slug]]'.tsx", "test");
+  assert.deepEqual(matchSegment(catchAll, "[[...slug]].tsx"), {});
+  assert.equal(parseStructuralLeaf("'{draft}'.md", "test").name, "{draft}.md");
+});
+
+test("quoted text beside a placeholder is a pattern with literal brackets", () => {
+  const param = parseSegment("'['[param@camel]']'", "test");
+  assert.equal(param.dynamic, true);
+  assert.equal(param.name, undefined);
+  assert.equal(segmentName(param), "'['[param@camel]']'", "a pattern is shown as authored");
+  assert.deepEqual(matchSegment(param, "[slug]"), { param: "slug" });
+  assert.equal(matchSegment(param, "slug"), null);
+  const rest = parseSegment("'[...'[rest@camel]']'", "test");
+  assert.equal(rest.recursive, null, "a quoted [... is text, not a recursive placeholder");
+  assert.deepEqual(matchSegment(rest, "[...path]"), { rest: "path" });
+  assert.deepEqual(matchSegment(parseSegment("[name]'+'", "test"), "v1+"), { name: "v1" });
+  const leaf = parseStructuralLeaf("'['[id]']'.tsx", "test");
+  assert.deepEqual(leaf.fileExtensions, ["tsx"]);
+  assert.deepEqual(matchSegment(leaf, "[post].tsx"), { id: "post" });
+  assert.deepEqual(parseStructuralLeaf("[a]'.d'.ts", "test").fileExtensions, ["d.ts"], "a dot inside quotes takes part in the extension");
+});
+
+test("two quote characters inside quotes are one, and quotes sit only between parts", () => {
+  assert.equal(parseSegment("'O''Brien'", "test").name, "O'Brien");
+  assert.equal(parseSegment("''''", "test").name, "'");
+  assert.throws(() => parseSegment("it's", "test"), (error: { code?: string }) => error.code === "malformed_placeholder");
+  assert.throws(() => parseSegment("a''b", "test"), /empty pair of quotes/);
+  assert.throws(() => parseSegment("[a']'", "test"), /inside a placeholder/);
+  assert.throws(() => parseSegment("{a,'b'}", "test"), /inside a pair of braces/);
+  assert.throws(() => parseStructuralLeaf("[a].{'ts',tsx}", "test"), /inside a pair of braces/);
+});
+
+test("quoting text that needed none changes nothing", () => {
+  const quoted = parseStructuralLeaf("'main'.ts", "test");
+  const plain = parseStructuralLeaf("main.ts", "test");
+  assert.equal(quoted.name, plain.name);
+  assert.equal(trieKey(quoted), trieKey(plain), "one declaration written twice shares a node");
+  assert.equal(canonicalName(parseSegment("'x'{p}", "test")), canonicalName(parseSegment("x{p}", "test")));
+  assert.equal(trieKey(parseSegment("'x'{p}", "test")), trieKey(parseSegment("x{p}", "test")));
+  assert.equal(canonicalName(parseSegment("'['x']'", "test")), "'[x]'");
+});
+
+test("a repository name is quoted where it holds syntax, and unquoted back", () => {
+  assert.equal(quoteName("main.ts"), "main.ts");
+  assert.equal(quoteName("[slug]"), "'[slug]'");
+  assert.equal(quoteName("[id].tsx"), "'[id]'.tsx");
+  assert.equal(quoteName("{draft}.md"), "'{draft}'.md");
+  assert.equal(quoteName("O'Brien.md"), "'O''Brien'.md");
+  for (const name of ["[slug]", "[id].tsx", "O'Brien.md", "a[b]c.d.ts"]) {
+    assert.equal(parseStructuralLeaf(quoteName(name), "test").name, name);
+    assert.equal(unquote(quoteName(name)), name);
+  }
+});
+
+test("a bound back-reference whose value holds syntax prints quoted", () => {
+  const bound = bindSegment(parseStructuralLeaf("{p}-[k].ts", "test"), { p: "[slug]" });
+  assert.equal(bound.source, "'[slug]-'[k].ts");
+  assert.deepEqual(matchSegment(parseStructuralLeaf(bound.source, "test"), "[slug]-x.ts"), { k: "x" });
+  const whole = bindSegment(parseSegment("{p}", "test"), { p: "[slug]" });
+  assert.equal(whole.name, "[slug]");
+  assert.equal(segmentName(whole), "[slug]");
 });
 
 test("alternatives match exactly one branch, and an empty one makes a part optional", () => {

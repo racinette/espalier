@@ -8,7 +8,7 @@
 import { directoryFrozen, directoryLock, directorySealed, groupingAbstract, rootGrouping, type Constraint, type Espalier, type GroupInstance, type LoadedModule, type NodeDoc, type StructuralRule, type TrieNode } from "./compile.js";
 import path from "node:path";
 import { PROVENANCE } from "./files.js";
-import { CASE_STYLES, bindSegment, optionalCaptureNames, specificity, matchSegment, type CaptureValue, type CaseStyle, backrefNames, isStrictSubset, type Part, type Segment } from "./pattern.js";
+import { CASE_STYLES, bindSegment, literalLooking, optionalCaptureNames, segmentName, specificity, matchSegment, unquote, type CaptureValue, type CaseStyle, backrefNames, isStrictSubset, type Part, type Segment } from "./pattern.js";
 import { admissionGlobs } from "./targets.js";
 
 const WORKFLOW = `## Working with Espalier
@@ -254,15 +254,18 @@ function ordered(node: TrieNode): TrieNode[] {
 interface Visit {
   node: TrieNode;
   depth: number;
-  /** Path relative to the node the walk started from. */
+  /** Authored path relative to the node the walk started from. */
   at: string;
+  /** The same path with each static name as the repository holds it. */
+  shown: string;
 }
 
-function* subtree(node: TrieNode, depth = 0, at = ""): Generator<Visit> {
+function* subtree(node: TrieNode, depth = 0, at = "", shown = ""): Generator<Visit> {
   for (const child of ordered(node)) {
     const path = under(at, child.display);
-    yield { node: child, depth, at: path };
-    if (isDirectory(child)) yield* subtree(child, depth + 1, path);
+    const named = under(shown, child.name);
+    yield { node: child, depth, at: path, shown: named };
+    if (isDirectory(child)) yield* subtree(child, depth + 1, path, named);
   }
 }
 
@@ -297,12 +300,15 @@ export function requiredUnder(node: TrieNode, at = ""): string[] {
   return leavesUnder(node, at).required;
 }
 
-/** The longest static prefix of a constraint's directory path. */
-function staticPrefix(segments: Segment[]): string {
+/**
+ * The longest static prefix of a constraint's directory path, as the
+ * repository holds it, or with `authored` as the rule tree writes it.
+ */
+function staticPrefix(segments: Segment[], authored = false): string {
   const kept: string[] = [];
   for (const segment of segments) {
     if (segment.dynamic) break;
-    kept.push(segment.source);
+    kept.push(authored ? segment.source : segmentName(segment));
   }
   return kept.join("/");
 }
@@ -312,8 +318,10 @@ type Section =
   | { kind: "directory"; at: string; doc: NodeDoc };
 
 export interface Placement {
-  /** Repository-relative directory, `""` for the root. */
+  /** Espalier-relative directory as authored, `""` for the root: what its sections and modules are keyed by. */
   at: string;
+  /** The same directory as the repository holds it, where the document is written. */
+  path: string;
   /** Null when nothing structural is declared here — a constraint-only point. */
   node: TrieNode | null;
   doc: NodeDoc | null;
@@ -366,7 +374,8 @@ export function plan(espalier: Espalier): Placement[] {
   const ensure = (at: string, node: TrieNode | null): Placement => {
     let found = points.get(at);
     if (found === undefined) {
-      found = { at, node, doc: espalier.nodes.get(at) ?? null, sections: [], constraints: [], folded: [] };
+      // A placement is on the static spine, so its repository path is its names unquoted.
+      found = { at, path: at.split("/").map(unquote).join("/"), node, doc: espalier.nodes.get(at) ?? null, sections: [], constraints: [], folded: [] };
       points.set(at, found);
     } else if (found.node === null) {
       // Unreachable today: the only placements created with a null node are a
@@ -417,7 +426,7 @@ export function plan(espalier: Espalier): Placement[] {
   walk(espalier.root, "", "", true);
 
   for (const constraint of espalier.constraints) {
-    const point = ensure(staticPrefix(constraint.directory), null);
+    const point = ensure(staticPrefix(constraint.directory, true), null);
     if (!point.constraints.some((other) => other.modulePath === constraint.modulePath)) {
       point.constraints.push(constraint);
     }
@@ -463,7 +472,7 @@ export interface MapEntry {
   minMatches?: number;
   /** Sibling contract name, without the module suffix; directories end in `/`. */
   instanceOf?: string;
-  /** The name's brackets or braces are the name: the module declared `literalName`. */
+  /** A static name whose brackets, braces or quotes are text, shown without its quotes. */
   literal?: true;
   /** Every match must be a declared instance. */
   abstract?: true;
@@ -555,7 +564,7 @@ function bindingsAt(espalier: Espalier, at: string): Record<string, CaptureValue
   for (const part of at.split("/").filter(Boolean)) {
     const next = [...node.children.values()].find((child) => child.display === part);
     if (!next) break;
-    Object.assign(bindings, instanceCaptures(next, part, bindings));
+    Object.assign(bindings, instanceCaptures(next, next.name, bindings));
     node = next;
   }
   return bindings;
@@ -574,10 +583,11 @@ export function mapEntries(
     for (const child of parent.children.values()) {
       const segment = bindSegment(child.segment, captures);
       const key = under(authored, child.display);
-      const shown = under(rendered, segment.source);
+      // A static name as the repository holds it, a pattern as authored.
+      const shown = under(rendered, segmentName(segment));
       display.set(key, shown);
       segments.set(key, segment);
-      names(child, key, shown, { ...captures, ...instanceCaptures(child, segment.source, captures) });
+      names(child, key, shown, { ...captures, ...instanceCaptures(child, segmentName(segment), captures) });
     }
   };
   names(node, "", "", bindingsAt(espalier, at));
@@ -601,7 +611,7 @@ export function mapEntries(
         : (visit.node.rule?.module.description ?? null),
       ...(visit.node.segment.dynamic && (visit.node.rule?.module.minMatches ?? 0) > 1 ? { minMatches: visit.node.rule!.module.minMatches } : {}),
       ...(contract === undefined ? {} : { instanceOf: directory ? `${contract}/` : contract.replace(/\.mjs$/, "") }),
-      ...(visit.node.segment.literal === true ? { literal: true } : {}),
+      ...(literalLooking(visit.node.segment) ? { literal: true } : {}),
       ...((directory ? visit.node.abstract === true : visit.node.rule?.module.abstract === true) ? { abstract: true } : {}),
       ...((directory ? directoryLock(espalier.nodes, absolute).locked : visit.node.rule?.module.locked === true) ? { locked: true } : {}),
       ...(nodeFrozen(espalier, visit.node, absolute) ? { frozen: true } : {}),
@@ -864,7 +874,7 @@ function renderMap(espalier: Espalier, point: Placement, entries: MapEntry[]): s
   // name for a path; every deeper point can name its repository-relative path.
   // The first line states the directory's own closures, which every line below continues.
   const marks = changeMarks(directoryClosures(espalier, point.at), OPEN).join("");
-  const root = (point.at === "" ? "./" : `${point.at}/`) + (marks === "" ? "" : ` ${marks}`);
+  const root = (point.path === "" ? "./" : `${point.path}/`) + (marks === "" ? "" : ` ${marks}`);
   return [root, ...lines].map((line) => `    ${line}`.trimEnd()).join("\n");
 }
 /**
@@ -879,7 +889,7 @@ export function assignChildren(points: Placement[], children: string[]): Map<str
 
   for (const child of children) {
     for (const point of points) {
-      if (point.at !== "" && child !== point.at && !child.startsWith(`${point.at}/`)) continue;
+      if (point.path !== "" && child !== point.path && !child.startsWith(`${point.path}/`)) continue;
       const found = assigned.get(point.at);
       if (found === undefined) assigned.set(point.at, [child]);
       else found.push(child);
@@ -1022,7 +1032,7 @@ export function closedSet(at: string): string {
 
 function renderClosedSet(point: Placement): string | null {
   if (point.node === null) return null;
-  return wrap(closedSet(point.at));
+  return wrap(closedSet(point.path));
 }
 
 /** Filename extensions and exported globs are deliberately different selectors. */
@@ -1222,9 +1232,9 @@ function shownAt(espalier: Espalier, point: Placement, at: string): { text: stri
     if (node === null) return { text: relative, segments, captures };
     const segment = bindSegment(node.segment, captures);
     segments.push(segment);
-    Object.assign(captures, instanceCaptures(node, segment.source, captures));
+    Object.assign(captures, instanceCaptures(node, segmentName(segment), captures));
   }
-  return { text: segments.map((segment) => segment.source).join("/"), segments, captures };
+  return { text: segments.map(segmentName).join("/"), segments, captures };
 }
 
 /**
@@ -1259,7 +1269,7 @@ const groupingTitle = (by: string[]): string => by.length === 0 ? "all files in 
 /** A declared group's heading and its own guidance. */
 function groupInstanceBlocks(instance: GroupInstance, directory: string, captures: Record<string, CaptureValue>, level: number, shown: Shown, rule: Closures): string[] {
   const segment = bindSegment(instance.segment, captures);
-  const name = segment.source;
+  const name = segmentName(segment);
   const described = instance.module.description === null ? "" : ` — ${instance.module.description}`;
   shown.names.push(segment);
   return [
@@ -1414,8 +1424,9 @@ function renderSections(espalier: Espalier, point: Placement, level: number, doc
           const at = `${prefix}${instance.display}`;
           const doc = espalier.nodes.get(at);
           const described = doc?.description == null ? "" : ` — ${doc.description}`;
-          const own = documents.below.includes(at) ? `, in ${codeSpan(`${displayPath(point, at)}/${documents.filename}`)}` : "";
-          return `- ${codeSpan(`${displayPath(point, at)}/`)}${described}${own}`;
+          const shown = shownAt(espalier, point, at).text;
+          const own = documents.below.includes(at) ? `, in ${codeSpan(`${shown}/${documents.filename}`)}` : "";
+          return `- ${codeSpan(`${shown}/`)}${described}${own}`;
         });
         blocks.push(items.length === 0 ? "No instances are declared yet." : `Concrete instances:\n${items.join("\n")}`);
         blocks.push(...addingInstances(node!.display, true, abstract, level + 1));
@@ -1554,7 +1565,13 @@ export function maskLegend(names: readonly Segment[]): string | null {
       }
     }
   };
-  for (const name of names) for (const part of name.parts) visit(part);
+  // A pattern keeps its quotes on the map, since they are what tells its
+  // literal brackets from its placeholders. docs/MATCHING.MD "Literal names".
+  let quoted: string | null = null;
+  for (const name of names) {
+    for (const part of name.parts) visit(part);
+    if (name.name === undefined && name.source.includes("'")) quoted ??= name.source;
+  }
 
   const meanings: [string, string][] = [
     ["0", "a digit"],
@@ -1593,6 +1610,9 @@ export function maskLegend(names: readonly Segment[]): string | null {
   for (const [style, placeholder] of styles) sentences.push(`${codeSpan(placeholder)} accepts a ${CASE_STYLES[style].name} name: ${CASE_STYLES[style].words}.`);
   if (optional !== null) {
     sentences.push(`${codeSpan(optional)} matches one of its comma-separated alternatives, and the empty one makes that part of the name optional.`);
+  }
+  if (quoted !== null) {
+    sentences.push(`In ${codeSpan(quoted)}, text between single quotes is part of the name as written, brackets and braces included; the quotes themselves are not.`);
   }
   if (sentences.length === 0) return null;
   sentences.push(`${codeSpan("espalier help matching")} has the full grammar.`);
@@ -1673,7 +1693,7 @@ function core(
   homes: ReadonlyMap<string, string> = new Map(),
 ): string[] {
   const blocks: string[] = [];
-  const documents: Documents = { below: stopAt, filename, current: point.at, homes, shown: { names: [], marks: new Set() } };
+  const documents: Documents = { below: stopAt, filename, current: point.path, homes, shown: { names: [], marks: new Set() } };
 
   blocks.push(...directoryProse(espalier, point, documents));
   if (espalierGuidance && nested && point.at === "") {
@@ -1692,7 +1712,7 @@ ${architectureGuidance(espalier)}`);
   // once the headings have been rendered. docs/cli/build/README.MD "The map".
   const legendAt = blocks.length;
 
-  blocks.push(...renderChildren(point.at, named, level));
+  blocks.push(...renderChildren(point.path, named, level));
   blocks.push(...renderSections(espalier, point, level, documents));
   for (const folded of point.folded) {
     const body: string[] = [...directoryProse(espalier, folded, documents)];
@@ -1734,12 +1754,12 @@ export function renderDocument(
   const homes = new Map<string, string>();
   for (const candidate of points) {
     for (const each of [candidate, ...candidate.folded]) {
-      for (const section of each.sections) homes.set(section.at, candidate.at);
+      for (const section of each.sections) homes.set(section.at, candidate.path);
     }
   }
   const blocks = [
     marker(espalierRoot, point.at),
-    ...heading(name, point.at),
+    ...heading(name, point.path),
     ...core(espalier, point, 2, named, outside, stopAt, nested, espalierGuidance, filename, homes),
   ];
   if (espalierGuidance && point.at === "" && !nested) blocks.push(workingGuidance(espalier));

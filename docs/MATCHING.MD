@@ -40,7 +40,7 @@ export const fold = false;
 
 These exports are optional. `description` and `guidance` may instead be
 sync/async functions of the [compilation context](TYPES.MD#directory-modules).
-The full list, including `instanceOf`, `literalName` and `abstract`, is in
+The full list, including `instanceOf` and `abstract`, is in
 [TYPES.MD](TYPES.MD#directory-modules); `locked`, `frozen` and `sealed` are in
 [LOCKS.MD](LOCKS.MD).
 `fold = true` folds this directory and its entire subtree
@@ -57,7 +57,7 @@ apply to matching, constraints, creation, documentation, and adoption.
 
 **`skip` excludes rule-tree entries.** Patterns are relative to the espalier
 root and use gitignore syntax, read by the same code as `.espalierignore` and
-`ignoreFiles`, so a rule directory literally named `[slug]` is skipped with
+`ignoreFiles`, so a rule directory named `[slug]` is skipped with
 `app/\[slug\]/`. Matching directories are pruned before reading their contents, including
 any `.mjs` or `ESPALIER.mjs` inside. In directories that are inspected, matching
 non-grammar files are skipped; individually skipping a `.mjs` module or
@@ -70,7 +70,7 @@ not compiled. See [CONFIG.MD](CONFIG.MD#skip).
 
 ## Classification
 
-A rule module path that contains `[...name]` is a **constraint**. Every other rule module is **structural**.
+A rule module path that contains `[...name]` outside [quotes](#literal-names) is a **constraint**. Every other rule module is **structural**.
 
 That single signal decides that the leaf is a constraint. The filename and `targets` decide which files it selects; `aggregate` decides how often its `lint` runs:
 
@@ -307,8 +307,8 @@ backend/[...path]/no-fetch.ts.mjs     →  backend/[...path]/no-fetch.ts
 
 That is what `lint` receives as `context.pattern`, what an issue records, what
 `explain` reports, and what a computed `guidance` or `description` callback is
-given. Nothing is normalized away: placeholder names, masks, back-references
-and extension unions all survive, because they carry meaning a glob cannot
+given. Nothing is normalized away: placeholder names, masks, back-references,
+extension unions and [quotes](#literal-names) all survive, because they carry meaning a glob cannot
 express. The file that matched is `context.path`, exact, and the values the
 declaration left open are `context.captures`. An inherited check reports its
 base declaration, even inside a named instance.
@@ -377,41 +377,81 @@ check, and `create` can derive the required filename from the directory.
 
 Some repositories name real paths with brackets. A Next.js app router has a
 directory called `[slug]` and a pages router has a file called `[id].tsx`,
-and the brackets are the name. A rule module cannot escape them, because its
-path is the pattern, so the module says instead that its name is literal:
+and the brackets are the name. A rule module's path is its pattern, so text
+between single quotes in a rule-tree name is literal: every character there
+stands for itself, and the quotes are not part of the name.
+
+```text
+app/'[slug]'/page.tsx.mjs           governs  app/[slug]/page.tsx
+pages/'[id]'.tsx.mjs                governs  pages/[id].tsx
+app/'['[param@camel]']'/            a directory named a camel-case word in brackets
+app/'[...'[rest@camel]']'/          app/[...path]/, capturing rest = "path"
+docs/'{draft}'.md.mjs               governs  docs/{draft}.md
+releases/[name]'+'/                 a directory whose name ends in a plus sign
+```
+
+A quoted part is literal text like any other in a segment. A segment whose
+only variable-looking parts are quoted is static: it names one path, its files
+are required by default, it beats a dynamic sibling for the path it names, and
+it may declare `instanceOf`, which is how `[slug]` inherits everything a
+`[route]` must have:
 
 ```js
-// espalier/app/[slug]/ESPALIER.mjs
-export const literalName = true;
+// espalier/app/'[slug]'/ESPALIER.mjs
 export const instanceOf = "../[route]";
 ```
 
-```js
-// espalier/pages/[id].tsx.mjs
-export const literalName = true;
-```
+It captures nothing of its own: an inherited `[route]` rule sees
+`route = "[slug]"`, and the quoted rule's own captures are empty. A segment
+with a quoted part beside a placeholder is dynamic, and takes part in
+ownership and in the [ambiguity checks](#ambiguity-is-rejected) by the names
+it matches: `'['[param@camel]']'` matches `[post]`, capturing
+`param = "post"`, and does not match `post`.
 
-`literalName` applies to the module's own segment only: the directory for a
-directory module, the filename for a rule module. Every rule path through a
-literal directory reads that segment literally, so a deeper literal directory
-needs its own declaration. The segment becomes static. It matches exactly its
-name, it beats a dynamic sibling for the paths it names, its files are
-required by default, and it may declare `instanceOf`, which is how `[slug]`
-above inherits everything a `[route]` must have. It captures nothing: an
-inherited `[route]` rule still sees `route = "[slug]"`, but the literal rule's
-own captures are empty, which is how a consumer tells a literal `[id].tsx`
-from a placeholder of the same spelling.
+- A quote opens literal text and the next quote closes it. Inside, `''` is one
+  quote character, so a name with an apostrophe is written `'O''Brien'`.
+- A quote with no partner is `malformed_placeholder`, and so is an empty pair.
+  Outside quotes an apostrophe is never text: a name that holds one quotes it.
+- Quotes do not nest, and do not stand inside a placeholder, a mask, a list or
+  a pair of braces; they sit between those parts. A quote in one of them is
+  `malformed_placeholder`.
+- Quoting text that needs no quotes changes nothing: `'main'.ts.mjs` is
+  `main.ts.mjs`. Names are compared without their quotes, so the two spellings
+  in one directory are one declaration written twice, and are rejected as
+  `duplicate_structural_rule`. So is one directory written both ways.
+- A dot inside quotes is a dot, and takes part in the extension as any literal
+  dot does: `[name]'.d'.ts` has the extension `.d.ts`. A bracket inside quotes
+  stays text when the extension is read: `'[id]'.tsx` has no placeholder.
+- A constraint's leaf is a rule name and a selector, not a path, and a quote
+  there is `malformed_constraint_leaf`. Its directory segments accept quotes,
+  and a `[...` inside quotes is text, not a recursive placeholder.
 
-The flag is rejected on a constraint, whose filename is a selector rather than
-a path, and on a name that holds no bracket or brace, where there is nothing
-to take literally: `module_invalid_export` on a rule module,
-`malformed_node_description` on a directory module. Masks, lists and extension
-unions cannot combine with it: the whole name is text.
+A reference to a rule-tree name is written as the name is:
+`instanceOf = "'['[param]']'"` names that sibling. A rule's
+[`pattern`](#the-pattern-a-rule-reports) and `explain` show the declaration as
+authored, quotes included, while `context.path` and the captures hold what the
+repository holds.
 
-In `targets` and `context.files()`, which use glob syntax, a bracket is a
-character class. Escape it to name a literal path: `"\\[slug\\]/**"`. The
-same goes for `.espalierignore`, `skip` and every ignore file, which read
-brackets as git does: `app/\[slug\]/`.
+The generated layout is read to find where a real file goes, so it shows a
+static name as the repository has it and a pattern as it was written. A static
+name holding a bracket, a brace or a quote is shown without its quotes and
+marked `literal name`: `[slug]/ ❗` with `(literal name, instance of [route]/)`.
+Without the mark, a bracketed name on the map is a placeholder. A name with a
+quoted part beside a placeholder is shown as authored, `'['[param@camel]']'/`,
+since the quotes are what tell its literal brackets from its placeholder, and
+the legend of a document that shows one explains quotes once.
+
+`targets`, `context.files()`, `.espalierignore`, `skip` and every ignore file
+keep their own syntax. They are globs and gitignore patterns, where a bracket
+is escaped with a backslash and a quote is an ordinary character: the target
+`"\\[slug\\]/**"` selects under the repository's `[slug]/`, and `skip` names
+the rule-tree directory `'[slug]'` as `app/'\[slug\]'/`.
+
+The module export `literalName`, which once declared a whole name literal, is
+rejected: `module_invalid_export` on a rule module and
+`malformed_node_description` on a directory module, with the quoted name to
+rename the module or directory to. [`espalier migrate`](cli/migrate/README.MD)
+makes the rename.
 
 ### Multiple extensions
 
@@ -443,7 +483,8 @@ braces holding a comma, in a structural path             alternatives
 braces holding one name, in a structural path            a back-reference
 ```
 
-An extension union is alternatives at the end of a dynamic filename.
+An extension union is alternatives at the end of a dynamic filename. Braces
+inside [quotes](#literal-names) are text and mean none of these.
 
 A constraint leaf is a rule name plus an optional selector rather than a segment
 that matches a file, so a back-reference has nothing to refer to there. A
@@ -576,8 +617,8 @@ Structural rules compile into a trie, one node per path segment. Matching walks 
 static  >  resolved  >  bound  >  dynamic
 ```
 
-A **static** segment is a literal, including a bracketed name declared
-`literalName` (see [Literal names](#literal-names)). A **resolved** segment contains a back-reference and becomes a literal once the captures above it are bound. A **bound** segment contains both a `[name]` and a back-reference, such as `[step]_{feature}.sql`: it matches many, but only names tied to its instance. A **dynamic** segment contains a `[name]` and no back-reference.
+A **static** segment is a literal, including a bracketed name in quotes,
+such as `'[slug]'` (see [Literal names](#literal-names)). A **resolved** segment contains a back-reference and becomes a literal once the captures above it are bound. A **bound** segment contains both a `[name]` and a back-reference, such as `[step]_{feature}.sql`: it matches many, but only names tied to its instance. A **dynamic** segment contains a `[name]` and no back-reference.
 
 The order is specificity, not a table to memorise: a segment that names one file beats one that names many, a segment that always names the same file beats one that names a different file per instance, and a name tied to its instance beats one that is not. Only siblings of one kind compete, so `[step]_{feature}.sql` owns `0001_checkout.sql` in `checkout/` beside `[step]_[name].sql`, whatever either admits elsewhere.
 

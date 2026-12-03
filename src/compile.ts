@@ -16,8 +16,13 @@ import {
   type TemplateDefinition,
 } from "./template.js";
 import {
+  canonicalName,
   matchSegment,
   optionalCaptureNames,
+  quoteMask,
+  quoteName,
+  segmentName,
+  unquote,
   resolveSegment,
   ambiguousSplit,
   backrefNames,
@@ -50,15 +55,13 @@ export interface RuleModule {
   targets?: unknown;
   template?: unknown;
   groups?: unknown;
+  /** Removed: a name is quoted instead. Rejected with the quoted name. */
   literalName?: unknown;
   abstract?: unknown;
   locked?: unknown;
   frozen?: unknown;
   sealed?: unknown;
 }
-
-/** Brackets or braces, which a path segment otherwise reads as placeholders. */
-export const PLACEHOLDER_SYNTAX = /[\[\]{}]/;
 
 /**
  * One named grouping of a dynamic rule's files, by a subset of its captures.
@@ -245,8 +248,13 @@ export interface StructuralRule {
 }
 
 export interface TrieNode {
-  /** Authored form of this segment: `clients`, `[provider]`, `client.ts`. */
+  /** Authored form of this segment: `clients`, `[provider]`, `client.ts`, `'[slug]'`. What a reference names. */
   display: string;
+  /**
+   * How the segment reads in the repository: a static name as the repository
+   * holds it, `[slug]` for `'[slug]'`, and any other name as authored.
+   */
+  name: string;
   segment: Segment;
   captures: string[];
   children: Map<string, TrieNode>;
@@ -286,8 +294,6 @@ export interface NodeDoc {
   source?: string;
   instanceOf?: string;
   optional?: boolean;
-  /** The directory's name is literal, placeholder syntax and all. */
-  literalName?: boolean;
   /** Every directory this pattern matches must be a declared instance. */
   abstract?: boolean;
   /** The directory module's own `locked` export. docs/LOCKS.MD. */
@@ -331,7 +337,18 @@ export interface Espalier {
 }
 
 function emptyNode(display: string, segment: Segment): TrieNode {
-  return { display, segment, captures: captureNames(segment), children: new Map(), rule: null };
+  return { display, name: segmentName(segment), segment, captures: captureNames(segment), children: new Map(), rule: null };
+}
+
+/**
+ * `literalName` is removed: a name holding brackets quotes them. The message
+ * names what to rename the module or directory to. docs/MATCHING.MD "Literal names".
+ */
+function literalNameRemoved(code: "module_invalid_export" | "malformed_node_description", at: string, name: string | null, value: unknown): never {
+  const quoted = name === null ? null : quoteName(name);
+  return fail(code, `${at}: \`literalName\` is removed; ${value === true && quoted !== null && quoted !== name
+    ? `quote the name instead: rename "${name}" to "${quoted}" and drop the export (espalier migrate does both)`
+    : "quote the brackets or braces in a name instead, and drop the export"}`);
 }
 
 export function listEntries(absolute: string, skip: IgnoreRule[] = []): string[] {
@@ -485,16 +502,6 @@ async function loadModule(
 ): Promise<LoadedModule> {
   const structural = kind !== "constraint";
   const loaded = imported ?? await importRuleModule(absolute, modulePath, root);
-  const leafName = modulePath.slice(modulePath.lastIndexOf("/") + 1, -".mjs".length);
-  if (loaded.literalName !== undefined && typeof loaded.literalName !== "boolean") {
-    fail("module_invalid_export", `${modulePath}: \`literalName\` must be a boolean`);
-  }
-  if (loaded.literalName !== undefined && !structural) {
-    fail("module_invalid_export", `${modulePath}: \`literalName\` has no meaning on a constraint; a constraint's filename is a selector, not a path`);
-  }
-  if (loaded.literalName === true && !PLACEHOLDER_SYNTAX.test(leafName)) {
-    fail("module_invalid_export", `${modulePath}: \`literalName\` applies to a name containing placeholder syntax; "${leafName}" has none`);
-  }
   if (loaded.abstract !== undefined && typeof loaded.abstract !== "boolean") {
     fail("module_invalid_export", `${modulePath}: \`abstract\` must be a boolean`);
   }
@@ -744,6 +751,9 @@ export function readLegacyNodeDoc(absolute: string, modulePath: string): NodeDoc
 
 /** The first dot separates the rule name from a possibly compound extension. */
 function splitConstraintLeaf(leaf: string, modulePath: string): { name: string; extensions: string[] | null } {
+  if (leaf.includes("'")) {
+    fail("malformed_constraint_leaf", `${modulePath}: "${leaf}" holds a quote; a constraint's leaf is a rule name and a selector, not a path, and takes no quotes`);
+  }
   const dot = leaf.indexOf(".");
   const name = dot === -1 ? leaf : leaf.slice(0, dot);
   if (name === "" || /[\[\]{}]/.test(name)) {
@@ -853,8 +863,7 @@ export async function compile(root: string, espalierRoot: string, skip: string[]
   const entries = listEntries(absolute, skipRules);
   const isDescription = (leaf: string): boolean => leaf === NODE_DESCRIPTION || leaf === LEGACY_NODE_DESCRIPTION;
 
-  // Directory modules first: a directory that declares `literalName` changes
-  // how every rule path through it is read.
+  // Directory modules first: a module's lock depends on the directories above it.
   for (const modulePath of entries) {
     const segments = modulePath.split("/");
     const leaf = segments[segments.length - 1]!;
@@ -866,7 +875,9 @@ export async function compile(root: string, espalierRoot: string, skip: string[]
       : await readDirectoryModule(path.join(absolute, modulePath), modulePath);
     nodes.set(at, { ...doc, source: leaf });
   }
-  const literalDirectory = (parts: string[], depth: number): boolean => nodes.get(parts.slice(0, depth + 1).join("/"))?.literalName === true;
+  // Each rule-tree directory by its canonical spelling, so one written twice,
+  // `'src'/` beside `src/`, is caught. docs/MATCHING.MD "Literal names".
+  const directories = new Map<string, string>();
   const groupDeclarations: GroupDeclaration[] = [];
   const extensions: { modulePath: string; grouping: Grouping }[] = [];
   // Every directory module is read by now, so a module's lock is decidable
@@ -917,23 +928,28 @@ export async function compile(root: string, espalierRoot: string, skip: string[]
     const authored = [...segments.slice(0, -1), leaf.slice(0, -".mjs".length)];
     const absoluteModule = path.join(absolute, modulePath);
 
-    // The module is imported before its path is parsed, because `literalName`
-    // decides whether the filename's brackets are a placeholder or a name.
     const imported = await importRuleModule(absoluteModule, modulePath, root);
+    if (imported.literalName !== undefined) literalNameRemoved("module_invalid_export", modulePath, authored.at(-1)!, imported.literalName);
     const last = authored.length - 1;
-    const isLiteral = (index: number): boolean => index === last ? imported.literalName === true : literalDirectory(authored, index);
 
     // A constraint leaf or dynamic structural leaf can list exact extensions.
     // A brace elsewhere is a back-reference.
-    // Constraint-ness is a plain string test, decidable before any parsing.
-    const constraintPath = authored.some((segment, index) => !isLiteral(index) && segment.includes("[..."));
+    // Constraint-ness is a string test outside quotes, decidable before any parsing.
+    const constraintPath = authored.some((segment) => quoteMask(segment).includes("[..."));
+    if (constraintPath && authored[last]!.includes("'")) splitConstraintLeaf(authored[last]!, modulePath);
     const parsed = authored.map((segment, index) => {
-      if (index === last && !constraintPath) return parseStructuralLeaf(segment, modulePath, { literal: isLiteral(index) });
-      return parseSegment(segment, modulePath, {
-        backrefs: !(constraintPath && index === last),
-        literal: isLiteral(index),
-      });
+      if (index === last && !constraintPath) return parseStructuralLeaf(segment, modulePath);
+      return parseSegment(segment, modulePath, { backrefs: !(constraintPath && index === last) });
     });
+    for (let index = 0; index < last; index += 1) {
+      const spelled = authored.slice(0, index + 1).join("/");
+      const canonical = parsed.slice(0, index + 1).map(canonicalName).join("/");
+      const other = directories.get(canonical);
+      if (other === undefined) directories.set(canonical, spelled);
+      else if (other !== spelled) {
+        fail("duplicate_structural_rule", `${spelled}/ and ${other}/ name the same directory; quotes are not part of a name, so write it one way`, { here: spelled, there: other });
+      }
+    }
 
     // A `{name}` matches what a `[name]` above it captured, so the placeholder
     // has to come first. `[...name]` is excluded deliberately: it captures an
@@ -1086,17 +1102,25 @@ export async function compile(root: string, espalierRoot: string, skip: string[]
 
   for (const [at, doc] of nodes) {
     if (!doc.render && !doc.renderDescription) continue;
-    let node = trie;
+    let node: TrieNode | undefined = trie;
     const captures: Record<string, string> = {};
     let concrete = true;
+    // The pattern as authored, the path as the repository holds it.
+    const repository: string[] = [];
     for (const part of at.split("/").filter(Boolean)) {
-      const child = [...node.children.values()].find((entry) => entry.display === part);
-      if (child === undefined) { concrete = !/[\[{}]/.test(at); break; }
+      const child: TrieNode | undefined = node === undefined ? undefined : [...node.children.values()].find((entry) => entry.display === part);
+      if (child === undefined) {
+        if (/[[{}]/.test(quoteMask(part))) concrete = false;
+        repository.push(unquote(part));
+        node = undefined;
+        continue;
+      }
       if (child.segment.dynamic || child.segment.resolved) concrete = false;
-      if (child.baseSegment && !child.segment.dynamic && !child.segment.resolved) Object.assign(captures, matchSegment(child.baseSegment, part, captures));
+      if (child.baseSegment && !child.segment.dynamic && !child.segment.resolved) Object.assign(captures, matchSegment(child.baseSegment, child.name, captures));
+      repository.push(child.name);
       node = child;
     }
-    const context: DirectoryGuidanceContext = { config, pattern: at, path: concrete ? at : null, captures, locked: directoryLock(nodes, at).locked };
+    const context: DirectoryGuidanceContext = { config, pattern: at, path: concrete ? repository.join("/") : null, captures, locked: directoryLock(nodes, at).locked };
     for (const [field, renderer] of [["description", doc.renderDescription], ["guidance", doc.render]] as const) {
       if (!renderer) continue;
       let result: unknown;
@@ -1142,7 +1166,7 @@ function ruleGuidanceContext(root: TrieNode, config: Config, pattern: string, co
     const child = [...node.children.values()].find((entry) => entry.display === part);
     if (!child) { concrete = false; break; }
     const name = child.segment.dynamic ? null
-      : child.segment.resolved ? resolveSegment(child.segment, captures) : part;
+      : child.segment.resolved ? resolveSegment(child.segment, captures) : child.name;
     if (name === null) concrete = false;
     else {
       resolved.push(name);
@@ -1178,17 +1202,13 @@ async function readDirectoryModule(
   if (module.instanceOf !== undefined && (typeof module.instanceOf !== "string" || !module.instanceOf)) {
     fail("malformed_node_description", `${source}: instanceOf must be a nonempty string`);
   }
-  for (const key of ["fold", "optional", "literalName", "abstract", "locked", "frozen", "sealed"] as const) {
+  if (module.literalName !== undefined) {
+    const parts = source.split("/");
+    literalNameRemoved("malformed_node_description", source, parts.length > 1 ? parts[parts.length - 2]! : null, module.literalName);
+  }
+  for (const key of ["fold", "optional", "abstract", "locked", "frozen", "sealed"] as const) {
     if (module[key] !== undefined && typeof module[key] !== "boolean") {
       fail("malformed_node_description", `${source}: ${key} must be a boolean`);
-    }
-  }
-  if (module.literalName === true) {
-    const parts = source.split("/");
-    const name = parts.length > 1 ? parts[parts.length - 2]! : null;
-    if (name === null) fail("malformed_node_description", `${source}: the espalier root has no name for literalName to apply to`);
-    if (!PLACEHOLDER_SYNTAX.test(name)) {
-      fail("malformed_node_description", `${source}: literalName applies to a name containing placeholder syntax; "${name}" has none`);
     }
   }
   if (module.optional !== undefined && module.instanceOf === undefined) {
@@ -1203,7 +1223,6 @@ async function readDirectoryModule(
     description: typeof module.description === "string" ? module.description : null,
     fold: module.fold === true, body: typeof module.guidance === "string" ? module.guidance.trim() : "",
     instanceOf: module.instanceOf as string | undefined, optional: module.optional === true,
-    ...(module.literalName === true ? { literalName: true } : {}),
     ...(module.abstract === true ? { abstract: true } : {}),
     ...(typeof module.locked === "boolean" ? { lockExport: module.locked } : {}),
     ...(typeof module.frozen === "boolean" ? { frozenExport: module.frozen } : {}),
@@ -1244,11 +1263,15 @@ interface GroupDeclaration {
   module: LoadedModule;
 }
 
-/** A dynamic name as authored, split into literal text and `[name…]` placeholders. */
+/**
+ * A dynamic name as authored, split into literal text and `[name…]`
+ * placeholders. Brackets inside quotes are text, and the text tokens keep
+ * their quotes as written.
+ */
 function nameTokens(name: string): Array<{ text: string; capture?: string }> {
   const tokens: Array<{ text: string; capture?: string }> = [];
   let last = 0;
-  for (const found of name.matchAll(/\[([A-Za-z_][A-Za-z0-9_]*)(?:[=@][^\]]*)?\]/g)) {
+  for (const found of quoteMask(name).matchAll(/\[([A-Za-z_][A-Za-z0-9_]*)(?:[=@][^\]']*)?\]/g)) {
     if (found.index! > last) tokens.push({ text: name.slice(last, found.index) });
     tokens.push({ text: found[0], capture: found[1]! });
     last = found.index! + found[0].length;
@@ -1260,7 +1283,7 @@ function nameTokens(name: string): Array<{ text: string; capture?: string }> {
 /** A contract's name with some captures written as values: the name that declares that group. */
 export function groupName(contract: string, values: Readonly<Record<string, CaptureValue>>): string {
   return nameTokens(contract)
-    .map((token) => token.capture !== undefined && typeof values[token.capture] === "string" ? values[token.capture] : token.text)
+    .map((token) => token.capture !== undefined && typeof values[token.capture] === "string" ? quoteName(values[token.capture] as string) : token.text)
     .join("");
 }
 
@@ -1313,13 +1336,14 @@ export function boundCaptures(contract: string, name: string): Record<string, st
   const escape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const source = tokens.map((token, index) => token.capture === undefined
     ? escape(token.text)
-    : `(?:${escape(token.text)}|(?<v${index}>[^\\[\\]{}/]+))`).join("");
+    : `(?:${escape(token.text)}|(?<v${index}>(?:[^\\[\\]{}/']|'(?:[^']|'')+')+))`).join("");
   const found = new RegExp(`^${source}$`).exec(name);
   if (found === null) return null;
   const bound: Record<string, string> = {};
   for (const [index, token] of tokens.entries()) {
     const value = found.groups?.[`v${index}`];
-    if (token.capture !== undefined && value !== undefined) bound[token.capture] = value;
+    // A value holding syntax is written quoted; the capture holds its text.
+    if (token.capture !== undefined && value !== undefined) bound[token.capture] = unquote(value);
   }
   return bound;
 }
@@ -1483,9 +1507,9 @@ function materializeInstances(root: TrieNode, docs: Map<string, NodeDoc>): void 
     if (!doc.instanceOf) continue;
     let node = root;
     const parts = at.split("/");
-    for (const [depth, part] of parts.entries()) {
+    for (const part of parts) {
       if (!part) fail("invalid_instance", "the project root cannot be an instance");
-      const segment = parseSegment(part, at, { literal: docs.get(parts.slice(0, depth + 1).join("/"))?.literalName === true });
+      const segment = parseSegment(part, at);
       if (segment.recursive !== null) fail("invalid_instance", `${at}: named instances cannot be declared under a recursive constraint path`);
       const key = trieKey(segment);
       let child = node.children.get(key);
@@ -1500,8 +1524,8 @@ function materializeInstances(root: TrieNode, docs: Map<string, NodeDoc>): void 
     if (docs.has(reference)) {
       let base = root;
       const referenceParts = reference.split("/");
-      for (const [depth, part] of referenceParts.entries()) {
-        const segment = parseSegment(part, reference, { literal: docs.get(referenceParts.slice(0, depth + 1).join("/"))?.literalName === true });
+      for (const part of referenceParts) {
+        const segment = parseSegment(part, reference);
         const key = trieKey(segment);
         let child = base.children.get(key);
         if (!child) { child = emptyNode(part, segment); base.children.set(key, child); }
@@ -1522,14 +1546,18 @@ function materializeInstances(root: TrieNode, docs: Map<string, NodeDoc>): void 
   const choose = (parent: TrieNode, child: TrieNode, captures: Record<string, string>): TrieNode | undefined => {
     const directory = child.rule === null;
     const usable = (node: TrieNode) => directory ? node.rule === null : node.rule !== null;
+    // Names are compared as the repository holds them, so a quoted spelling
+    // names the same file as an unquoted one.
+    const named = !child.segment.dynamic && !child.segment.resolved;
     const exact = [...parent.children.values()].find((node) => usable(node) && !node.segment.dynamic &&
-      (node.segment.resolved ? resolveSegment(node.segment, captures) === child.display : node.display === child.display));
+      (node.segment.resolved ? named && resolveSegment(node.segment, captures) === child.name
+        : named ? node.name === child.name : node.display === child.display));
     if (exact) return exact;
     const unresolved = [...parent.children.values()].find((node) => usable(node) && node.segment.resolved &&
       resolveSegment(node.segment, captures) === null && intersectSegments(node.segment, child.segment));
     if (unresolved) fail("invalid_instance", `${child.display}: may shadow inherited back-reference ${unresolved.display}; specialize only where its binding is known`);
     if (child.segment.dynamic || child.segment.resolved) return undefined;
-    return [...parent.children.values()].filter((node) => usable(node) && node.segment.dynamic && matchSegment(node.segment, child.display, captures) !== null)
+    return [...parent.children.values()].filter((node) => usable(node) && node.segment.dynamic && matchSegment(node.segment, child.name, captures) !== null)
       .sort((a, b) => specificity(a.segment) - specificity(b.segment)
         || (isStrictSubset(a.segment, b.segment) ? -1 : isStrictSubset(b.segment, a.segment) ? 1 : 0))[0];
   };
@@ -1555,7 +1583,7 @@ function materializeInstances(root: TrieNode, docs: Map<string, NodeDoc>): void 
       return;
     }
     if (base.rule !== null) fail("invalid_instance", `${at}: a directory must specialize a directory`);
-    const namedCaptures = local.segment.dynamic ? {} : matchSegment(base.baseSegment ?? base.segment, local.display, captures);
+    const namedCaptures = local.segment.dynamic ? {} : matchSegment(base.baseSegment ?? base.segment, local.name, captures);
     const bound = { ...captures, ...namedCaptures };
     local.baseSegment = base.baseSegment ?? base.segment;
     local.directory = true;
@@ -1572,7 +1600,7 @@ function materializeInstances(root: TrieNode, docs: Map<string, NodeDoc>): void 
       if (matched.segment.dynamic && !child.segment.dynamic && ref === undefined) {
         fail("invalid_instance", `${target}: naming a dynamic member requires instanceOf`);
       }
-      if (child.segment.dynamic && child.display !== matched.display) fail("invalid_instance", `${target}: inherited collections cannot be replaced`);
+      if (child.segment.dynamic && canonicalName(child.segment) !== canonicalName(matched.segment)) fail("invalid_instance", `${target}: inherited collections cannot be replaced`);
       if (child.rule !== null && child.segment.dynamic) {
         if ((child.rule.module.minMatches ?? matched.rule?.module.minMatches ?? 0) < (matched.rule?.module.minMatches ?? 0)) fail("invalid_instance", `${target}: minMatches cannot weaken the inherited minimum`);
       }

@@ -59,10 +59,31 @@ a mask's `A` becomes `l` and its `X` becomes `w`: since 0.11.0 `A` and `X`
 are capitals only, and `l` and `w` match what they did. Every module whose
 path holds one is renamed, a directory that empties is removed, and an
 `instanceOf` written as a literal path is rewritten to the new name. A list
-such as `[kind={A,X}]` and a literal name keep their letters. The version
+such as `[kind={A,X}]` and a name declared `literalName` keep their letters. The version
 record is removed in the same run, so a later `migrate` leaves an `A` written
 since alone. A run that renames any mask says so in a warning, since a mask
 that meant capitals should be tightened back to `A` or `X` by hand.
+
+**`literalName` to quotes.** A module that declares `literalName = true` moves
+to its quoted name and loses the export: `pages/[id].tsx.mjs` becomes
+`pages/'[id]'.tsx.mjs`, and a directory whose `ESPALIER.mjs` declares it, such
+as `app/[slug]/`, becomes `app/'[slug]'/` with everything in it. The name is
+quoted from its start to the end of the dotted part holding its last bracket or
+brace. A directory module left holding nothing is deleted when the directory
+has other modules to keep it, and a directory a move empties is removed. An
+`instanceOf` written as a plain string that names a renamed module or directory
+is rewritten to the new name. A `literalName = false` export is dropped, since
+it says nothing. See [Literal names](../../MATCHING.MD#literal-names).
+
+**Apostrophes in rule-tree names.** A quote in a rule-tree name now opens
+quoted text. A name whose apostrophes cannot be quotes, because one has no
+partner, stands empty, or sits inside a placeholder, is renamed with each
+apostrophe quoted as text: `notes/it's.md.mjs` becomes
+`notes/'it''s'.md.mjs`, and a placeholder beside it keeps its meaning. A name
+whose apostrophes do read as quotes, such as `rock'n'roll.md.mjs`, is left as
+it is, since it may already be written in quotes, and a warning names it when
+its quotes hold nothing that needed quoting. A constraint's leaf takes no
+quotes and is not renamed; lint reports one that holds an apostrophe.
 
 **`rule` to `guidance`.** A rule module's `rule` export, string or function,
 is renamed `guidance`, and so is `rule` inside each entry of `groups`. Only a
@@ -135,7 +156,7 @@ A config that is already current is reported `skipped` and not written. The auth
 
 **It will not compile the espalier.** An older config may already hold an `AGENTS.MD` the current compiler would reject until `skip` is present. The rewrite is the whole of the command; `lint` and `build` run afterwards.
 
-**Rule changes are limited to those above:** the `rule` to `guidance` rename, the literal cardinality conversion, `locked = true` for a fixed guidance mode, and the `A` and `X` mask renames with the `instanceOf` paths that name them. A new CLI version may change how rule
+**Rule changes are limited to those above:** the `rule` to `guidance` rename, the literal cardinality conversion, `locked = true` for a fixed guidance mode, the `A` and `X` mask renames, the `literalName` and apostrophe renames, and the `instanceOf` paths that name a renamed module. A new CLI version may change how rule
 filenames or selectors are interpreted, and the config alone cannot reveal the
 author's intended match set. Review the rules against [MATCHING.MD](../../MATCHING.MD)
 and [TYPES.MD](../../TYPES.MD) before relying on the new version. `--dry-run`

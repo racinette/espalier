@@ -227,7 +227,8 @@ export function requirements(
     captures: Record<string, CaptureValue>,
   ): void => {
     for (const child of parent.children.values()) {
-      const here = child.segment.resolved ? resolveSegment(child.segment, captures) : child.display;
+      // A static name as the repository holds it; a pattern as authored.
+      const here = child.segment.resolved ? resolveSegment(child.segment, captures) : child.name;
       if (here === null) continue;
       // An instance named by back-references names nothing where its value is
       // not a member of its contract, so it requires nothing there either.

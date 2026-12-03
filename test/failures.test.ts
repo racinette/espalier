@@ -18,17 +18,12 @@
 // from by looking at the whole repository: an ambiguous espalier, a rule that
 // throws, a required path that `ignore` also matches.
 //
-// One documented code is missing from this table, deliberately.
 // `duplicate_structural_rule` fires where a second rule lands on a trie node
-// that already has one, and nothing can put it there. A leaf's node is keyed by
-// its shape and distinguished by its capture names, and both are derived from
-// the filename — so two rules colliding on one node are two files with one name
-// in one directory. Every near miss is caught earlier and by something else:
-// `[a].ts.mjs` beside `[b].ts.mjs` is `inconsistent_capture_names`, and a
-// linked subtree is a second path rather than a second rule. Contriving an
-// input to reach it would pin the contrivance. The guard stays because it is
-// the kind of invariant a future change to normalization could break quietly,
-// and this note is here so the next reader does not derive it again.
+// that already has one. A leaf's node is keyed by its shape and distinguished
+// by its capture names, and both are derived from the filename, so the one
+// way in is two spellings of one name: quotes are not part of a name, and
+// `'main'.ts.mjs` beside `main.ts.mjs` is one declaration written twice.
+// docs/MATCHING.MD "Literal names".
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -63,6 +58,8 @@ interface Case {
   args?: string[];
   /** Run from here rather than from the repository root. */
   cwd?: string;
+  /** What the failure's message must say, where the remedy is the point. */
+  message?: RegExp;
 }
 
 function write(root: string, relative: string, contents: string): void {
@@ -348,24 +345,51 @@ const cases: Case[] = [
     espalier: { "src/[a=0+]_[b].ts.mjs": `${INERT}${GROUPED}`, "src/1_[b].ts.mjs": `${DECLARE_GROUP}export const template = { schema: null, render() { return ""; } };\n` },
   },
   {
-    what: "literalName that is not a boolean",
+    what: "literalName on a rule module, which quoting replaced",
     code: "module_invalid_export",
-    espalier: { "pages/[id].tsx.mjs": `${INERT}export const literalName = "yes";\n` },
+    espalier: { "pages/[id].tsx.mjs": `${INERT}export const literalName = true;\n` },
+    message: /rename "\[id\]\.tsx" to "'\[id\]'\.tsx"/,
   },
   {
-    what: "literalName on a filename with nothing to take literally",
-    code: "module_invalid_export",
-    espalier: { "src/main.ts.mjs": `${INERT}export const literalName = true;\n` },
-  },
-  {
-    what: "literalName on a constraint, whose filename is a selector",
+    what: "literalName on a constraint",
     code: "module_invalid_export",
     espalier: { "src/[...path]/no-as-any.ts.mjs": `${INERT}export const literalName = true;\n` },
   },
   {
-    what: "literalName on a directory with nothing to take literally",
+    what: "literalName on a directory module, which quoting replaced",
     code: "malformed_node_description",
-    espalier: { "src/ESPALIER.mjs": "export const literalName = true;\n" },
+    espalier: { "app/[slug]/ESPALIER.mjs": "export const literalName = true;\n", "app/[slug]/page.tsx.mjs": INERT },
+    message: /rename "\[slug\]" to "'\[slug\]'"/,
+  },
+  {
+    what: "a quote with no partner",
+    code: "malformed_placeholder",
+    espalier: { "src/it's.ts.mjs": INERT },
+  },
+  {
+    what: "an empty pair of quotes",
+    code: "malformed_placeholder",
+    espalier: { "src/a''b.ts.mjs": INERT },
+  },
+  {
+    what: "a quote inside a placeholder",
+    code: "malformed_placeholder",
+    espalier: { "src/[a']'.ts.mjs": INERT },
+  },
+  {
+    what: "a quote in a constraint's leaf, which is a rule name and a selector",
+    code: "malformed_constraint_leaf",
+    espalier: { "src/[...path]/'no-as-any'.ts.mjs": INERT },
+  },
+  {
+    what: "one file declared under two spellings, quoted and not",
+    code: "duplicate_structural_rule",
+    espalier: { "src/main.ts.mjs": INERT, "src/'main'.ts.mjs": INERT },
+  },
+  {
+    what: "one directory declared under two spellings, quoted and not",
+    code: "duplicate_structural_rule",
+    espalier: { "src/a.ts.mjs": INERT, "'src'/b.ts.mjs": INERT },
   },
   {
     what: "abstract that is not a boolean",
@@ -398,7 +422,7 @@ const cases: Case[] = [
     espalier: { "ESPALIER.mjs": "export const abstract = true;\n", "main.ts.mjs": INERT },
   },
   {
-    what: "literalName on the espalier root, which has no name",
+    what: "literalName on the espalier root",
     code: "malformed_node_description",
     espalier: { "ESPALIER.mjs": "export const literalName = true;\n" },
   },
@@ -862,6 +886,7 @@ for (const example of cases) {
           [example.code],
           `stdout was:\n${result.stdout}${result.stderr}`,
         );
+        if (example.message !== undefined) assert.match(String(failures[0]!["message"]), example.message);
       }
       // The exit code is the authority on whether the output means anything.
       assert.equal(result.status, 2);
