@@ -55,15 +55,15 @@ repository linting begins.
 | Code | |
 |---|---|
 | `invalid_espalier_entry` | a file that is neither a `.mjs` module nor an `ESPALIER.mjs`, and is not skipped |
-| `malformed_placeholder` | an unclosed `[`, `{` or quote, an unmatched `]`, an empty pair of quotes, a quote inside a placeholder or a pair of braces, a name that is not an identifier, a mask or list after `=`, or a case style after `@`, that is not in the vocabulary, such as `[name=kebab]`, `[name@kebab-case]`, `L` or `W`, or a mask that requires no character |
+| `malformed_placeholder` | an unclosed `[`, `{` or quote, an unmatched `]`, an empty pair of quotes, a quote inside a placeholder or a pair of braces, a name that is not an identifier, a mask or list after `=`, or a case style after `@`, that is not in the vocabulary, such as `[name=kebab]`, `[name@kebab-case]`, `L` or `W`, or a mask that requires no character; a [recursive directory](MATCHING.MD#recursive-directories) `[name]+` as a file, a count or range after a placeholder that fills its segment, such as `[name](2..4)` or `[name](0..)`, which is not supported yet, or a way back to a recursive directory, `{name}+` or `{name}(0..)`, which is not supported yet |
 | `ambiguous_captures` | a segment whose captures could split some name in two ways; the message shows the name and both splits |
 | `malformed_constraint_leaf` | a constraint missing both selection forms, a malformed filename extension selector, or a quote in a constraint's leaf |
-| `malformed_node_description` | invalid directory metadata, conflicting guidance formats, a description/guidance function that throws or returns a non-string, or a `literalName` export, whose message names the quoted directory name to rename to |
-| `multiple_recursive_placeholders` | more than one `[...name]` in one path |
+| `malformed_node_description` | invalid directory metadata, conflicting guidance formats, a description/guidance function that throws or returns a non-string, or a `literalName` export, whose message names the quoted directory name to rename to; also `abstract` on or beneath a [recursive directory](MATCHING.MD#recursive-directories), or `sealed` on its directory module, which are not supported yet |
+| `multiple_recursive_placeholders` | more than one `[...name]` in one path, more than one recursive directory `[name]+` in one path or in one directory, or a `[...name]` in the same path as a `[name]+`, which is not supported yet |
 | `duplicate_placeholder_name` | the same capture name twice in one path |
-| `unbound_backreference` | a `{name}` with no `[name]` earlier in the effective contract path, inherited bindings included |
+| `unbound_backreference` | a `{name}` with no `[name]` earlier in the effective contract path, inherited bindings included, or one naming a recursive directory `[name]+`, whose capture is an array |
 | `extension_list_on_structural_leaf` | `{ts,tsx}` on a literal structural leaf, or alternatives in a name with no placeholder, such as `README{,.local}.MD`, where it is unclear which alternative must exist; a name with a placeholder may hold alternatives |
-| `ambiguous_siblings` | overlapping siblings in one tier without a provably strictly narrower winner; names one file both match when it can, in its message and as `detail.name` beside `detail.left` and `detail.right` |
+| `ambiguous_siblings` | overlapping siblings in one tier without a provably strictly narrower winner; names one file both match when it can, in its message and as `detail.name` beside `detail.left` and `detail.right`; also a dynamic child directory of a recursive directory that one more step could match, when it is not strictly narrower |
 | `inconsistent_capture_names` | one dynamic directory described under two names |
 | `duplicate_structural_rule` | two modules governing the same path, such as `'main'.ts.mjs` beside `main.ts.mjs`, or one directory written two ways, such as `'src'/` beside `src/` |
 
@@ -74,9 +74,9 @@ See [TYPES.MD](TYPES.MD).
 | Code | |
 |---|---|
 | `module_import_failed` | the module could not be parsed or threw while being imported |
-| `module_invalid_export` | an export of the wrong type or on the wrong rule kind, a grouping without `by` outside a restated rule, or one adding to an inherited grouping with a `description` or a `false` flag, `targets` together with a constraint filename extension, a `lint` that is not a function, a `literalName` export, whose message names the quoted name to rename the module to, or a `rule` export, which `espalier migrate` renames to `guidance` when it is a direct declaration and refuses when destructured or re-exported |
+| `module_invalid_export` | an export of the wrong type or on the wrong rule kind, a grouping without `by` outside a restated rule, or one adding to an inherited grouping with a `description` or a `false` flag, `targets` together with a constraint filename extension, a `lint` that is not a function, a `literalName` export, whose message names the quoted name to rename the module to, or a `rule` export, which `espalier migrate` renames to `guidance` when it is a direct declaration and refuses when destructured or re-exported; also a grouping by a recursive directory's array capture, or `abstract` on a rule module beneath a recursive directory, which is not supported yet |
 | `invalid_reference_implementation` | a `referenceImplementation` that is absent, is not a governed file, or is not actually owned or covered by its rule |
-| `invalid_instance` | a specialization has a missing, incompatible, or cyclic base, introduces an unsupported child, or weakens inherited requirements; or a group declaration names no sibling rule with groupings, changes more than its captures, writes in a value its placeholder does not admit, binds captures no grouping groups by, or declares a group of an inherited grouping away from its rule other than in one named instance; or a restated rule replaces an inherited grouping or adds to one it does not inherit |
+| `invalid_instance` | a specialization has a missing, incompatible, or cyclic base, introduces an unsupported child, or weakens inherited requirements; or a group declaration names no sibling rule with groupings, changes more than its captures, writes in a value its placeholder does not admit, binds captures no grouping groups by, or declares a group of an inherited grouping away from its rule other than in one named instance; or a restated rule replaces an inherited grouping or adds to one it does not inherit; or, not supported yet, a declared instance of a [recursive directory](MATCHING.MD#recursive-directories), or a directory module for a directory a recursive directory reaches with no structural rule module beneath it |
 | `conflicting_frozen` | two declared groups of different groupings could share a file, and one freezes it while the other reopens it. See [LOCKS.MD](LOCKS.MD#frozen-files) |
 
 ## Configuration against the espalier
@@ -127,7 +127,7 @@ See [CONFIG.MD](CONFIG.MD#addons).
 | `missing_argument` | a command was invoked without an argument it needs |
 | `unexpected_argument` | `guard` or `unguard` was given a path; each target is named with a flag |
 | `already_guarded` | `guard` found a guard already in place; run `unguard` first |
-| `guard_unknown_target` | a `guard` target the espalier admits as no file, directory, group or pattern, or one outside the repository or inside the espalier root |
+| `guard_unknown_target` | a `guard` target the espalier admits as no file, directory, group or pattern, one outside the repository or inside the espalier root, or a repository path beneath a recursive directory, which `guard` does not reach yet |
 | `guard_ambiguous_target` | a `guard` target names a group of more than one rule |
 | `guard_invalid_target` | `--add` or `--open` named something other than a directory, or `--edit` a file that does not exist |
 | `guard_conflict` | one `guard` target was both closed and opened for the same export |

@@ -255,8 +255,9 @@ The renderer's final argument is `{ path, captures }`. `path` is the concrete
 path relative to the repository that owns the rule. `captures` contains the
 values bound by that rule's structural placeholders, so a rule stored at
 `components/[name].tsx.mjs` can derive `AccountCard` directly from a request for
-`components/AccountCard.tsx`. Structural captures are strings, and
-back-references introduce no additional capture.
+`components/AccountCard.tsx`. Structural captures are strings, except a
+recursive directory's, `[name]+`, which is the array of directories it
+matched, and back-references introduce no additional capture.
 
 The renderer may be synchronous or asynchronous and must return a string.
 `espalier create <path> preview` calls the same renderer with the same options
@@ -676,6 +677,8 @@ Path placeholders are exposed to `lint` through `captures`.
 
 - `[name]` captures a string from one path segment
 - `[...name]` captures an array containing each matched path segment
+- `[name]+` captures an array containing each directory a
+  [recursive directory](MATCHING.MD#recursive-directories) matched
 - `{name}` captures nothing; it matches what `[name]` already captured
 - an independent exact path produces an empty object
 - a named specialization retains captures bound by its inherited contract

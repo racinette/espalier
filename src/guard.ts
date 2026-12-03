@@ -170,6 +170,14 @@ function resolveTarget(repository: Repository, cwd: string, target: string): Slo
     };
   }
 
+  // A repository path beneath a recursive directory would need a declaration
+  // at depth, which is not built; its rules and directory module are named as
+  // the espalier writes them. docs/MATCHING.MD "Recursive directories".
+  const through = resolveDirectory(espalier, wantsDirectory ? relative : parent(relative));
+  if (isDirectoryOwnership(through) && through.instance !== undefined) {
+    unknown(`it lies beneath the recursive directory ${through.path}/, and a guard at depth is not supported yet; name the contract's rule or directory as the espalier writes it`);
+  }
+
   // A concrete directory the espalier admits through a contract: declare it,
   // and every directory on the way that needs it.
   if (wantsDirectory) {

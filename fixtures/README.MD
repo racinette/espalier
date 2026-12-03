@@ -270,6 +270,12 @@ That is a fixture technique, not a pattern for real espaliers. `info` does not a
 | `shipped-ignore-lists` | what `--lang` writes covers, and what it deliberately does not |
 | `authoring-corpus` | a structural owner, a per-file constraint, and an aggregate over mix and averages. The packed copy `espalier examples` prints is `examples/authoring-corpus/` |
 | `duplicate-findings` | identical emits collapse within one invocation, preserving distinct findings across repeated runs |
+| `recursive-endpoints` | a `[name]+` contract: occupied directories are instances, path directories require nothing, a stray file occupies nothing, and the parent is never a step |
+| `recursive-optional` | a recursive contract whose leaves are all optional requires nothing anywhere |
+| `recursive-masked` | a case style constrains each step, and a dynamic child sharing no name with a step is accepted |
+| `recursive-children` | a static child owns its name at every level and its files occupy their instance; a strictly narrower dynamic child takes its names |
+| `recursive-collections` | `minMatches` counts per instance, and a path directory is not counted |
+| `invalid-recursive-*` | each recursive form refused at compile time: as a file, twice in a path or a directory, an overlapping sibling or child, a back-reference or grouping by the array, and the forms not supported yet |
 
 ## Adding one
 

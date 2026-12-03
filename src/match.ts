@@ -2,7 +2,7 @@
 // docs/MATCHING.MD "Ownership", "What must exist", "The deepest recognized node".
 
 import { contractDirectories, declaredGroup, declaredGroups, directoryFrozen, rootGrouping, NODE_DESCRIPTION, type Constraint, type Espalier, type GroupInstance, type Grouping, type StructuralRule, type TrieNode } from "./compile.js";
-import { captureNames, isStrictSubset, matchSegment, resolveSegment, specificity, type CaptureValue } from "./pattern.js";
+import { captureNames, isStrictSubset, matchSegment, resolveSegment, specificity, type CaptureValue, type Segment } from "./pattern.js";
 
 // Defined beside the parser, because what a capture can hold is a fact about
 // segments rather than about matching. Re-exported here: every reader of an
@@ -22,6 +22,13 @@ export interface Ownership {
   captures: Record<string, CaptureValue>;
   /** Directories on the way down that an abstract contract matched anonymously. */
   undeclared?: UndeclaredDirectory[];
+  /**
+   * The repository directory a recursive contract's last step matched, which
+   * the file occupies, when the walk went through a `[name]+`. A file in one of
+   * the contract's own subdirectories belongs to the directory that
+   * subdirectory is in. docs/MATCHING.MD "Instances are occupied directories".
+   */
+  instance?: string;
 }
 
 export interface DirectoryOwnership {
@@ -31,6 +38,8 @@ export interface DirectoryOwnership {
   captures: Record<string, CaptureValue>;
   /** Directories on the way down, this one included, that an abstract contract matched anonymously. */
   undeclared?: UndeclaredDirectory[];
+  /** As on `Ownership`: the directory a recursive contract's last step matched on the way, this one included. */
+  instance?: string;
 }
 
 /** How far the espalier recognized a path before it stopped. */
@@ -65,7 +74,13 @@ export function stopped(
   return { recognized: at.join("/"), captures, declared: declared(node) };
 }
 
-/** One winner for ownership, directory queries, and requiredness. */
+/**
+ * One winner for ownership, directory queries, and requiredness. Beneath a
+ * recursive contract, `[name]+`, one more step of the contract competes for a
+ * directory as a dynamic sibling of the contract's own children: the node
+ * itself, which is the loop only this function follows. The trie's children
+ * stay a tree. docs/MATCHING.MD "Recursive directories".
+ */
 function selectChild(
   node: TrieNode,
   name: string,
@@ -74,6 +89,7 @@ function selectChild(
 ): { node: TrieNode; captures: Record<string, string> } | null {
   const usable = (child: TrieNode): boolean =>
     directory ? child.children.size > 0 || child.directory === true : child.rule !== null;
+  const step = directory && node.segment.repeat === true ? [node] : [];
   const exact = node.children.get(name);
   if (exact !== undefined && !exact.segment.dynamic && !exact.segment.resolved && usable(exact)) {
     return { node: exact, captures: exact.baseSegment ? matchSegment(exact.baseSegment, name, captures) ?? {} : {} };
@@ -90,7 +106,7 @@ function selectChild(
   // A pattern holding a back-reference outranks one without; within a rank,
   // compilation proved overlapping siblings ordered by containment.
   let winner: { node: TrieNode; captures: Record<string, string> } | null = null;
-  for (const child of node.children.values()) {
+  for (const child of [...node.children.values(), ...step]) {
     if (!child.segment.dynamic || !usable(child)) continue;
     const found = matchSegment(child.segment, name, captures);
     if (found === null) continue;
@@ -102,42 +118,84 @@ function selectChild(
   return winner;
 }
 
-/** Resolves the single structural owner of a path, or how far recognition got. */
-export function resolve(espalier: Espalier, filePath: string): Ownership | Recognition {
-  const segments = filePath.split("/");
-  const walked: string[] = [];
-  const captures: Record<string, CaptureValue> = {};
-  const undeclared: UndeclaredDirectory[] = [];
-  let node = espalier.root;
+/** Where a walk through the trie got to. */
+interface Walk {
+  /** The node the last matched name reached, or the start. */
+  node: TrieNode;
+  /** Every name matched. */
+  complete: boolean;
+  /**
+   * The authored segments passed through, one per authored segment: the steps
+   * of a recursive contract after its first are the same segment again.
+   */
+  walked: string[];
+  /** For each of `walked`, how many names the walk had matched when it ended. */
+  ends: number[];
+  captures: Record<string, CaptureValue>;
+  undeclared: UndeclaredDirectory[];
+  /** The directory a recursive contract's last step matched, and that contract. */
+  instance?: { path: string; contract: TrieNode; captures: Record<string, CaptureValue> };
+}
 
-  for (const [index, segment] of segments.entries()) {
-    const last = index === segments.length - 1;
+/**
+ * Walks names from `start`, which `prefix` is the repository path of. With
+ * `file`, the final name resolves against a file leaf and every earlier one
+ * against a directory.
+ */
+function walk(start: TrieNode, names: string[], initial: Record<string, CaptureValue>, file: boolean, prefix = ""): Walk {
+  const walked: string[] = [];
+  const ends: number[] = [];
+  const captures: Record<string, CaptureValue> = { ...initial };
+  const undeclared: UndeclaredDirectory[] = [];
+  let node = start;
+  let instance: Walk["instance"];
+
+  for (const [index, name] of names.entries()) {
+    const leaf = file && index === names.length - 1;
 
     // A node is only a candidate if it can play the role this segment needs:
     // the final segment resolves against a file leaf, every earlier one against
     // a directory. This is what lets a dynamic directory and a dynamic leaf
     // share a parent — `clients/[provider]/client.ts` beside `clients/[list].ts`
     // — without either shadowing the other.
-    const next = selectChild(node, segment, captures, !last);
-    if (next === null) return stopped(node, walked, captures);
+    const next = selectChild(node, name, captures, !leaf);
+    if (next === null) return { node, complete: false, walked, ends, captures, undeclared, ...(instance === undefined ? {} : { instance }) };
 
-    node = next.node;
-    walked.push(node.display);
-    Object.assign(captures, next.captures);
-
-    if (last) {
-      if (node.rule === null) return stopped(node, walked, captures);
-      return { rule: node.rule, captures, ...(undeclared.length === 0 ? {} : { undeclared }) };
+    const here = [prefix, ...names.slice(0, index + 1)].filter(Boolean).join("/");
+    if (next.node.segment.repeat === true) {
+      // Each step appends to the one array the contract captures.
+      const [capture] = captureNames(next.node.segment) as [string];
+      const earlier = next.node === node ? captures[capture] : undefined;
+      captures[capture] = [...(Array.isArray(earlier) ? earlier : []), next.captures[capture]!];
+      if (next.node !== node) {
+        walked.push(next.node.display);
+        ends.push(index + 1);
+      } else ends[ends.length - 1] = index + 1;
+      instance = { path: here, contract: next.node, captures: { ...captures } };
+    } else {
+      walked.push(next.node.display);
+      ends.push(index + 1);
+      Object.assign(captures, next.captures);
     }
-    if (node.abstract === true && node.segment.dynamic) {
-      undeclared.push({ path: segments.slice(0, index + 1).join("/"), contract: walked.join("/") });
+    node = next.node;
+
+    if (!leaf && node.abstract === true && node.segment.dynamic) {
+      undeclared.push({ path: here, contract: walked.join("/") });
     }
   }
+  return { node, complete: true, walked, ends, captures, undeclared, ...(instance === undefined ? {} : { instance }) };
+}
 
-  // Unreachable: `split` yields at least one segment, and the last iteration
-  // always returns. Present because the compiler cannot see that, and left
-  // consistent with the in-loop answer so it stays harmless if that changes.
-  return stopped(node, walked, captures);
+/** Resolves the single structural owner of a path, or how far recognition got. */
+export function resolve(espalier: Espalier, filePath: string): Ownership | Recognition {
+  const found = walk(espalier.root, filePath.split("/"), {}, true);
+  if (!found.complete || found.node.rule === null) return stopped(found.node, found.walked, found.captures);
+  return {
+    rule: found.node.rule,
+    captures: found.captures,
+    ...(found.undeclared.length === 0 ? {} : { undeclared: found.undeclared }),
+    ...(found.instance === undefined ? {} : { instance: found.instance.path }),
+  };
 }
 
 export function isOwnership(result: Ownership | Recognition): result is Ownership {
@@ -151,24 +209,15 @@ export function resolveDirectory(
 ): DirectoryOwnership | Recognition {
   if (directoryPath === "") return { node: espalier.root, path: "", captures: {} };
 
-  const segments = directoryPath.split("/");
-  const walked: string[] = [];
-  const captures: Record<string, CaptureValue> = {};
-  const undeclared: UndeclaredDirectory[] = [];
-  let node = espalier.root;
-
-  for (const [index, segment] of segments.entries()) {
-    const next = selectChild(node, segment, captures, true);
-    if (next === null) return stopped(node, walked, captures);
-    node = next.node;
-    walked.push(node.display);
-    Object.assign(captures, next.captures);
-    if (node.abstract === true && node.segment.dynamic) {
-      undeclared.push({ path: segments.slice(0, index + 1).join("/"), contract: walked.join("/") });
-    }
-  }
-
-  return { node, path: walked.join("/"), captures, ...(undeclared.length === 0 ? {} : { undeclared }) };
+  const found = walk(espalier.root, directoryPath.split("/"), {}, false);
+  if (!found.complete) return stopped(found.node, found.walked, found.captures);
+  return {
+    node: found.node,
+    path: found.walked.join("/"),
+    captures: found.captures,
+    ...(found.undeclared.length === 0 ? {} : { undeclared: found.undeclared }),
+    ...(found.instance === undefined ? {} : { instance: found.instance.path }),
+  };
 }
 
 export function isDirectoryOwnership(
@@ -266,6 +315,21 @@ export function requirements(
         if (!child.optional) directories.push(at);
       }
       if (child.children.size === 0) continue;
+      if (child.segment.repeat === true) {
+        // A recursive contract's instances are the directories its own files
+        // occupy, at any depth; a directory it only passes through requires
+        // nothing. docs/MATCHING.MD "Instances are occupied directories".
+        const root = prefix === "" ? "" : `${prefix}/`;
+        const occupied = new Map<string, Record<string, CaptureValue>>();
+        for (const candidate of paths) {
+          if (!candidate.startsWith(root)) continue;
+          const found = walk(parent, candidate.slice(root.length).split("/"), captures, true, prefix);
+          if (!found.complete || found.node.rule === null || found.instance?.contract !== child) continue;
+          if (!occupied.has(found.instance.path)) occupied.set(found.instance.path, found.instance.captures);
+        }
+        for (const [at, bound] of occupied) descend(child, at, bound);
+        continue;
+      }
       if (!child.segment.dynamic) {
         const bound = child.baseSegment ? matchSegment(child.baseSegment, here, captures) ?? {} : {};
         descend(child, at, { ...captures, ...bound });
@@ -363,13 +427,34 @@ export function constraintCaptures(
   return captures;
 }
 
+/**
+ * The names of a path each authored segment of a rule matched, in order: one
+ * each, except a recursive `[name]+`, which matched the names the others
+ * leave. A path holds at most one, so this is the division the walk made.
+ */
+function spans(segments: readonly Segment[], parts: readonly string[]): string[][] {
+  const repeated = segments.findIndex((segment) => segment.repeat === true);
+  if (repeated === -1) return segments.map((_, index) => parts.slice(index, index + 1));
+  const width = Math.max(1, parts.length - segments.length + 1);
+  return segments.map((_, index) => index < repeated
+    ? parts.slice(index, index + 1)
+    : index === repeated ? parts.slice(index, index + width) : parts.slice(index + width - 1, index + width));
+}
+
 /** Every inherited check keeps its authored pattern and capture namespace. */
 export function structuralChecks(rule: StructuralRule, target: string, bindings: Record<string, CaptureValue>): Ownership[] {
   return [...(rule.inherited ?? []), rule].map((source) => {
     const captures: Record<string, CaptureValue> = { ...bindings };
-    const parts = target.split("/");
-    for (const [index, segment] of (source.segments ?? []).entries()) {
-      Object.assign(captures, matchSegment(segment, parts[index] ?? "", captures) ?? {});
+    const segments = source.segments ?? [];
+    // Each segment is matched against what the walk matched it with, not
+    // against the name at its own position.
+    for (const [index, names] of spans(segments, target.split("/")).entries()) {
+      const segment = segments[index]!;
+      if (segment.repeat === true) {
+        captures[captureNames(segment)[0]!] = names;
+        continue;
+      }
+      Object.assign(captures, matchSegment(segment, names[0] ?? "", captures) ?? {});
     }
     // Base callbacks receive only captures declared by their own source path.
     const names = new Set((source.segments ?? []).flatMap(captureNames));
@@ -425,15 +510,17 @@ export interface Seal {
  */
 export function directorySeals(espalier: Espalier, directoryPath: string): Seal[] {
   const parts = directoryPath.split("/").filter(Boolean);
-  const found = resolveDirectory(espalier, parts.join("/"));
-  const authored = (isDirectoryOwnership(found) ? found.path : found.recognized ?? "").split("/").filter(Boolean);
+  const found = walk(espalier.root, parts, {}, false);
+  const authored = found.walked;
   const seals: Seal[] = [];
   levels: for (let depth = authored.length; depth >= 0; depth -= 1) {
     for (const at of contractDirectories(espalier.nodes, authored.slice(0, depth).join("/"))) {
       const sealed = espalier.nodes.get(at)?.sealed;
       if (sealed === undefined) continue;
       if (!sealed) break levels;
-      seals.unshift({ key: `directory ${parts.slice(0, depth).join("/")}`, by: at === "" ? NODE_DESCRIPTION : `${at}/${NODE_DESCRIPTION}` });
+      // A recursive contract's steps are one authored segment, so the real
+      // directory is where the walk's authored segment ended.
+      seals.unshift({ key: `directory ${parts.slice(0, depth === 0 ? 0 : found.ends[depth - 1]).join("/")}`, by: at === "" ? NODE_DESCRIPTION : `${at}/${NODE_DESCRIPTION}` });
       break;
     }
   }

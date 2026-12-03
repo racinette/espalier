@@ -1,0 +1,24 @@
+{
+  "exit": 1,
+  "issues": [
+    { "path": "routes/user-accounts/OrderHistory/route.ts", "code": "unexpected_path", "metadata": { "recognized": "routes/[segment@kebab]+", "captures": { "segment": ["user-accounts"] } } },
+    { "path": "routes/Admin/route.ts", "code": "unexpected_path", "metadata": { "recognized": "routes", "captures": {} } }
+  ],
+  "explain": {
+    "routes/user-accounts/order-history/route.ts": {
+      "exit": 0,
+      "object": { "rule": "routes/[segment@kebab]+/route.ts.mjs", "captures": { "segment": ["user-accounts", "order-history"] } }
+    },
+    "routes/user-accounts/[userId]/handler.ts": {
+      "exit": 0,
+      "object": { "rule": "routes/[segment@kebab]+/'['[param@camel]']'/handler.ts.mjs", "captures": { "segment": ["user-accounts"], "param": "userId" } }
+    }
+  },
+  "ownership": {
+    "routes/Admin/route.ts": null,
+    "routes/user-accounts/OrderHistory/route.ts": null,
+    "routes/user-accounts/[userId]/handler.ts": "routes/[segment@kebab]+/'['[param@camel]']'/handler.ts.mjs",
+    "routes/user-accounts/order-history/route.ts": "routes/[segment@kebab]+/route.ts.mjs",
+    "routes/user-accounts/route.ts": "routes/[segment@kebab]+/route.ts.mjs"
+  }
+}

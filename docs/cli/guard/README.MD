@@ -67,7 +67,11 @@ A trailing `/` names a directory; one that exists is a directory either way.
 A declaration guard creates carries only `instanceOf` and the export, which is
 all a declaration needs. Guard never invents architecture: a target the
 espalier does not admit is refused as `guard_unknown_target`, and so is a path
-inside the espalier root, because a guard governs the work, not the rules.
+inside the espalier root, because a guard governs the work, not the rules. So
+is a repository path beneath a
+[recursive directory](../../MATCHING.MD#recursive-directories), which guard
+does not reach yet; its contract's rules and directory module are named as the
+rule tree writes them, such as `routes/[segment]+/route.ts`.
 
 A target under a directory the espalier admits only through a contract, such
 as `src/features/checkout/api.ts` under `src/features/[feature]/`, needs that

@@ -1,0 +1,17 @@
+{
+  "exit": 0,
+  "issues": [],
+  "explain": {
+    "app/blog/[slug]/page.tsx": {
+      "exit": 0,
+      "object": { "rule": "app/[segment]+/page.tsx.mjs", "captures": { "segment": ["blog", "[slug]"] } }
+    }
+  },
+  "ownership": {
+    "app/api/health/route.ts": "app/[segment]+/route.ts.mjs",
+    "app/blog/[slug]/page.tsx": "app/[segment]+/page.tsx.mjs",
+    "app/blog/page.tsx": "app/[segment]+/page.tsx.mjs",
+    "app/dashboard/layout.tsx": "app/[segment]+/layout.tsx.mjs",
+    "app/layout.tsx": "app/layout.tsx.mjs"
+  }
+}

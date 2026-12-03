@@ -1,0 +1,13 @@
+{
+  "exit": 1,
+  "issues": [
+    { "path": "notes/a/b", "code": "missing_required_match", "metadata": { "declared": "notes/a/b/[note].md", "rule": "notes/[topic]+/[note].md.mjs", "captures": { "topic": ["a", "b"] } } }
+  ],
+  "ownership": {
+    "notes/a/b/one.md": "notes/[topic]+/[note].md.mjs",
+    "notes/a/one.md": "notes/[topic]+/[note].md.mjs",
+    "notes/a/two.md": "notes/[topic]+/[note].md.mjs",
+    "notes/c/d/x.md": "notes/[topic]+/[note].md.mjs",
+    "notes/c/d/y.md": "notes/[topic]+/[note].md.mjs"
+  }
+}

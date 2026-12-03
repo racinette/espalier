@@ -88,6 +88,9 @@ These rules apply equally to per-file and aggregate constraints. `element-freque
 
 A path may contain at most one recursive placeholder.
 
+A [recursive directory](#recursive-directories), `[name]+`, is a structural
+segment. It does not make a path a constraint.
+
 ## Placeholders
 
 Square brackets mark variable parts of a path. Matching preserves the segment's
@@ -108,7 +111,11 @@ and constraint selection answer separate questions.
 
 `[...name]` matches zero or more complete path segments and captures them as an array of strings. It must occupy an entire segment — `foo[...bar]` is invalid — and it is legal only in constraint paths.
 
-Segments may follow it. `backend/[...path]/handlers/no-fetch.ts` selects files with complete extension `.ts` in matching `backend/**/handlers/` directories, and captures only the segments the placeholder itself spanned — `backend/orders/handlers/create.ts` gives `path: ["orders"]`, not `["orders", "handlers"]`.
+`[name]+` matches one or more nested directories, each a directory of the
+same contract, and captures them as an array of strings. It is structural,
+not a constraint. See [Recursive directories](#recursive-directories).
+
+Segments may follow `[...name]`. `backend/[...path]/handlers/no-fetch.ts` selects files with complete extension `.ts` in matching `backend/**/handlers/` directories, and captures only the segments the placeholder itself spanned — `backend/orders/handlers/create.ts` gives `path: ["orders"]`, not `["orders", "handlers"]`.
 
 `{name}` matches the text a `[name]` earlier in the same path already captured. It is a back-reference, not a placeholder: it captures nothing and introduces no name of its own. See [Back-references](#back-references).
 
@@ -321,7 +328,7 @@ Patterns use `/` as separator on every platform, match case-sensitively even on 
 
 ### Captures
 
-`[name]` produces a string. `[...name]` produces an array of segments, possibly empty. A path with no placeholders produces an empty object. A placeholder inside an alternative the name did not take is absent from the captures, not an empty string: no value and an empty value are different facts.
+`[name]` produces a string. `[...name]` produces an array of segments, possibly empty. `[name]+` produces a nonempty array of the directories its steps matched. A path with no placeholders produces an empty object. A placeholder inside an alternative the name did not take is absent from the captures, not an empty string: no value and an empty value are different facts.
 
 Matching `clients/stripe/stripe.ts` against `clients/[provider]/[implementation].ts`:
 
@@ -750,6 +757,10 @@ clients/[list].ts     accepted — one claims directories, the other files
 
 It is a strange enough shape to be worth a second look when you write it, and it makes a directory harder to describe — everything nested under the catch-all directory and everything caught beside it have to be explained in the same breath. But it is decidable, and decidable is the bar.
 
+**Recursive directories.** A recursive directory competes with its siblings
+by the names one step admits, and a dynamic child directory of it is compared
+with one more step; see [How steps are matched](#how-steps-are-matched).
+
 **Inconsistent capture names.** A dynamic directory is one node in the trie, so it has one name:
 
 ```text
@@ -834,6 +845,143 @@ when it exists.
 Use a static leaf when a particular file is mandatory, and a dynamic leaf with
 `minMatches = 1` when a collection must be nonempty.
 
+A [recursive directory](#recursive-directories) is instantiated differently:
+only the files its contract owns make a directory one of its instances.
+
+## Recursive directories
+
+A recursive directory is one directory contract that holds at any depth:
+
+```text
+espalier/routes/
+  [segment]+/
+    ESPALIER.mjs
+    schema.ts.mjs
+    queries.ts.mjs
+    present.ts.mjs
+    route.ts.mjs
+```
+
+### The segment
+
+`[name]+` matches one or more nested directories, each of them a directory of
+this contract. Each directory it matches is a **step**. The segment is one
+placeholder followed by `+`, with no literal text beside it, and is legal only
+as a directory: as a file it is `malformed_placeholder`.
+
+A mask, a list or a case style keeps its place inside the brackets and
+constrains each step separately: `[segment@kebab]+`, `[segment=k+]+`. A
+directory whose name the mask refuses is not a step, and what lies beneath it
+is `unexpected_path`.
+
+A `+` after a placeholder repeats the segment only in a segment of exactly this
+shape. Anywhere else it is literal text: `[name]x+` matches names ending in
+`x+`, and `[name]'+'` names ending in a plus sign. A count or range after a
+placeholder that fills the segment, such as `[name](2..4)`, is
+`malformed_placeholder`, and so is `[name](0..)`.
+
+A path holds at most one `[name]+`, and a directory holds at most one
+recursive directory; either excess is `multiple_recursive_placeholders`, and
+so is a `[...name]` in the same path as `[name]+`.
+
+### The array capture
+
+The capture is an array of the directories the steps matched, in order.
+`routes/markets/[address]/candles/route.ts` gives
+`segment: ["markets", "[address]", "candles"]`. A file in a static
+subdirectory of the contract captures only the steps:
+`routes/markets/components/chart.ts` under `[segment]+/components/[name].ts`
+gives `segment: ["markets"]`.
+
+A back-reference to the array, `{segment}`, is `unbound_backreference`: an
+array has no one text to repeat. A [grouping](TYPES.MD#groups) cannot group by
+it, which is `module_invalid_export`; groups are already counted per
+directory.
+
+### How steps are matched
+
+The directory that holds the contract, `routes/` above, is an ordinary
+directory and never a step: `routes/route.ts` is `unexpected_path`.
+
+At each level beneath the contract, a directory is tried against the
+contract's own children first, by the order of [Ownership](#ownership):
+static, resolved, bound, dynamic. A directory none of them claims is one more
+step. The step competes as a dynamic sibling of the contract's children,
+compared by the names it admits:
+
+- A static child directory, such as `[segment]+/components/`, owns that name
+  at every level, so no step is called `components`. Beneath it nothing is a
+  step.
+- A dynamic child directory is accepted when its names are a strict subset of
+  the step's, or share none with it, and is otherwise `ambiguous_siblings`.
+  `[segment]+/_[private]/` takes every directory starting with `_`; an
+  unmasked `[segment]+` beside `[segment]+/[other]/` is rejected.
+- A static or strictly narrower dynamic sibling beside the contract, in the
+  directory that holds it, wins its names there as beside any dynamic
+  directory. An overlapping sibling that is not narrower is
+  `ambiguous_siblings`.
+
+The contract's file leaves are matched in every directory the walk reaches.
+Matching is one walk with no backtracking, and every governed file has at most
+one owner.
+
+### Instances are occupied directories
+
+A directory the steps reach is an **instance** of the contract when it is
+occupied, and is otherwise only a **path** directory.
+
+A directory is occupied when it holds a file the contract owns that is not
+reached through a further step. A file in one of the contract's own
+subdirectories counts for the directory that subdirectory belongs to. A file
+inside a nested step counts for the nested directory and not for the one
+around it, so instances nest, and each is an instance of its own.
+
+Only owned files occupy a directory. A stray `routes/markets/notes.md` is one
+`unexpected_path`, and `markets/` stays a path directory. A path directory
+owns no file and requires nothing.
+
+### What an instance requires
+
+Requiredness applies per instance, by the rules of
+[What must exist](#what-must-exist):
+
+- A static or resolved leaf of the contract is required in every instance,
+  and `optional = true` relaxes it.
+- A dynamic leaf is a collection per instance, counted by `minMatches`.
+- Requirements in a static subdirectory of the contract apply per instance.
+- The contract may have no instances at all.
+
+With the four endpoint files above, `routes/markets/` that holds only
+directories requires nothing, `routes/referrals/` that holds a `route.ts` must
+have all four, and `routes/referrals/hops/route.ts` makes `hops/` an instance
+of its own that must have all four too. A contract whose leaves are all
+optional requires nothing anywhere.
+
+### What is not supported
+
+These forms are rejected when the espalier compiles:
+
+- `[name](0..)`: `malformed_placeholder`.
+- A way back to the contract, `{name}+` or `{name}(0..)` naming a `[name]+`
+  above it: `malformed_placeholder`.
+- A declared instance of a recursive directory, `instanceOf = "[segment]+"` or
+  `"../[segment]+"`: `invalid_instance`.
+- A directory module for a directory the contract reaches, beside the
+  contract or inside it, with no structural rule module beneath it:
+  `invalid_instance`. A static directory beside the contract with a
+  structural rule module beneath it keeps its ordinary meaning: it owns its
+  subtree and wins its name.
+- `abstract` on the contract's directory module or beneath it:
+  `malformed_node_description`, and on a rule module beneath it:
+  `module_invalid_export`.
+- `sealed` on the contract's directory module: `malformed_node_description`.
+- A `[...name]` in the same path as `[name]+`:
+  `multiple_recursive_placeholders`.
+
+`espalier guard` refuses a repository path beneath a recursive directory as
+`guard_unknown_target`; the contract's rules and directory module are named as
+the rule tree writes them.
+
 ## Files espalier does not see
 
 Five kinds of path are invisible unconditionally, because espalier reporting on its own machinery is a bug rather than a finding: `espalier.config.yaml`, discovered `.espalierignore` files, external ignore files Espalier reads, the espalier source root, and files `espalier build` generated.
@@ -866,6 +1014,12 @@ clients
 `components/Modal.tsx` in an espalier that declares only `components/buttons/` reaches `components` and stops. What is declared there is the directory `buttons/` — true, useful, and not a claim about where a modal belongs.
 
 `backend/orders/handler.ts` in an espalier that declares no `backend/` reaches the root and recognizes nothing. Then there is nothing to report beyond the violation itself.
+
+Beneath a [recursive directory](#recursive-directories) the steps are one
+node. `routes/markets/notes.md` under `routes/[segment]+/` reaches the
+contract at its last step, so the deepest recognized node is
+`routes/[segment]+`, with `segment` captured as `["markets"]`, and what is
+declared there is the contract's children.
 
 What is declared at a node is every child it has, files and directories together, sorted, with directories carrying a trailing `/`. The two kinds are not separated: an agent asking what may exist here wants the answer, and whether a given answer happens to be a directory is already visible in the name.
 

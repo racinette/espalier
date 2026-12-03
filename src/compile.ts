@@ -39,6 +39,10 @@ import {
 } from "./pattern.js";
 
 export const NODE_DESCRIPTION = "ESPALIER.mjs";
+/** `{name}+` or `{name}(0..)`: a way back to a recursive contract, which is not built. */
+const WAY_BACK = /^\{([A-Za-z_][A-Za-z0-9_]*)\}(?:\+|\(0\.\.\))$/;
+/** A reference whose last segment is a recursive directory, `[name]+`. */
+const RECURSIVE_NAME = /^\[[^\]']*\](?:\+|\([^)]*\))$/;
 export const LEGACY_NODE_DESCRIPTION = "ESPALIER.MD";
 
 export interface RuleModule {
@@ -816,6 +820,29 @@ function insert(root: TrieNode, segments: Segment[], rule: StructuralRule): void
  */
 function checkSiblings(node: TrieNode, at: string): void {
   const children = [...node.children.values()];
+  const shown = (child: TrieNode): string => `${at === "" ? "" : `${at}/`}${child.display}`;
+
+  // docs/MATCHING.MD "Recursive directories": one recursive contract in a
+  // directory, and beneath one, a dynamic child directory that one more step
+  // of the contract could also be is ambiguous unless it is strictly narrower.
+  const repeated = children.filter((child) => child.segment.repeat === true);
+  if (repeated.length > 1) {
+    fail("multiple_recursive_placeholders", `${shown(repeated[0]!)} and ${shown(repeated[1]!)} are two recursive directories in one directory, which holds at most one`, {
+      left: repeated[0]!.display, right: repeated[1]!.display,
+    });
+  }
+  if (node.segment.repeat === true) {
+    for (const child of children) {
+      if (!(child.children.size > 0 || child.directory === true) || specificity(child.segment) !== 3) continue;
+      if (!intersectSegments(child.segment, node.segment) || isStrictSubset(child.segment, node.segment)) continue;
+      const name = commonName(child.segment, node.segment);
+      fail(
+        "ambiguous_siblings",
+        `${shown(child)} and a further step of ${at} can both match one name${name === null ? "" : `, such as "${name}",`} and the child is not strictly narrower, so ownership would be undecidable`,
+        { left: child.display, right: node.display, ...(name === null ? {} : { name }) },
+      );
+    }
+  }
 
   // Within a tier only. Static names cannot collide with each other, and a
   // static or resolved sibling beside a dynamic one is settled by specificity
@@ -955,6 +982,34 @@ export async function compile(root: string, espalierRoot: string, skip: string[]
     // has to come first. `[...name]` is excluded deliberately: it captures an
     // array, and there is no text for a back-reference to stand for.
 
+    // A recursive directory, `[name]+`, is structure: one in a path, only as a
+    // directory, and none in a constraint's path yet. docs/MATCHING.MD
+    // "Recursive directories".
+    const repeats = parsed.filter((segment) => segment.repeat === true);
+    const arrays = repeats.flatMap((segment) => captureNames(segment));
+    if (repeats.length > 0) {
+      if (parsed[last]!.repeat === true) {
+        fail("malformed_placeholder", `${modulePath}: "${authored[last]}" matches one or more nested directories, so it is legal only as a directory, never as a file`);
+      }
+      if (constraintPath) {
+        fail("multiple_recursive_placeholders", `${modulePath}: a constraint's [...name] in the same path as the recursive directory "${repeats[0]!.source}" is not supported yet; place the constraint above the contract's directory`);
+      }
+      if (repeats.length > 1) {
+        fail("multiple_recursive_placeholders", `${modulePath}: "${repeats[0]!.source}" and "${repeats[1]!.source}" are two recursive directories, and a path holds at most one`);
+      }
+      if (imported.abstract === true) {
+        fail("module_invalid_export", `${modulePath}: \`abstract\` beneath the recursive directory "${repeats[0]!.source}" is not supported yet`);
+      }
+    }
+    for (const segment of parsed) {
+      const name = backrefNames(segment).find((reference) => arrays.includes(reference));
+      if (name === undefined) continue;
+      if (WAY_BACK.test(quoteMask(segment.source))) {
+        fail("malformed_placeholder", `${modulePath}: "${segment.source}" would lead back to the recursive directory "${repeats[0]!.source}", which is not supported yet`);
+      }
+      fail("unbound_backreference", `${modulePath}: "{${name}}" refers to "${repeats[0]!.source}", which captures an array of directories, so it has no one text to repeat`, { name });
+    }
+
     const recursive = parsed.filter((segment) => segment.recursive !== null);
     if (recursive.length > 1) {
       fail(
@@ -1032,11 +1087,15 @@ export async function compile(root: string, espalierRoot: string, skip: string[]
       if (unknown !== undefined) {
         fail("module_invalid_export", `${modulePath}: \`groups.${grouping.name}.by\` names "${unknown}", which this path does not capture; it captures ${names.map((name) => `"${name}"`).join(", ")}`);
       }
+      const array = grouping.by.find((name) => arrays.includes(name));
+      if (array !== undefined) {
+        fail("module_invalid_export", `${modulePath}: \`groups.${grouping.name}.by\` names "${array}", which captures an array of directories; a group is already counted per directory, so leave it out`);
+      }
       const optional = grouping.by.find((name) => parsed.some((segment) => optionalCaptureNames(segment).includes(name)));
       if (optional !== undefined) {
         fail("module_invalid_export", `${modulePath}: \`groups.${grouping.name}.by\` names "${optional}", which an alternative leaves out, so some files would have no value for it; group by captures every match binds`);
       }
-      if (grouping.by.length === names.length) {
+      if (grouping.by.length === names.filter((name) => !arrays.includes(name)).length) {
         fail("module_invalid_export", `${modulePath}: \`groups.${grouping.name}.by\` names every capture, so each group would hold one file; leave at least one capture to vary`);
       }
     }
@@ -1049,6 +1108,7 @@ export async function compile(root: string, espalierRoot: string, skip: string[]
     });
   }
 
+  checkRecursiveDirectories(trie, nodes);
   markAbstract(trie, nodes);
   materializeInstances(trie, nodes);
   for (const { modulePath, grouping } of extensions) {
@@ -1485,6 +1545,54 @@ function checkGroupFreezes(groupings: Grouping[]): void {
   }
 }
 
+/**
+ * What the first version of recursive directories leaves out, refused rather
+ * than read some other way: a declared instance of one, a directory module
+ * for a directory it reaches with no rule of its own there, `abstract` on or
+ * beneath one, `sealed` on its directory module, and a way back to it.
+ * docs/MATCHING.MD "Recursive directories".
+ */
+function checkRecursiveDirectories(root: TrieNode, docs: Map<string, NodeDoc>): void {
+  const isDirectoryNode = (node: TrieNode): boolean => node.children.size > 0 || node.directory === true;
+  for (const [at, doc] of docs) {
+    if (at === "") continue;
+    const module = `${at}/${doc.source ?? NODE_DESCRIPTION}`;
+    const reference = doc.instanceOf?.slice(doc.instanceOf.lastIndexOf("/") + 1);
+    if (reference !== undefined && RECURSIVE_NAME.test(quoteMask(reference))) {
+      fail("invalid_instance", `${module}: declaring an instance of the recursive directory ${reference} is not supported yet`);
+    }
+    let node = root;
+    let within: TrieNode | null = null;
+    let reached = true;
+    const parts = at.split("/");
+    for (const [index, part] of parts.entries()) {
+      const child = [...node.children.values()].find((entry) => entry.display === part && isDirectoryNode(entry));
+      if (child === undefined) {
+        // A way back names the contract it stands beneath, and holds only a
+        // directory module, so it is found here rather than among the rules.
+        const way = within === null ? undefined : parts.slice(index).find((name) => captureNames(within!.segment).includes(WAY_BACK.exec(quoteMask(name))?.[1] ?? ""));
+        if (way !== undefined) {
+          fail("malformed_placeholder", `${module}: "${way}" would lead back to the recursive directory ${within!.display}, which is not supported yet`);
+        }
+        const contract = node.segment.repeat === true ? node : [...node.children.values()].find((entry) => entry.segment.repeat === true);
+        if (contract !== undefined && doc.instanceOf === undefined) {
+          fail("invalid_instance", `${module}: describes a directory the recursive directory ${contract.display} reaches, and has no structural rule module beneath it; a directory on the way to its instances is not supported yet`);
+        }
+        reached = false;
+        break;
+      }
+      if (child.segment.repeat === true) within = child;
+      node = child;
+    }
+    if (doc.abstract === true && within !== null) {
+      fail("malformed_node_description", `${module}: \`abstract\` on or beneath the recursive directory ${within.display} is not supported yet`);
+    }
+    if (doc.sealed !== undefined && reached && node.segment.repeat === true) {
+      fail("malformed_node_description", `${module}: \`sealed\` on a recursive directory is not supported yet; seal its rules, or a directory above it`);
+    }
+  }
+}
+
 /** An abstract directory module marks its dynamic node before instances are cloned from it. */
 function markAbstract(root: TrieNode, docs: Map<string, NodeDoc>): void {
   for (const [at, doc] of docs) {
@@ -1621,6 +1729,7 @@ function materializeInstances(root: TrieNode, docs: Map<string, NodeDoc>): void 
       if (node.segment.dynamic || (node.segment.resolved && !resolvedFile)) fail("invalid_instance", `${at}: instanceOf requires a static name, or a file named by back-references`);
       const name = referenceName(ref, node.rule === null);
       const base = parent && [...parent.children.values()].find((candidate) => candidate.display === name);
+      if (base?.segment.repeat === true) fail("invalid_instance", `${at}: declaring an instance of the recursive directory ${base.display} is not supported yet`);
       if (!base || !base.segment.dynamic || base.segment.recursive !== null || base === node) fail("invalid_instance", `${at}: instanceOf must name a matching sibling dynamic contract`);
       expand(base, at.split("/").slice(0, -1).concat(base.display).join("/"), parent);
       if (resolvedFile) {

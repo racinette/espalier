@@ -1,0 +1,31 @@
+{
+  "exit": 1,
+  "issues": [
+    { "path": "app/page.tsx", "code": "unexpected_path", "metadata": { "recognized": "app", "captures": {} } },
+    { "path": "app/blog/_lib/x/page.tsx", "code": "unexpected_path", "metadata": { "recognized": "app/[segment]+/_[private]", "captures": { "segment": ["blog"], "private": "lib" } } },
+    { "path": "app/docs/components/index.ts", "code": "missing_required_file" },
+    { "path": "app/blog/[slug]/components/index.ts", "code": "missing_required_file" }
+  ],
+  "explain": {
+    "app/blog/components/Card.tsx": {
+      "exit": 0,
+      "object": { "rule": "app/[segment]+/components/[component].tsx.mjs", "captures": { "segment": ["blog"], "component": "Card" } }
+    },
+    "app/blog/_lib/util.ts": {
+      "exit": 0,
+      "object": { "rule": "app/[segment]+/_[private]/[file].ts.mjs", "captures": { "segment": ["blog"], "private": "lib", "file": "util" } }
+    }
+  },
+  "ownership": {
+    "app/blog/[slug]/page.tsx": "app/[segment]+/page.tsx.mjs",
+    "app/blog/_lib/util.ts": "app/[segment]+/_[private]/[file].ts.mjs",
+    "app/blog/_lib/x/page.tsx": null,
+    "app/blog/components/Card.tsx": "app/[segment]+/components/[component].tsx.mjs",
+    "app/blog/components/index.ts": "app/[segment]+/components/index.ts.mjs",
+    "app/blog/page.tsx": "app/[segment]+/page.tsx.mjs",
+    "app/docs/components/Card.tsx": "app/[segment]+/components/[component].tsx.mjs",
+    "app/page.tsx": null,
+    "app/shop/cart/components/index.ts": "app/[segment]+/components/index.ts.mjs",
+    "app/shop/cart/page.tsx": "app/[segment]+/page.tsx.mjs"
+  }
+}

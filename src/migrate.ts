@@ -802,6 +802,9 @@ function needlessQuotes(name: string): boolean {
   } catch {
     return false;
   }
+  // `[name]'+'` keeps its plus sign text: unquoted, it would repeat the segment.
+  // docs/MATCHING.MD "Recursive directories".
+  if (/^\[[^\]']*\](?:\+|\([^)]*\))$/.test(unquote(name))) return false;
   const spans = name.match(/'(?:[^']|'')*'/g) ?? [];
   return spans.length > 0 && spans.every((span) => !/[\[\]{}]|''/.test(span.slice(1, -1)));
 }

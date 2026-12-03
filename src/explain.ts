@@ -89,7 +89,10 @@ export async function explain(options: ExplainOptions, reporter: Reporter): Prom
   // where nothing answers it: a name the espalier declares as a file is not a
   // directory, and reporting its rule would answer something else.
   const spelled = options.target.endsWith("/") || options.target === "." || target === "";
-  const asPrefix = spelled || (found !== null && !isOwnership(repository.resolve(target)));
+  // Beneath a recursive directory every name is one more step, so a file
+  // there that nothing owns is still a file, not a directory.
+  const asPrefix = spelled || (found !== null && !isOwnership(repository.resolve(target))
+    && !(found.instance !== undefined && repository.visibleSet.has(target)));
 
   // Exclusion is checked before declaration for a prefix exactly as it is for a
   // path below, so the two forms of one question cannot give two answers.

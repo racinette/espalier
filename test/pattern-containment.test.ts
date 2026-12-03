@@ -26,9 +26,11 @@ function source(pattern: Pattern): string {
     ? extensions[0] : `{${extensions.join(",")}}`}`;
 }
 
+// The oracle models one name's literal text, so a generated `[capture0]+`
+// is read as a name ending in a plus sign, not as a recursive directory.
 function compile(pattern: Pattern): Segment {
   return pattern.extensions === undefined
-    ? parseSegment(source(pattern), "containment oracle")
+    ? parseSegment(source(pattern), "containment oracle", { repeat: false })
     : parseStructuralLeaf(source(pattern), "containment oracle");
 }
 
