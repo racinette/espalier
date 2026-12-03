@@ -19,6 +19,8 @@ the two still point at each other, rather than checking style.
     │  └─ AGENTS.MD ❗  the authoring contract init copies into every espalier
     │                   root
     │
+    ├─ design/          designs for what is not built yet
+    │
     ├─ docs/            the specification
     │
     ├─ ignores/         the ignore lists espalier ships
