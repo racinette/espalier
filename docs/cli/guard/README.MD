@@ -81,6 +81,10 @@ contract's for the files beneath it; see
 guarded only in a [declared instance](../../INSTANCES.MD#declaring-an-instance-at-depth),
 where its module restates the contract's file; a file, or a directory inside
 an instance, that no declaration holds is refused as `guard_unknown_target`.
+Under `[segment](0..)` a file the contract owns directly in the directory that
+holds it, such as `routes/route.ts`, is guarded through a module of the parent
+at its name, which [refines the contract's](../../MATCHING.MD#the-parent-as-a-level)
+there.
 The contract's rules and directory module are named as the rule tree writes
 them, such as `routes/[segment]+/route.ts`.
 

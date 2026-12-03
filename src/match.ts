@@ -65,27 +65,84 @@ export interface Recognition {
 
 /** What is declared at a node: every child, directories with a trailing `/`, sorted. */
 function declared(node: TrieNode): string[] {
-  return [...stepView(node).children.values()]
+  return [...effectiveChildren(node).values()]
     .map((child) => (child.rule === null ? `${child.display}/` : child.display))
     .sort();
+}
+
+const effective = new WeakMap<TrieNode, ReadonlyMap<string, TrieNode>>();
+
+/**
+ * The node whose children a directory of a recursive contract has beside its
+ * own: for a path directory, the contract it is a step of; for a level of a
+ * contract that reaches it, `[name](0..)`, that contract; for a directory
+ * refining one of the contract's at depth zero, the directory it refines.
+ */
+function offered(node: TrieNode): TrieNode | undefined {
+  if (node.pathDirectory === true && node.stepOf !== undefined) return node.stepOf;
+  if (node.levelOf !== undefined) return node.levelOf;
+  if (node.refines !== undefined && node.rule === null) return node.refines;
+  return undefined;
+}
+
+/**
+ * Every child the walk tries at a node: its own, and where it is a directory
+ * of a recursive contract that the rule tree names, the contract's children
+ * at that place beside them, its own winning a shared name. The trie stays a
+ * tree; this is where one contract is offered at more than one place.
+ * docs/INSTANCES.MD "Directories on the way", docs/MATCHING.MD "The parent as
+ * a level".
+ */
+export function effectiveChildren(node: TrieNode): ReadonlyMap<string, TrieNode> {
+  const base = offered(node);
+  if (base === undefined) return node.children;
+  let children = effective.get(node);
+  if (children === undefined) {
+    children = new Map([...effectiveChildren(base), ...node.children]);
+    effective.set(node, children);
+  }
+  return children;
 }
 
 const views = new WeakMap<TrieNode, TrieNode>();
 
 /**
- * A node as the walk sees it. A path directory is a step of its recursive
- * contract, so what the contract declares at a step is declared there too,
- * beside the steps the rule tree names inside it; any other node is itself.
- * docs/INSTANCES.MD "Directories on the way".
+ * A node as a prefix answer sees it: a path directory, or a directory
+ * refining one of a contract's at depth zero, with its effective children. A
+ * level keeps its own children, the contract among them, as the rule tree
+ * writes it; any other node is itself.
  */
-export function stepView(node: TrieNode): TrieNode {
-  if (node.pathDirectory !== true || node.stepOf === undefined) return node;
+export function effectiveView(node: TrieNode): TrieNode {
+  if (node.levelOf !== undefined || offered(node) === undefined) return node;
   let view = views.get(node);
   if (view === undefined) {
-    view = { ...node, children: new Map([...node.stepOf.children, ...node.children]) };
+    view = { ...node, children: new Map(effectiveChildren(node)) };
     views.set(node, view);
   }
   return view;
+}
+
+const levels = new WeakMap<TrieNode, TrieNode>();
+
+/**
+ * A level of a contract that reaches it, as an instance of it: the
+ * contract's children, each replaced by the level's own that refines it.
+ * Null for any other node. docs/MATCHING.MD "The parent as a level".
+ */
+export function levelView(node: TrieNode): TrieNode | null {
+  const contract = node.levelOf;
+  if (contract === undefined) return null;
+  let view = levels.get(node);
+  if (view === undefined) {
+    view = { ...contract, children: new Map([...contract.children].map(([key, child]) => [key, node.children.get(key) ?? child])) };
+    levels.set(node, view);
+  }
+  return view;
+}
+
+/** Whether a child the walk took at a level is the contract's at depth zero, refined or not. */
+function atDepthZero(level: TrieNode, child: TrieNode): boolean {
+  return child.refines !== undefined || [...level.levelOf!.children.values()].includes(child);
 }
 
 /**
@@ -110,7 +167,9 @@ export function stopped(
  * recursive contract, `[name]+`, one more step of the contract competes for a
  * directory as a dynamic sibling of the contract's own children: the node
  * itself, which is the loop only this function follows. The trie's children
- * stay a tree. docs/MATCHING.MD "Recursive directories".
+ * stay a tree. The children tried are a node's effective ones, so a level of
+ * a `[name](0..)` contract offers the contract's beside its own.
+ * docs/MATCHING.MD "Recursive directories".
  */
 function selectChild(
   node: TrieNode,
@@ -123,7 +182,7 @@ function selectChild(
   // A declared instance or path directory is a step too, and continues the contract.
   const loop = node.segment.repeat === true ? node : node.stepOf;
   const step = directory && loop !== undefined ? [loop] : [];
-  const children = stepView(node).children;
+  const children = effectiveChildren(node);
   const exact = children.get(name);
   if (exact !== undefined && !exact.segment.dynamic && !exact.segment.resolved && usable(exact)) {
     return { node: exact, captures: exact.baseSegment ? matchSegment(exact.baseSegment, name, captures) ?? {} : {} };
@@ -253,10 +312,26 @@ function walk(start: TrieNode, names: string[], initial: Record<string, CaptureV
       equivalent = [contract!.at];
       trail.push({ node: next.node, real: here, authored: walked.join("/"), step: true });
     } else {
+      if (node.levelOf !== undefined && atDepthZero(node, next.node)) {
+        // The contract's child in the directory that holds it: the walk is in
+        // the contract's level of depth zero, which captures no step.
+        // docs/MATCHING.MD "The parent as a level".
+        const zero = node.levelOf;
+        captures[captureNames(zero.segment)[0]!] = [];
+        contract = { walked: [...walked], ends: [...ends], at: [...walked, zero.display].join("/") };
+        const at = [prefix, ...names.slice(0, index)].filter(Boolean).join("/");
+        instance = { path: at, holder: at, contract: zero, node, captures: { ...captures } };
+        equivalent = [contract.at];
+        // A refinement is where the parent writes it; the contract's own child is the contract's.
+        if (next.node.refines === undefined) {
+          walked.push(zero.display);
+          ends.push(index);
+        }
+      }
       walked.push(next.node.display);
       ends.push(index + 1);
       Object.assign(captures, next.captures);
-      if (instance !== undefined) equivalent.push(next.node.display);
+      if (instance !== undefined) equivalent.push((next.node.refines ?? next.node).display);
       trail.push({ node: next.node, real: here, authored: walked.join("/"), step: false, ...(instance === undefined ? {} : { equivalent: equivalent.join("/") }) });
     }
     node = next.node;
@@ -305,7 +380,7 @@ export function resolveDirectory(
   const found = walk(espalier.root, directoryPath.split("/"), {}, false);
   if (!found.complete) return stopped(found.node, found.walked, found.captures);
   return {
-    node: stepView(found.node),
+    node: effectiveView(found.node),
     path: found.walked.join("/"),
     captures: found.captures,
     ...(found.undeclared.length === 0 ? {} : { undeclared: found.undeclared }),
@@ -325,6 +400,14 @@ export interface RecursiveStep {
   instance: string | null;
   /** The directory module that declares the instance, espalier-relative, when one does. */
   declaredBy: string | null;
+  /**
+   * The directory holding a contract that reaches it, `[name](0..)`, with a
+   * trailing slash, when the directory asked about is that level of depth
+   * zero or one of the contract's own directories in it. It is an instance
+   * when it is occupied, and keeps declarations of its own.
+   * docs/MATCHING.MD "The parent as a level".
+   */
+  parent?: string;
 }
 
 /**
@@ -336,17 +419,28 @@ export interface RecursiveStep {
  */
 export function recursiveStep(espalier: Espalier, directory: string, visible: readonly string[]): RecursiveStep | null {
   const found = walk(espalier.root, directory.split("/").filter(Boolean), {}, false);
-  if (!found.complete || found.instance === undefined || found.contract === undefined) return null;
+  if (!found.complete) return null;
+  const occupies = (step: string): boolean => visible.some((candidate) => {
+    if (step !== "" && !candidate.startsWith(`${step}/`)) return false;
+    const owner = resolve(espalier, candidate);
+    return isOwnership(owner) && owner.instance === step;
+  });
+  const shown = (step: string): string => step === "" ? "" : `${step}/`;
+  const zero = found.node.levelOf;
+  if (found.instance === undefined && zero !== undefined) {
+    // The directory holding a contract that reaches it is its level of depth zero.
+    return { contract: `${[...found.walked, zero.display].join("/")}/`, instance: occupies(directory) ? shown(directory) : null, declaredBy: null, parent: shown(directory) };
+  }
+  if (found.instance === undefined || found.contract === undefined) return null;
   const step = found.instance.path;
+  if (step === found.instance.holder) {
+    return { contract: `${found.contract.at}/`, instance: occupies(step) ? shown(step) : null, declaredBy: null, parent: shown(step) };
+  }
   const authored = found.trail.find((entry) => entry.real === step)?.authored;
   const declaredBy = found.instance.node.instanceOf === undefined || authored === undefined
     ? null
     : `${authored}/${espalier.nodes.get(authored)?.source ?? NODE_DESCRIPTION}`;
-  const occupied = declaredBy !== null || visible.some((candidate) => {
-    if (!candidate.startsWith(`${step}/`)) return false;
-    const owner = resolve(espalier, candidate);
-    return isOwnership(owner) && owner.instance === step;
-  });
+  const occupied = declaredBy !== null || occupies(step);
   return { contract: `${found.contract.at}/`, instance: occupied ? `${step}/` : null, declaredBy };
 }
 
@@ -385,6 +479,11 @@ export interface RequiredGroup {
  * Required named files and collections under a concrete directory.
  * Visible files instantiate dynamic directories using the ownership winner.
  * Without a visible set (as in create), only static/resolved directories descend.
+ *
+ * A level of a contract that reaches it, `[name](0..)`, requires what its own
+ * modules require, and when it is an instance, what the contract requires at
+ * depth zero. With `asLevel`, `node` itself is taken to be an instance, as
+ * create makes it. docs/MATCHING.MD "The parent as a level".
  */
 export function requirements(
   node: TrieNode,
@@ -393,6 +492,7 @@ export function requirements(
   visible: ReadonlySet<string> = new Set(),
   directoryExists: (path: string) => boolean = () => false,
   includeOptionalFiles = false,
+  asLevel = false,
 ): { files: RequiredFile[]; collections: RequiredCollection[]; directories: string[]; groups: RequiredGroup[] } {
   const files: RequiredFile[] = [];
   const groups: RequiredGroup[] = [];
@@ -400,12 +500,19 @@ export function requirements(
   const collections: RequiredCollection[] = [];
   const paths = [...visible];
 
+  /**
+   * `level`: the children are effective ones, as within an instance at depth
+   * zero, where a directory refining the contract's has the contract's
+   * children too. Elsewhere a node's own children are what it requires.
+   */
   const descend = (
     parent: TrieNode,
     prefix: string,
     captures: Record<string, CaptureValue>,
+    level = false,
   ): void => {
-    for (const child of stepView(parent).children.values()) {
+    const children = level || (parent.pathDirectory === true && parent.stepOf !== undefined) ? effectiveChildren(parent) : parent.children;
+    for (const child of children.values()) {
       // A declared instance or path directory of a recursive contract is
       // reached through the contract, below.
       if (child.stepOf !== undefined) continue;
@@ -480,12 +587,16 @@ export function requirements(
           if (declaredAt.has(found.instance.path)) continue;
           if (!occupied.has(found.instance.path)) occupied.set(found.instance.path, found.instance.captures);
         }
-        for (const [at, bound] of occupied) descend(child, at, bound);
+        for (const [at, bound] of occupied) {
+          // The directory holding the contract, at depth zero, with its own refinements in place.
+          if (child.segment.zero === true && at === prefix) descend(levelView(parent)!, at, bound, true);
+          else descend(child, at, bound);
+        }
         continue;
       }
       if (!child.segment.dynamic) {
         const bound = child.baseSegment ? matchSegment(child.baseSegment, here, captures) ?? {} : {};
-        descend(child, at, { ...captures, ...bound });
+        descend(child, at, { ...captures, ...bound }, level);
         continue;
       }
 
@@ -503,13 +614,31 @@ export function requirements(
         if (winner?.node === child) instances.set(name, winner.captures);
       }
       for (const [name, bound] of instances) {
-        descend(child, prefix === "" ? name : `${prefix}/${name}`, { ...captures, ...bound });
+        descend(child, prefix === "" ? name : `${prefix}/${name}`, { ...captures, ...bound }, level);
       }
     }
   };
 
   descend(node, prefix, captures);
-  return { files, collections, directories, groups };
+  const view = asLevel ? levelView(node) : null;
+  if (view !== null) descend(view, prefix, { ...captures, [captureNames(node.levelOf!.segment)[0]!]: [] }, true);
+  // A level's own module and the contract's level of depth zero may both
+  // require one file: it is required once, by the nearest declaration.
+  const once = <T>(entries: T[], key: (entry: T) => string): T[] => {
+    const seen = new Set<string>();
+    return entries.filter((entry) => {
+      const id = key(entry);
+      if (seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    });
+  };
+  return {
+    files: once(files, (file) => file.path),
+    collections: once(collections, (collection) => JSON.stringify([collection.path, collection.declared])),
+    directories: once(directories, (directory) => directory),
+    groups: once(groups, (group) => JSON.stringify([group.path, group.instance.modulePath, group.grouping.name])),
+  };
 }
 
 /** Required named leaves for creation, without inventing dynamic instances. */
@@ -562,7 +691,7 @@ export function constraintCaptures(
   if (repeated === -1) return aroundRecursive(pattern, directories, {});
 
   const instance = beneathContract(constraint, owner);
-  if (instance === null || !filePath.startsWith(`${instance.path}/`)) return null;
+  if (instance === null || (instance.path !== "" && !filePath.startsWith(`${instance.path}/`))) return null;
   return aroundRecursive(pattern.slice(repeated + 1), directories.slice(instance.depth), instance.captures);
 }
 
@@ -588,10 +717,11 @@ export function beneathContract(
     if (bound === null) return null;
     Object.assign(captures, bound);
   }
-  const names = owner.instance.split("/");
+  const names = owner.instance === "" ? [] : owner.instance.split("/");
   const steps = names.slice(holder.length);
   const step = pattern[repeated]!;
-  if (steps.length === 0 || steps.some((name) => matchSegment(step, name, captures) === null)) return null;
+  // Under `[name](0..)` the directory holding the contract is an instance with no steps.
+  if ((steps.length === 0 && step.zero !== true) || steps.some((name) => matchSegment(step, name, captures) === null)) return null;
   captures[captureNames(step)[0]!] = steps;
   return { path: owner.instance, depth: names.length, captures };
 }
@@ -642,7 +772,7 @@ function aroundRecursive(
 function spans(segments: readonly Segment[], parts: readonly string[]): string[][] {
   const repeated = segments.findIndex((segment) => segment.repeat === true);
   if (repeated === -1) return segments.map((_, index) => parts.slice(index, index + 1));
-  const width = Math.max(1, parts.length - segments.length + 1);
+  const width = Math.max(segments[repeated]!.zero === true ? 0 : 1, parts.length - segments.length + 1);
   return segments.map((_, index) => index < repeated
     ? parts.slice(index, index + 1)
     : index === repeated ? parts.slice(index, index + width) : parts.slice(index + width - 1, index + width));
@@ -693,7 +823,15 @@ export function fileFrozen(espalier: Espalier, filePath: string, owner: Ownershi
     }
     if (rule.module.frozenExport !== undefined) return { frozen: rule.module.frozenExport, by: rule.modulePath };
   }
-  return directoryFreeze(espalier, directory);
+  return directoryFreeze(espalier, directory, atLevel(owner, directory));
+}
+
+/**
+ * Whether a file directly in the directory holding a contract that reaches
+ * it is the contract's, at depth zero, rather than the directory's own.
+ */
+function atLevel(owner: Ownership | Recognition, directory: string): boolean {
+  return isOwnership(owner) && owner.instance === directory && owner.holder === directory;
 }
 
 /** The module a directory's statement comes from. */
@@ -713,14 +851,37 @@ const directoryModule = (at: string): string => at === "" ? NODE_DESCRIPTION : `
  * its own module last, whose seal is one collection for everything it
  * reaches; then the directories above the contract. docs/LOCKS.MD "Beneath a
  * recursive directory".
+ *
+ * At depth zero of a `[name](0..)` contract the directories the parent
+ * refines come first, then the contract's, then its module and the parent.
+ * With `level`, the directory is the parent and the files asked about are
+ * the contract's there, so the contract's module speaks before the parent's;
+ * the parent's own files never hear it, which is provisional.
  */
-function speakerLevels(espalier: Espalier, directoryPath: string): { at: string; key: string }[][] {
+function speakerLevels(espalier: Espalier, directoryPath: string, level = false): { at: string; key: string }[][] {
   const parts = directoryPath.split("/").filter(Boolean);
   const found = walk(espalier.root, parts, {}, false);
   const levels: { at: string; key: string }[][] = [];
   let authored = found.walked;
   let ends = found.ends;
   const first = found.trail.findIndex((entry) => entry.step);
+  if (first === -1 && found.contract !== undefined) {
+    // In one of the contract's own directories at depth zero: the real
+    // directories the parent refines, deepest first, then the contract's,
+    // then the contract's module, then the parent and above.
+    // docs/LOCKS.MD "Beneath a recursive directory".
+    const inner = found.trail.filter((entry) => entry.equivalent !== undefined).reverse();
+    for (const entry of inner) if (entry.authored !== entry.equivalent) levels.push([{ at: entry.authored, key: `directory ${entry.real}` }]);
+    for (const entry of inner) levels.push([{ at: entry.equivalent!, key: `directory ${entry.real}` }]);
+    levels.push([{ at: found.contract.at, key: `contract ${found.contract.at}` }]);
+    authored = found.contract.walked;
+    ends = found.contract.ends;
+  } else if (first === -1 && level && found.complete && found.node.levelOf !== undefined) {
+    // The contract's files in the directory holding it hear the contract's
+    // module first. Provisional: the parent's own files do not.
+    const at = [...found.walked, found.node.levelOf.display].join("/");
+    levels.push([{ at, key: `contract ${at}` }]);
+  }
   if (first !== -1 && found.contract !== undefined) {
     let last = first;
     for (const [index, entry] of found.trail.entries()) if (entry.step) last = index;
@@ -747,8 +908,8 @@ function speakerLevels(espalier: Espalier, directoryPath: string): { at: string;
  * Whether files beneath a repository directory are frozen by a directory
  * module, and which: the first statement in the order of `speakerLevels`.
  */
-export function directoryFreeze(espalier: Espalier, directoryPath: string): Freeze {
-  for (const level of speakerLevels(espalier, directoryPath)) {
+export function directoryFreeze(espalier: Espalier, directoryPath: string, atLevel = false): Freeze {
+  for (const level of speakerLevels(espalier, directoryPath, atLevel)) {
     for (const { at } of level) {
       const frozen = espalier.nodes.get(at)?.frozenExport;
       if (frozen !== undefined) return { frozen, by: directoryModule(at) };
@@ -772,9 +933,9 @@ export interface Seal {
  * first, in the order of `speakerLevels`; one saying `sealed = false` takes
  * the subtree out of every seal above it, and a seal below it counts again.
  */
-export function directorySeals(espalier: Espalier, directoryPath: string): Seal[] {
+export function directorySeals(espalier: Espalier, directoryPath: string, atLevel = false): Seal[] {
   const seals: Seal[] = [];
-  levels: for (const level of speakerLevels(espalier, directoryPath)) {
+  levels: for (const level of speakerLevels(espalier, directoryPath, atLevel)) {
     for (const { at, key } of level) {
       const sealed = espalier.nodes.get(at)?.sealed;
       if (sealed === undefined) continue;
@@ -795,7 +956,7 @@ export function directorySeals(espalier: Espalier, directoryPath: string): Seal[
 export function fileSeals(espalier: Espalier, filePath: string, owner: Ownership | Recognition): Seal[] {
   const cut = filePath.lastIndexOf("/");
   const directory = cut === -1 ? "" : filePath.slice(0, cut);
-  const seals = directorySeals(espalier, directory);
+  const seals = directorySeals(espalier, directory, atLevel(owner, directory));
   if (!isOwnership(owner)) return seals;
   for (const { rule, captures } of structuralChecks(owner.rule, filePath, owner.captures)) {
     if (rule.module.sealed === true) seals.push({ key: `rule ${rule.modulePath}`, by: rule.modulePath });

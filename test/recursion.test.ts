@@ -6,7 +6,10 @@
 // freeze and which collections a file's seals make, a change judged against a
 // base revision, locks, constraints beneath a contract reached through a
 // placeholder or scoped to one instance, and what create, guard, unguard,
-// explain and build do with a contract that loops.
+// explain and build do with a contract that loops. Under `[name](0..)` they
+// also reach the parent as a level: the provisional order of its directory
+// statements, create and guard at depth zero, a contract at the project root,
+// and a named instance of a directory that holds one.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -77,10 +80,23 @@ test("only a placeholder followed by + repeats the segment", () => {
   assert.notEqual(trieKey(step), trieKey(parseSegment("[segment]", "test")));
 });
 
-test("a count or range after a whole-segment placeholder is refused", () => {
-  for (const source of ["[segment](0..)", "[segment](1..)", "[segment](2..4)", "[segment](3)"]) {
+test("a count or range after a whole-segment placeholder is refused, except none or more", () => {
+  for (const source of ["[segment](1..)", "[segment](2..4)", "[segment](3)", "[segment](..3)", "[segment](0..1)"]) {
     assert.throws(() => parseSegment(source, "test"), { code: "malformed_placeholder" }, source);
   }
+  const zero = parseSegment("[segment](0..)", "test");
+  assert.equal(zero.repeat, true);
+  assert.equal(zero.zero, true);
+  assert.equal(canonicalName(zero), "[segment](0..)");
+  assert.equal(canonicalName(parseSegment("[segment@kebab](0..)", "test")), "[segment@kebab](0..)");
+  assert.deepEqual(matchSegment(zero, "blog"), { segment: "blog" });
+  // One more step and none or more are two contracts, never one node.
+  assert.notEqual(trieKey(zero), trieKey(parseSegment("[segment]+", "test")));
+  // Anywhere else the range is text.
+  for (const literal of ["x[name](0..)", "[name](0..)x", "[name]'(0..)'"]) {
+    assert.notEqual(parseSegment(literal, "test").repeat, true, literal);
+  }
+  assert.deepEqual(matchSegment(parseSegment("x[name](0..)", "test"), "xa(0..)"), { name: "a" });
 });
 
 test("each check in an inherited chain gets the steps the walk matched, not a position", async () => {
@@ -501,5 +517,171 @@ test("build states a recursive contract once, and check agrees with what it wrot
     assert.match(document, /### Adding new instances\n\nA directory at any depth beneath `routes\/` that the layout does not name is one more `\[segment\]\+\/` level\./);
     assert.doesNotMatch(document, /0\+/);
     assert.equal(run(root, ["build", "--check"]).status, 0);
+  });
+});
+
+/** The endpoint contract reaching its parent, with the parent's own index and a component directory. */
+function parentEndpoints(put: (name: string, contents?: string) => void): void {
+  put("espalier/routes/[segment](0..)/ESPALIER.mjs", 'export const description = "an endpoint";\n');
+  for (const name of ["schema", "route"]) put(`espalier/routes/[segment](0..)/${name}.ts.mjs`, `export const description = "the ${name}";\n`);
+  put("espalier/routes/[segment](0..)/components/[name].ts.mjs");
+  put("espalier/routes/index.ts.mjs", 'export const description = "the index";\n');
+}
+
+test("under (0..) the contract's module speaks for its files in the parent before the parent's, and not for the parent's own", async () => {
+  await scratch(async (root, put) => {
+    parentEndpoints(put);
+    put("espalier/routes/[segment](0..)/ESPALIER.mjs", "export const frozen = true;\nexport const sealed = true;\n");
+    put("espalier/routes/ESPALIER.mjs", "export const frozen = false;\n");
+    put("espalier/routes/components/ESPALIER.mjs", "export const frozen = false;\nexport const sealed = true;\n");
+    for (const at of ["routes", "routes/orders"]) for (const name of ["schema", "route"]) put(`${at}/${name}.ts`);
+    put("routes/index.ts");
+    put("routes/components/chart.ts");
+    put("routes/orders/components/table.ts");
+    const { espalier, resolve } = await open(undefined, root);
+    const frozen = (file: string) => {
+      const owner = resolve(file);
+      assert.ok(isOwnership(owner), file);
+      return fileFrozen(espalier, file, owner);
+    };
+    const seals = (file: string) => fileSeals(espalier, file, resolve(file)).map((seal) => `${seal.key} by ${seal.by}`);
+    const contract = "contract routes/[segment](0..) by routes/[segment](0..)/ESPALIER.mjs";
+    // The contract's file at depth zero: the contract's module, before the parent's.
+    assert.deepEqual(frozen("routes/route.ts"), { frozen: true, by: "routes/[segment](0..)/ESPALIER.mjs" });
+    assert.deepEqual(seals("routes/route.ts"), [contract]);
+    // The parent's own file: provisionally the contract's module says nothing about it.
+    assert.deepEqual(frozen("routes/index.ts"), { frozen: false, by: "routes/ESPALIER.mjs" });
+    assert.deepEqual(seals("routes/index.ts"), []);
+    // A file in the contract's directory at depth zero: the parent's directory refining it speaks first.
+    assert.deepEqual(frozen("routes/components/chart.ts"), { frozen: false, by: "routes/components/ESPALIER.mjs" });
+    assert.deepEqual(seals("routes/components/chart.ts"), [contract, "directory routes/components by routes/components/ESPALIER.mjs"]);
+    // Deeper levels are as under [segment]+, and the seal is one collection with depth zero.
+    assert.deepEqual(frozen("routes/orders/route.ts"), { frozen: true, by: "routes/[segment](0..)/ESPALIER.mjs" });
+    assert.deepEqual(seals("routes/orders/components/table.ts"), [contract]);
+  });
+});
+
+test("lint --base judges a file joining the parent of a (0..) contract by the provisional seal", async () => {
+  await scratch(async (root, put) => {
+    parentEndpoints(put);
+    put("espalier/routes/[segment](0..)/ESPALIER.mjs", "export const sealed = true;\n");
+    put("espalier/routes/[segment](0..)/present.ts.mjs", "export const optional = true;\n");
+    put("espalier/routes/notes.md.mjs", "export const optional = true;\n");
+    put(".espalierignore", ".git\n");
+    for (const name of ["schema", "route"]) put(`routes/${name}.ts`);
+    put("routes/index.ts");
+    git(root, "init", "-q");
+    git(root, "add", "-A");
+    git(root, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "base");
+    put("routes/present.ts");
+    put("routes/notes.md", "notes\n");
+    const issues = await check({ cwd: root, jobs: 1, base: "HEAD" });
+    assert.deepEqual(issues.filter((issue) => issue.code === "sealed_collection_changed").map((issue) => issue.path), ["routes/present.ts"]);
+  });
+});
+
+test("create writes a file at depth zero with an empty capture, and the parent as an instance", async () => {
+  await scratch(async (root, put) => {
+    parentEndpoints(put);
+    put("espalier/routes/[segment](0..)/route.ts.mjs", `import { createTemplate } from ${JSON.stringify(api)};
+export const template = createTemplate(({ captures }) => "// " + JSON.stringify(captures.segment) + "\\n");
+`);
+    const help = run(root, ["create", "routes/route.ts", "help"]);
+    assert.equal(help.status, 0, help.stdout + help.stderr);
+    assert.match(help.stdout, /\n {2}in routes\/, which this file makes an instance of routes\/\[segment\]\(0\.\.\)\/;\n/);
+    const file = run(root, ["create", "routes/route.ts"]);
+    assert.equal(file.status, 0, file.stdout + file.stderr);
+    assert.equal(readFileSync(path.join(root, "routes/route.ts"), "utf8"), "// []\n");
+    rmSync(path.join(root, "routes"), { recursive: true });
+
+    const directory = run(root, ["create", "routes/", "help"]);
+    assert.equal(directory.status, 0, directory.stdout + directory.stderr);
+    assert.match(directory.stdout, /\n {2}the directory holding routes\/\[segment\]\(0\.\.\)\/, and its level of depth zero, created as an instance of it\n/);
+    const created = run(root, ["create", "routes/"]);
+    assert.equal(created.status, 0, created.stdout + created.stderr);
+    for (const name of ["index", "schema", "route"]) assert.ok(existsSync(path.join(root, `routes/${name}.ts`)), name);
+    assert.equal(readFileSync(path.join(root, "routes/route.ts"), "utf8"), "// []\n");
+    assert.equal(run(root, ["lint"]).status, 0);
+  });
+});
+
+test("guard restates a file at depth zero in the parent, where it refines the contract's", async () => {
+  await scratch(async (root, put) => {
+    parentEndpoints(put);
+    for (const name of ["schema", "route"]) put(`routes/${name}.ts`);
+    put("routes/index.ts");
+    const guarded = run(root, ["guard", "--no-build", "--close", "routes/", "--edit", "routes/route.ts"]);
+    assert.equal(guarded.status, 0, guarded.stdout + guarded.stderr);
+    const restated = readFileSync(path.join(root, "espalier/routes/route.ts.mjs"), "utf8");
+    assert.match(restated, /export const frozen = false;/);
+    assert.doesNotMatch(restated, /instanceOf/);
+    const { espalier, resolve } = await open(undefined, root);
+    const owner = resolve("routes/route.ts");
+    assert.ok(isOwnership(owner));
+    assert.equal(owner.rule.modulePath, "routes/route.ts.mjs");
+    assert.deepEqual(owner.rule.inherited?.map((rule) => rule.modulePath), ["routes/[segment](0..)/route.ts.mjs"]);
+    assert.equal(fileFrozen(espalier, "routes/route.ts", owner).frozen, false);
+    assert.equal(run(root, ["lint"]).status, 0);
+    assert.equal(run(root, ["unguard", "--no-build"]).status, 0);
+    assert.equal(existsSync(path.join(root, "espalier/routes/route.ts.mjs")), false);
+  });
+});
+
+test("a pattern of the parent with the same name as one of the contract's is an equivalent sibling", async () => {
+  await scratch(async (root, put) => {
+    put("espalier/routes/[segment](0..)/[helper].ts.mjs");
+    put("espalier/routes/[util].ts.mjs");
+    await assert.rejects(open(undefined, root), { code: "ambiguous_siblings" });
+    // The contract's static name owns its file at depth zero, so a module
+    // there is not an instance of a pattern of the parent's.
+    rmSync(path.join(root, "espalier/routes/[util].ts.mjs"));
+    rmSync(path.join(root, "espalier/routes/[segment](0..)/[helper].ts.mjs"));
+    put("espalier/routes/[segment](0..)/route.ts.mjs");
+    put("espalier/routes/[file].ts.mjs");
+    put("espalier/routes/route.ts.mjs", 'export const instanceOf = "[file].ts.mjs";\n');
+    await assert.rejects(open(undefined, root), { code: "invalid_instance" });
+  });
+});
+
+test("a contract at the project root makes the root its level of depth zero", async () => {
+  await scratch(async (root, put) => {
+    const report = (label: string) => `export function lint({ captures, matches, emit }) { emit({ code: "${label}", message: JSON.stringify(matches?.map((match) => match.path) ?? captures), severity: "info" }); }\n`;
+    put("espalier/[segment](0..)/page.md.mjs", "export const optional = true;\n");
+    put("espalier/[segment](0..)/[...path]/each.mjs", `export const targets = ["*.md"];\n${report("each")}`);
+    put("espalier/[segment](0..)/[...path]/together.mjs", `export const aggregate = true;\nexport const targets = ["*.md"];\n${report("together")}`);
+    put("page.md", "root\n");
+    put("guide/page.md", "guide\n");
+    const issues = await check({ cwd: root, jobs: 1 });
+    const seen = (code: string) => issues.filter((issue) => issue.code === code).map((issue) => `${issue.path} ${issue.message}`).sort();
+    assert.deepEqual(seen("each"), ['guide/page.md {"segment":["guide"],"path":[]}', 'page.md {"segment":[],"path":[]}']);
+    assert.deepEqual(seen("together"), ['. ["page.md"]', 'guide/ ["guide/page.md"]']);
+    const explained = run(root, ["explain", "page.md", "--format", "jsonl"]);
+    assert.equal(explained.status, 0, explained.stdout + explained.stderr);
+    assert.deepEqual(JSON.parse(explained.stdout).recursive, { contract: "[segment](0..)/", instance: "", declaredBy: null, parent: "" });
+  });
+});
+
+test("a named instance of a directory holding a (0..) contract refines the contract at depth zero", async () => {
+  await scratch(async (root, put) => {
+    const report = (label: string) => `export function lint({ emit }) { emit({ code: "${label}", message: "ran", severity: "info" }); }\n`;
+    put("espalier/[app]/[segment](0..)/layout.tsx.mjs", `export const optional = true;\n${report("contract")}`);
+    put("espalier/[app]/layout.tsx.mjs", report("app"));
+    put("espalier/shop/ESPALIER.mjs", 'export const instanceOf = "../[app]";\n');
+    put("espalier/shop/layout.tsx.mjs", report("shop"));
+    put("espalier/admin/ESPALIER.mjs", 'export const instanceOf = "../[app]";\n');
+    put("shop/layout.tsx");
+    put("shop/cart/layout.tsx");
+    put("admin/layout.tsx");
+    const { resolve } = await open(undefined, root);
+    const chain = (file: string) => {
+      const owner = resolve(file);
+      assert.ok(isOwnership(owner), file);
+      return [...(owner.rule.inherited ?? []), owner.rule].map((rule) => rule.modulePath);
+    };
+    assert.deepEqual(chain("shop/layout.tsx"), ["[app]/[segment](0..)/layout.tsx.mjs", "[app]/layout.tsx.mjs", "shop/layout.tsx.mjs"]);
+    assert.deepEqual(chain("admin/layout.tsx"), ["[app]/[segment](0..)/layout.tsx.mjs", "[app]/layout.tsx.mjs"]);
+    assert.deepEqual(chain("shop/cart/layout.tsx"), ["[app]/[segment](0..)/layout.tsx.mjs"]);
+    const issues = await check({ cwd: root, jobs: 1 });
+    assert.deepEqual(issues.filter((issue) => issue.path === "shop/layout.tsx").map((issue) => issue.code), ["contract", "app", "shop"]);
   });
 });

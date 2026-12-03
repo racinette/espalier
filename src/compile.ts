@@ -348,6 +348,20 @@ export interface TrieNode {
    * inside it, and the walk offers the contract's children beside them.
    */
   pathDirectory?: true;
+  /**
+   * The contract, `[name](0..)`, whose level of depth zero this directory is:
+   * the directory that holds it. Its children are its own, and the walk
+   * offers the contract's children beside them. docs/MATCHING.MD "The parent
+   * as a level".
+   */
+  levelOf?: TrieNode;
+  /**
+   * A module or directory the parent of a `[name](0..)` contract writes, at
+   * depth zero, with the name of one of the contract's own: the contract's
+   * node it refines. A refined directory's children are only the ones it
+   * refines, and the walk offers the contract's beside them.
+   */
+  refines?: TrieNode;
 }
 
 export interface Constraint {
@@ -924,6 +938,28 @@ function checkSiblings(node: TrieNode, at: string): void {
     }
   }
 
+  // A level's own children and the contract's compete in it as siblings,
+  // except where the level refines one. docs/MATCHING.MD "The parent as a level".
+  const contract = node.levelOf;
+  if (contract !== undefined) {
+    const isDirectoryNode = (child: TrieNode): boolean => child.children.size > 0 || child.directory === true;
+    for (const [key, own] of node.children) {
+      if (own === contract || own.stepOf !== undefined || contract.children.has(key)) continue;
+      for (const theirs of contract.children.values()) {
+        if (specificity(own.segment) !== specificity(theirs.segment)) continue;
+        if (!(own.rule !== null && theirs.rule !== null) && !(isDirectoryNode(own) && isDirectoryNode(theirs))) continue;
+        if (!intersectSegments(own.segment, theirs.segment)) continue;
+        if (own.segment.dynamic && theirs.segment.dynamic && (isStrictSubset(own.segment, theirs.segment) || isStrictSubset(theirs.segment, own.segment))) continue;
+        const name = commonName(own.segment, theirs.segment);
+        fail(
+          "ambiguous_siblings",
+          `${shown(own)} and ${shown(contract)}/${theirs.display} compete in ${at === "" ? "the project root" : `${at}/`}, a level of ${shown(contract)}, and can both match one name${name === null ? "" : `, such as "${name}",`} without a strictly narrower winner, so ownership would be undecidable`,
+          { left: own.display, right: theirs.display, ...(name === null ? {} : { name }) },
+        );
+      }
+    }
+  }
+
   // Within a tier only. Static names cannot collide with each other, and a
   // static or resolved sibling beside a dynamic one is settled by specificity
   // rather than by guessing. docs/MATCHING.MD "Ambiguity is rejected".
@@ -1071,7 +1107,7 @@ export async function compile(root: string, espalierRoot: string, skip: string[]
     const arrays = repeats.flatMap((segment) => captureNames(segment));
     if (repeats.length > 0) {
       if (parsed[last]!.repeat === true) {
-        fail("malformed_placeholder", `${modulePath}: "${authored[last]}" matches one or more nested directories, so it is legal only as a directory, never as a file`);
+        fail("malformed_placeholder", `${modulePath}: "${authored[last]}" matches ${parsed[last]!.zero === true ? "none or more" : "one or more"} nested directories, so it is legal only as a directory, never as a file`);
       }
       // A constraint beneath the contract is scoped to one instance; one that
       // skipped directories to reach the contract would have to search for it.
@@ -1774,6 +1810,12 @@ function planSteps(root: TrieNode, docs: Map<string, NodeDoc>, entries: string[]
     const { contract } = parent;
     const contractAt = join(parent.at, contract.display);
     const placeholder = parent.at.split("/").filter(Boolean).find((part) => parseSegment(part, contractAt).dynamic || parseSegment(part, contractAt).resolved);
+    const zero = contract.segment.zero === true;
+    // Provisional: the parent is a level with no directory of its own beside
+    // the contract to declare it in. docs/MATCHING.MD "The parent as a level".
+    if (zero && docs.get(contractAt)?.abstract === true) {
+      fail("malformed_node_description", `${moduleOf(contractAt)}: \`abstract\` asks every instance to be declared, and ${contract.display} makes ${parent.at === "" ? "the project root" : `${parent.at}/`} one of its levels, which has no directory of its own to declare it in; \`abstract\` on a contract that reaches its parent is not supported yet`);
+    }
     if (docs.get(contractAt)?.abstract === true && placeholder !== undefined) {
       fail("malformed_node_description", `${moduleOf(contractAt)}: \`abstract\` asks every instance to be declared, and a declaration needs a path with no placeholder; "${placeholder}" is one`);
     }
@@ -1795,6 +1837,16 @@ function planSteps(root: TrieNode, docs: Map<string, NodeDoc>, entries: string[]
         // instance of another sibling.
         if (segment.dynamic || segment.resolved) return;
         if (!declared && doc?.instanceOf !== undefined) return;
+        // Where the parent is a level, a directory with the name of one of
+        // the contract's static directories is that directory at depth zero,
+        // refined; beneath it nothing is a step. docs/MATCHING.MD "The parent
+        // as a level".
+        const child = zero ? claimant(contract, segment) : null;
+        if (child !== null && !child.segment.dynamic && !child.segment.resolved) {
+          const deeper = declared ? at : declaresBeneath(at);
+          if (deeper !== undefined) fail("invalid_instance", `${moduleOf(deeper)}: ${join(contractAt, child.display)}/ owns ${at}/ at depth zero, and nothing beneath it is a step of ${contractAt}`);
+          return;
+        }
       } else {
         if (segment.dynamic || segment.resolved) {
           if (within === "path") fail("invalid_instance", `${module}: ${at}/ is inside a path directory, which declares nothing of its own; only a declared instance refines ${contractAt}/`);
@@ -1832,14 +1884,15 @@ function planSteps(root: TrieNode, docs: Map<string, NodeDoc>, entries: string[]
         // The contract must be what owns this name without the declaration.
         const self = holder.children.get(trieKey(segment));
         let winner: TrieNode | null = null;
-        for (const other of holder.children.values()) {
+        // Where the parent is a level, the contract's own directories compete in it too.
+        for (const other of [...holder.children.values(), ...(zero ? contract.children.values() : [])]) {
           if (other === self || !other.segment.dynamic || !isDirectoryNode(other) || matchSegment(other.segment, real) === null) continue;
           if (winner === null) { winner = other; continue; }
           const rank = specificity(other.segment) - specificity(winner.segment);
           if (rank < 0 || (rank === 0 && isStrictSubset(other.segment, winner.segment))) winner = other;
         }
         if (winner !== contract) {
-          fail("invalid_instance", `${shown}: ${contractAt}/ would not own ${at}/${winner === null ? "" : `; ${join(parent.at, winner.display)}/ would`}`);
+          fail("invalid_instance", `${shown}: ${contractAt}/ would not own ${at}/${winner === null ? "" : `; ${join([...contract.children.values()].includes(winner) ? contractAt : parent.at, winner.display)}/ would`}`);
         }
       } else if (matchSegment(contract.segment, real) === null) {
         fail("invalid_instance", `${shown}: "${real}" is not a name ${contract.display} admits, so ${at}/ is not one of its steps`);
@@ -1984,6 +2037,15 @@ function materializeInstances(root: TrieNode, docs: Map<string, NodeDoc>, steps:
     const children = new Map([...base.children].map(([key, child]) => [key, clone(child)]));
     for (const [key, child] of local.children) {
       const target = `${at}/${child.display}`;
+      // Where the base is the parent of a contract that reaches it, a name of
+      // the contract's own refines it at depth zero, as in the base itself.
+      const zero = base.children.has(key) ? undefined : zeroContract(base);
+      const deeper = zero?.children.get(key);
+      if (zero !== undefined && deeper !== undefined) {
+        refine(child, deeper, target, `${at}/${zero.display}/${deeper.display}`, true);
+        children.set(key, child);
+        continue;
+      }
       const same = base.children.get(key);
       const matched = same ?? choose(base, child, bound);
       if (!matched) fail("invalid_instance", `${target}: no child in the inherited contract admits this path`);
@@ -1999,9 +2061,88 @@ function materializeInstances(root: TrieNode, docs: Map<string, NodeDoc>, steps:
         if ((child.rule.module.minMatches ?? matched.rule?.module.minMatches ?? 0) < (matched.rule?.module.minMatches ?? 0)) fail("invalid_instance", `${target}: minMatches cannot weaken the inherited minimum`);
       }
       compose(child, matched, target, bound);
+      // Restating a refinement of a level's contract refines that contract's node too.
+      if (matched.refines !== undefined) child.refines = matched.refines;
       children.set(key, child);
     }
     local.children = children;
+    const zero = zeroContract(local);
+    if (zero !== undefined) local.levelOf = zero;
+  };
+  const isDirectoryNode = (node: TrieNode): boolean => node.children.size > 0 || node.directory === true;
+  const join = (at: string, name: string): string => at === "" ? name : `${at}/${name}`;
+  /**
+   * Directories the rule tree describes in a level, or in a directory that
+   * refines one of the contract's, with the name of one of the contract's
+   * directories and no structural rule module beneath: nodes of their own, so
+   * their directory modules speak for them.
+   */
+  const described = (holder: TrieNode, base: TrieNode, at: string): void => {
+    for (const directory of docs.keys()) {
+      if (at === "" ? directory === "" : !directory.startsWith(`${at}/`)) continue;
+      const name = (at === "" ? directory : directory.slice(at.length + 1)).split("/")[0]!;
+      const segment = parseSegment(name, directory);
+      if (segment.dynamic || segment.resolved || segment.recursive !== null) continue;
+      const key = trieKey(segment);
+      const other = base.children.get(key);
+      if (other === undefined || !isDirectoryNode(other) || holder.children.has(key)) continue;
+      const node = emptyNode(name, segment);
+      node.directory = true;
+      holder.children.set(key, node);
+    }
+  };
+  /**
+   * A module or directory of a level, refining the contract's node of the
+   * same name at depth zero: a file composes with it as a declared
+   * instance's does, and a directory holds only what refines the contract's
+   * directory, which the walk offers beside it. In the level itself a pattern
+   * of the same name is a sibling of the contract's, and equivalent to it.
+   * docs/MATCHING.MD "The parent as a level".
+   */
+  const refine = (own: TrieNode, base: TrieNode, at: string, contractAt: string, top: boolean): void => {
+    if (top && (own.segment.dynamic || own.segment.resolved)) {
+      const name = commonName(own.segment, base.segment);
+      fail("ambiguous_siblings", `${at} and ${contractAt} compete in the directory that holds the contract, and can both match one name${name === null ? "" : `, such as "${name}",`} without a strictly narrower winner, so ownership would be undecidable`, {
+        left: own.display, right: base.display, ...(name === null ? {} : { name }),
+      });
+    }
+    // The contract's name is the one that owns the path at depth zero.
+    const reference = own.rule?.module.instanceOf ?? own.instanceOf;
+    if (top && reference !== undefined) {
+      fail("invalid_instance", `${at}: ${contractAt} owns this name at depth zero, so it refines that and is not an instance of ${reference}`);
+    }
+    own.refines = base;
+    if (own.rule !== null) {
+      if (base.rule === null) fail("invalid_instance", `${at}: ${contractAt}/ is a directory, so a file cannot refine it`);
+      if (own.segment.dynamic && (own.rule.module.minMatches ?? 0) < (base.rule.module.minMatches ?? 0)) fail("invalid_instance", `${at}: minMatches cannot weaken the inherited minimum`);
+      compose(own, base, at, {});
+    }
+    if (!isDirectoryNode(own)) return;
+    if (!isDirectoryNode(base)) fail("invalid_instance", `${at}/: ${contractAt} is a file, so a directory cannot refine it`);
+    own.directory = true;
+    described(own, base, at);
+    for (const [key, child] of own.children) {
+      const inner = base.children.get(key);
+      if (inner === undefined) {
+        fail("invalid_instance", `${at}/${child.display}${child.rule === null ? "/" : ""}: ${at}/ is ${contractAt}/ at depth zero, which declares no ${child.display}; a directory that refines one of the contract's adds nothing`);
+      }
+      refine(child, inner, `${at}/${child.display}`, `${contractAt}/${inner.display}`, false);
+    }
+  };
+  /**
+   * The directory holding a contract that reaches it, `[name](0..)`: the
+   * contract's level of depth zero, whose own modules and directories with
+   * the names of the contract's refine them.
+   */
+  const level = (holder: TrieNode, contract: TrieNode, at: string): void => {
+    holder.levelOf = contract;
+    const contractAt = join(at, contract.display);
+    described(holder, contract, at);
+    for (const [key, own] of holder.children) {
+      if (own === contract || own.stepOf !== undefined) continue;
+      const base = contract.children.get(key);
+      if (base !== undefined) refine(own, base, join(at, own.display), join(contractAt, base.display), true);
+    }
   };
   const expand = (node: TrieNode, at: string, parent?: TrieNode): void => {
     if (completed.has(node)) return;
@@ -2053,11 +2194,18 @@ function materializeInstances(root: TrieNode, docs: Map<string, NodeDoc>, steps:
       compose(node, base, at, {});
     } else {
       for (const child of node.children.values()) expand(child, at ? `${at}/${child.display}` : child.display, node);
+      const zero = zeroContract(node);
+      if (zero !== undefined) level(node, zero, at);
     }
     active.delete(node);
     completed.add(node);
   };
   expand(root, "");
+}
+
+/** The recursive contract that reaches the directory holding it, `[name](0..)`, if this directory holds one. */
+function zeroContract(node: TrieNode): TrieNode | undefined {
+  return [...node.children.values()].find((child) => child.segment.zero === true);
 }
 
 /** Mask comments and strings so migration cannot rewrite prose containing JS. */

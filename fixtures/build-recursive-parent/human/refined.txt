@@ -1,0 +1,10 @@
+app/layout.tsx                           the root layout
+
+  Owned by  app/layout.tsx
+            segment = []
+  Instance  app/
+
+  Guidance
+    Wraps every page in the site shell and loads the global styles.
+
+  Inherits app/[segment](0..)/layout.tsx.mjs

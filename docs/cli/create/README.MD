@@ -143,6 +143,20 @@ and says the target is created as an instance of it, or is a declared one:
 Directory:
   routes/[segment]+/ — an endpoint
   a level of routes/[segment]+/, created as an instance of it
+```
+
+Under `[segment](0..)` the directory holding the contract is a level too. A
+file the contract owns there takes the empty array: `routes/route.ts` under
+`routes/[segment](0..)/route.ts` gives `segment: []`. The directory itself is
+created as an instance of the contract, like any other level: what its own
+modules require is written, and with it every file the contract requires at
+depth zero, a file one of its own modules refines written once. Directory
+help names its own directory, and says so:
+
+```text
+Directory:
+  routes/ — a structurally declared directory
+  the directory holding routes/[segment](0..)/, and its level of depth zero, created as an instance of it
 ``` Once that module exists,
 every member of the group can be created. See
 [Abstract groupings](../../INSTANCES.MD#abstract-groupings).

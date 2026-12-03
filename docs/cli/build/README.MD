@@ -286,7 +286,10 @@ any depth, and its instances are counted at no one level. The legend says it
 once: each directory beneath it that the layout does not name is one more
 level of it, an instance where it holds the pattern's files and only a path to
 deeper ones where it does not. Its files carry ❗ as in any directory
-contract, read as required in an instance.
+contract, read as required in an instance. Where the map shows a
+`[segment](0..)/`, the legend adds that one written with `(0..)` reaches the
+directory that holds it too, which is a level of it as well as a directory of
+its own.
 
 **A lock, freeze or seal is marked where it begins and where it ends**, never
 on what merely continues it, which is how they apply: a module takes its
@@ -651,6 +654,13 @@ Concrete instances:
 
 A directory at any depth beneath `routes/` that the layout does not name is one more `[segment]+/` level. It needs no declaration. One that holds any of the contract's files is an instance and needs every file the contract requires, so add them together: `espalier create <directory>/` writes them. Declaring an instance gives it its own guidance; see `espalier help instances`.
 ```
+
+For a contract that reaches its parent, `[segment](0..)/`, the closing
+sub-section opens by naming the parent as a level: "`app/` is a
+`[segment](0..)/` level itself, and a directory at any depth beneath `app/`
+that the layout does not name is one more." The parent's modules that refine
+the contract's leaves are its own rules in its own document: a section each,
+which names the contract's rule it inherits, as a restated file does.
 
 Under an abstract contract the closing sub-section reads: "… is one more
 `[segment]+/` level. One that holds any of the contract's files is an instance

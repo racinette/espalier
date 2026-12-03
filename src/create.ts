@@ -478,9 +478,12 @@ async function createDirectory(
   if (action === "help" && templateArgs.length > 0) {
     fail("invalid_template_arguments", `\`espalier create ${shownTarget} help\` does not accept template options`);
   }
-  const base = requirements(directory.node, target, directory.captures);
+  // A level of a contract that reaches it is created as an instance of it,
+  // like any other level. docs/cli/create/README.MD "Beneath a recursive directory".
+  const level = directory.node.levelOf !== undefined;
+  const base = requirements(directory.node, target, directory.captures, new Set(), () => false, false, level);
   const required = new Set(base.files.map(file => file.path));
-  const candidates = directoryFiles(requirements(directory.node, target, directory.captures, new Set(), () => true, true).files, target);
+  const candidates = directoryFiles(requirements(directory.node, target, directory.captures, new Set(), () => true, true, level).files, target);
   const optional = candidates.filter(file => !required.has(file.path));
   const selections = new Set(all ? optional.map(file => file.path) : []);
   for (const relative of chosen) {
@@ -488,7 +491,7 @@ async function createDirectory(
     if (file === undefined) fail("invalid_template_arguments", `${JSON.stringify(relative)} is not a listed optional leaf under ${shownTarget}; run \`espalier create ${shownTarget} help\` for choices`);
     selections.add(file.path);
   }
-  const included = requirements(directory.node, target, directory.captures, selections);
+  const included = requirements(directory.node, target, directory.captures, selections, () => false, false, level);
   const planned = new Map(included.files.map(file => [file.path, file]));
   for (const file of optional) if (selections.has(file.path)) planned.set(file.path, file);
   const files = directoryFiles([...planned.values()], target);
@@ -505,10 +508,10 @@ async function createDirectory(
         directory.path === "" ? "." : directory.path,
         description,
         files,
-        requirements(directory.node, "", directory.captures, new Set([...selections].map(file => target === "" ? file : file.slice(target.length + 1)))).collections,
+        requirements(directory.node, "", directory.captures, new Set([...selections].map(file => target === "" ? file : file.slice(target.length + 1))), () => false, false, level).collections,
         optional,
         selection,
-        directory.instance === target ? directoryInstance(repository, target) : [],
+        directory.instance === target || level ? directoryInstance(repository, target) : [],
       ),
     );
     return 0;
@@ -702,13 +705,15 @@ export async function create(options: CreateOptions, reporter: Reporter): Promis
 function fileInstance(repository: Repository, instance: string): string[] {
   const step = recursiveStep(repository.espalier, instance, repository.visible);
   if (step === null) return [];
+  // The project root, when it is a level of a contract there.
+  const at = instance === "" ? "./" : `${instance}/`;
   if (step.instance !== null) {
-    return [`  in ${instance}/, an instance of ${step.contract}${step.declaredBy === null ? "" : `, declared in ${repository.config.espalierRoot}/${step.declaredBy}`}`];
+    return [`  in ${at}, an instance of ${step.contract}${step.declaredBy === null ? "" : `, declared in ${repository.config.espalierRoot}/${step.declaredBy}`}`];
   }
   return [
-    `  in ${instance}/, which this file makes an instance of ${step.contract};`,
+    `  in ${at}, which this file makes an instance of ${step.contract};`,
     "  an instance needs every file the contract requires, and",
-    `  \`espalier create ${instance}/\` writes them together`,
+    `  \`espalier create ${at}\` writes them together`,
   ];
 }
 
@@ -716,6 +721,9 @@ function fileInstance(repository: Repository, instance: string): string[] {
 function directoryInstance(repository: Repository, target: string): string[] {
   const step = recursiveStep(repository.espalier, target, repository.visible);
   if (step === null) return [];
+  if (step.parent === `${target}/` || (target === "" && step.parent === "")) {
+    return [`  the directory holding ${step.contract}, and its level of depth zero, created as an instance of it`];
+  }
   return [step.declaredBy === null
     ? `  a level of ${step.contract}, created as an instance of it`
     : `  an instance of ${step.contract}, declared in ${repository.config.espalierRoot}/${step.declaredBy}`];

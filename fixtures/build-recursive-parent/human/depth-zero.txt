@@ -1,0 +1,10 @@
+app/page.tsx                             the page
+
+  Owned by  app/[segment](0..)/page.tsx
+            segment = []
+  Instance  app/
+
+── Constraints applying to app/page.tsx ──────────────────────────────
+
+  one-kind                               app/**/page.tsx, app/**/route.ts
+    A segment serves a page or a route handler, never both.

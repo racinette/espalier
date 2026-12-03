@@ -660,7 +660,37 @@ function nodeFrozen(espalier: Espalier, node: TrieNode, authored: string): boole
   const own = node.rule?.module.frozenExport;
   if (own !== undefined) return own;
   const cut = authored.lastIndexOf("/");
-  return directoryFrozen(espalier.nodes, node.rule === null ? authored : cut === -1 ? "" : authored.slice(0, cut), espalier.steps).locked;
+  const directory = node.rule === null ? authored : cut === -1 ? "" : authored.slice(0, cut);
+  const level = node.refines === undefined ? null : levelSpeakers(espalier, directory);
+  if (level !== null) {
+    for (const rule of [...(node.rule?.inherited ?? [])].reverse()) if (rule.module.frozenExport !== undefined) return rule.module.frozenExport;
+    return levelStatement(espalier, level, (doc) => doc.frozenExport, directoryFrozen);
+  }
+  return directoryFrozen(espalier.nodes, directory, espalier.steps).locked;
+}
+
+/**
+ * The directory modules that speak for a node the parent of a `[name](0..)`
+ * contract refines at depth zero: the parent's refining directories on the
+ * way, deepest first, then the contract's equivalent directory, whose order
+ * runs through the contract's module before the parent's. Null for any other
+ * directory. docs/LOCKS.MD "Beneath a recursive directory".
+ */
+function levelSpeakers(espalier: Espalier, directory: string): { real: string[]; contract: string } | null {
+  const parts = directory.split("/").filter(Boolean);
+  let node = espalier.root;
+  let found: { depth: number; contract: string[] } | null = node.levelOf === undefined ? null : { depth: 0, contract: [node.levelOf.display] };
+  for (const [index, part] of parts.entries()) {
+    const next = [...node.children.values()].find((child) => child.display === part && isDirectory(child));
+    if (next === undefined) return null;
+    if (found !== null) found.contract.push(next.refines?.display ?? next.display);
+    else if (next.levelOf !== undefined) found = { depth: index + 1, contract: [...parts.slice(0, index + 1), next.levelOf.display] };
+    node = next;
+  }
+  if (found === null) return null;
+  const real: string[] = [];
+  for (let depth = parts.length; depth > found.depth; depth -= 1) real.push(parts.slice(0, depth).join("/"));
+  return { real, contract: found.contract.join("/") };
 }
 
 /**
@@ -671,7 +701,10 @@ function nodeFrozen(espalier: Espalier, node: TrieNode, authored: string): boole
 function nodeSealed(espalier: Espalier, node: TrieNode, authored: string): boolean {
   if (node.rule?.module.sealed === true) return true;
   const cut = authored.lastIndexOf("/");
-  return directorySealed(espalier.nodes, node.rule === null ? authored : cut === -1 ? "" : authored.slice(0, cut), espalier.steps).locked;
+  const directory = node.rule === null ? authored : cut === -1 ? "" : authored.slice(0, cut);
+  const level = node.refines === undefined ? null : levelSpeakers(espalier, directory);
+  if (level !== null) return levelStatement(espalier, level, (doc) => doc.sealed, directorySealed);
+  return directorySealed(espalier.nodes, directory, espalier.steps).locked;
 }
 
 /** Whether a node, or the directory a map is drawn from, is locked, frozen and sealed. */
@@ -702,11 +735,36 @@ export function changeMarks(own: Closures, parent: Closures): string[] {
 
 /** A directory's closures, by the nearest module above it that says each. */
 function directoryClosures(espalier: Espalier, at: string): Closures {
+  // A directory of a level that refines one of the contract's is the
+  // contract's at depth zero; the level itself is a directory of its own.
+  const level = levelSpeakers(espalier, at);
+  if (level !== null && level.real.length > 0) {
+    return {
+      locked: directoryLock(espalier.nodes, at).locked,
+      frozen: levelStatement(espalier, level, (doc) => doc.frozenExport, directoryFrozen),
+      sealed: levelStatement(espalier, level, (doc) => doc.sealed, directorySealed),
+    };
+  }
   return {
     locked: directoryLock(espalier.nodes, at).locked,
     frozen: directoryFrozen(espalier.nodes, at, espalier.steps).locked,
     sealed: directorySealed(espalier.nodes, at, espalier.steps).locked,
   };
+}
+
+/** The first statement in the order of `levelSpeakers`. */
+function levelStatement(
+  espalier: Espalier,
+  level: { real: string[]; contract: string },
+  statement: (doc: NodeDoc) => boolean | undefined,
+  contract: typeof directoryFrozen,
+): boolean {
+  for (const at of level.real) {
+    const doc = espalier.nodes.get(at);
+    const said = doc === undefined ? undefined : statement(doc);
+    if (said !== undefined) return said;
+  }
+  return contract(espalier.nodes, level.contract, espalier.steps).locked;
 }
 
 const above = (at: string): string => at.includes("/") ? at.slice(0, at.lastIndexOf("/")) : "";
@@ -1317,9 +1375,11 @@ function addingInstances(name: string, directory: boolean, abstract: boolean, le
  * and under an abstract contract each instance is declared first.
  * docs/cli/build/README.MD "Recursive directories".
  */
-function addingSteps(name: string, holder: string, abstract: boolean, level: number): string[] {
+function addingSteps(name: string, holder: string, abstract: boolean, level: number, zero = false): string[] {
   const where = holder === "" ? "in this project" : `beneath ${codeSpan(`${holder}/`)}`;
-  const admitted = `A directory at any depth ${where} that the layout does not name is one more ${codeSpan(`${name}/`)} level.`;
+  const admitted = zero
+    ? `${holder === "" ? "The project root" : codeSpan(`${holder}/`)} is a ${codeSpan(`${name}/`)} level itself, and a directory at any depth ${where} that the layout does not name is one more.`
+    : `A directory at any depth ${where} that the layout does not name is one more ${codeSpan(`${name}/`)} level.`;
   const complete = "One that holds any of the contract's files is an instance and needs every file the contract requires";
   return [
     `${"#".repeat(level)} Adding new instances`,
@@ -1511,7 +1571,7 @@ function renderSections(espalier: Espalier, point: Placement, level: number, doc
         if (items.length > 0 || abstract) blocks.push(items.length === 0 ? "No instances are declared yet." : `Concrete instances:\n${items.join("\n")}`);
         if (recursive) {
           const holder = [point.path, shownAt(espalier, point, prefix.slice(0, -1) || point.at).text].filter(Boolean).join("/");
-          blocks.push(...addingSteps(node!.display, holder, abstract, level + 1));
+          blocks.push(...addingSteps(node!.display, holder, abstract, level + 1, node!.segment.zero === true));
         } else {
           blocks.push(...addingInstances(node!.display, true, abstract, level + 1));
         }
@@ -1729,6 +1789,9 @@ export function marksLegend(entries: readonly MapEntry[], root: Closures = OPEN,
   }
   if (entries.some((entry) => entry.segment.repeat === true)) {
     sentences.push(`🔁 marks a directory pattern that reaches any depth: each directory beneath it that the layout does not name is one more level of it, an instance where it holds the pattern's files and only a path to deeper ones where it does not.`);
+    if (entries.some((entry) => entry.segment.zero === true)) {
+      sentences.push(`One written with ${codeSpan("(0..)")} reaches the directory that holds it too: that directory is a level of it as well as a directory of its own, and the pattern's files may stand in it.`);
+    }
   }
   if (entries.some((entry) => entry.segment.dynamic && entry.segment.repeat !== true)) {
     sentences.push(`A count after a pattern, such as ${codeSpan("0+")} or ${codeSpan("1+")}, is the fewest matching names that must exist.`);

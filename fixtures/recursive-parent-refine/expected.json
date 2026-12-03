@@ -1,0 +1,77 @@
+{
+  "exit": 1,
+  "issues": [
+    { "path": "routes/present.ts", "code": "missing_required_file" },
+    { "path": "routes/schema.ts", "code": "ran_contract_schema", "rule": "routes/[segment](0..)/schema.ts.mjs", "captures": { "segment": [] } },
+    { "path": "routes/schema.ts", "code": "ran_parent_schema", "rule": "routes/schema.ts.mjs" },
+    { "path": "routes/orders/schema.ts", "code": "ran_contract_schema" },
+    { "path": "routes/markets/btc/schema.ts", "code": "ran_contract_schema" },
+    { "path": "routes/referrals/schema.ts", "code": "ran_contract_schema" },
+    { "path": "routes/components/chart.ts", "code": "ran_contract_component", "rule": "routes/[segment](0..)/components/[name].ts.mjs", "captures": { "segment": [], "name": "chart" } },
+    { "path": "routes/components/chart.ts", "code": "ran_parent_component", "rule": "routes/components/[name].ts.mjs" },
+    { "path": "routes/orders/components/table.ts", "code": "ran_contract_component" },
+    { "path": "routes/", "code": "ran_endpoint", "message": "[\"routes/route.ts\",\"routes/schema.ts\"]" },
+    { "path": "routes/orders/", "code": "ran_endpoint", "message": "[\"routes/orders/route.ts\",\"routes/orders/schema.ts\"]" },
+    { "path": "routes/markets/btc/", "code": "ran_endpoint", "message": "[\"routes/markets/btc/route.ts\",\"routes/markets/btc/schema.ts\"]" },
+    { "path": "routes/referrals/", "code": "ran_endpoint", "message": "[\"routes/referrals/route.ts\",\"routes/referrals/schema.ts\"]" }
+  ],
+  "explain": {
+    "routes/schema.ts": {
+      "exit": 0,
+      "object": {
+        "rule": "routes/schema.ts.mjs",
+        "inherited": [{ "rule": "routes/[segment](0..)/schema.ts.mjs", "captures": { "segment": [] } }],
+        "recursive": { "contract": "routes/[segment](0..)/", "instance": "routes/", "declaredBy": null, "parent": "routes/" }
+      }
+    },
+    "routes/components/chart.ts": {
+      "exit": 0,
+      "object": {
+        "rule": "routes/components/[name].ts.mjs",
+        "captures": { "segment": [], "name": "chart" },
+        "inherited": [{ "rule": "routes/[segment](0..)/components/[name].ts.mjs", "captures": { "segment": [], "name": "chart" } }],
+        "recursive": { "instance": "routes/", "parent": "routes/" }
+      }
+    },
+    "routes/components/": {
+      "exit": 0,
+      "object": {
+        "prefix": "routes/components/",
+        "recursive": { "contract": "routes/[segment](0..)/", "instance": "routes/", "declaredBy": null, "parent": "routes/" }
+      }
+    },
+    "routes/readme.md": {
+      "exit": 0,
+      "object": { "rule": "routes/[doc].md.mjs", "captures": { "doc": "readme" } }
+    },
+    "routes/markets/": {
+      "exit": 0,
+      "object": {
+        "prefix": "routes/markets/",
+        "recursive": { "contract": "routes/[segment](0..)/", "instance": null, "declaredBy": null }
+      }
+    },
+    "routes/referrals/route.ts": {
+      "exit": 0,
+      "object": {
+        "rule": "routes/[segment](0..)/route.ts.mjs",
+        "captures": { "segment": ["referrals"] },
+        "recursive": { "instance": "routes/referrals/", "declaredBy": "routes/referrals/ESPALIER.mjs" }
+      }
+    }
+  },
+  "ownership": {
+    "routes/components/chart.ts": "routes/components/[name].ts.mjs",
+    "routes/markets/btc/route.ts": "routes/[segment](0..)/route.ts.mjs",
+    "routes/markets/btc/schema.ts": "routes/[segment](0..)/schema.ts.mjs",
+    "routes/orders/components/table.ts": "routes/[segment](0..)/components/[name].ts.mjs",
+    "routes/orders/helpers.ts": "routes/[segment](0..)/[helper].ts.mjs",
+    "routes/orders/route.ts": "routes/[segment](0..)/route.ts.mjs",
+    "routes/orders/schema.ts": "routes/[segment](0..)/schema.ts.mjs",
+    "routes/readme.md": "routes/[doc].md.mjs",
+    "routes/referrals/route.ts": "routes/[segment](0..)/route.ts.mjs",
+    "routes/referrals/schema.ts": "routes/[segment](0..)/schema.ts.mjs",
+    "routes/route.ts": "routes/[segment](0..)/route.ts.mjs",
+    "routes/schema.ts": "routes/schema.ts.mjs"
+  }
+}

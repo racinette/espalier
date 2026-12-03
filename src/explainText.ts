@@ -306,6 +306,14 @@ function constraintBlocks(
  * what makes it one, or a path directory. docs/cli/explain/README.MD "A prefix".
  */
 function stepLine(step: RecursiveStep, prefix: string): string {
+  if (step.parent !== undefined && step.parent === prefix) {
+    return step.instance === null
+      ? `The directory holding ${step.contract}, and its level of depth zero: it becomes an instance once it holds one of the contract's files, which then needs every file the contract requires.`
+      : `The directory holding ${step.contract}, and its level of depth zero: an instance of it, occupied by the contract's files.`;
+  }
+  if (step.parent !== undefined && step.instance === null) {
+    return `Inside ${step.parent || "./"}, the level of depth zero of ${step.contract}, which becomes an instance once it holds one of the contract's files.`;
+  }
   if (step.instance === null) {
     return `A path directory of ${step.contract}: it requires nothing, and becomes an instance once it holds one of the contract's files, which then needs every file the contract requires.`;
   }
@@ -424,7 +432,7 @@ export function renderExplanation(answer: Explanation, concise = false): string 
   const owner = labelled([
     ["Owned by", answer.rule.replace(/\.mjs$/, "")],
     answer.recursive?.instance != null
-      ? ["Instance", `${answer.recursive.instance}${answer.recursive.declaredBy === null ? "" : `, declared in ${answer.recursive.declaredBy}`}`]
+      ? ["Instance", `${answer.recursive.instance || "./"}${answer.recursive.declaredBy === null ? "" : `, declared in ${answer.recursive.declaredBy}`}`]
       : null,
     answer.abstract === true ? ["Undeclared", "the contract is abstract; declare this path, or see `espalier help instances`"] : null,
     ...protections(answer),

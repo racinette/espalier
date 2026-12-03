@@ -12,11 +12,12 @@ export type Owner = Pick<Ownership, "instance" | "holder">;
 
 /**
  * Only placeholders become wildcards; authored punctuation remains literal. A
- * recursive directory, `[name]+`, is one directory or more.
+ * recursive directory, `[name]+`, is one directory or more, and
+ * `[name](0..)` none or more.
  */
 function segmentGlob(segment: Segment): string {
   if (segment.recursive !== null) return "**";
-  if (segment.repeat === true) return "*/**";
+  if (segment.repeat === true) return segment.zero === true ? "**" : "*/**";
   return segment.parts.map((part) => part.kind === "literal" ? escape(part.text) : "*").join("");
 }
 
@@ -29,7 +30,12 @@ function originParts(constraint: Constraint, instance: string | null): string[] 
   const at = constraint.directory.findIndex((segment) => segment.recursive !== null);
   const repeated = constraint.directory.findIndex((segment) => segment.repeat === true);
   if (instance === null || repeated === -1) return constraint.directory.slice(0, at).map(segmentGlob);
-  return [...instance.split("/").map((name) => escape(name)), ...constraint.directory.slice(repeated + 1, at).map(segmentGlob)];
+  return [...instanceParts(instance), ...constraint.directory.slice(repeated + 1, at).map(segmentGlob)];
+}
+
+/** An instance's path as literal glob segments; the project root, a level of a contract there, has none. */
+function instanceParts(instance: string): string[] {
+  return instance === "" ? [] : instance.split("/").map((name) => escape(name));
 }
 
 /** Compiled prefix before `[...name]`, from directory segments. */
@@ -48,7 +54,7 @@ export function admissionGlobs(constraint: Constraint, instance: string | null =
     const repeated = constraint.directory.findIndex((segment) => segment.repeat === true);
     const directory = instance === null || repeated === -1
       ? constraint.directory.map(segmentGlob).join("/")
-      : [...instance.split("/").map((name) => escape(name)), ...constraint.directory.slice(repeated + 1).map(segmentGlob)].join("/");
+      : [...instanceParts(instance), ...constraint.directory.slice(repeated + 1).map(segmentGlob)].join("/");
     const suffix = constraint.extension === null ? "" : `.${escape(constraint.extension)}`;
     return [collapse(constraint, `${directory === "" ? "" : `${directory}/`}*${suffix}`)];
   }

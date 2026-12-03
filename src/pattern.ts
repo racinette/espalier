@@ -81,12 +81,18 @@ export interface Segment {
   /** The capture name when this segment is exactly `[...name]`. */
   recursive: string | null;
   /**
-   * Exactly `[name]+`: one or more nested directories, each a step of one
+   * Exactly `[name]+` or `[name](0..)`: nested directories, each a step of one
    * recursive contract. `parts` holds the one placeholder, which every step
    * matches on its own; the capture is the array of steps.
    * docs/MATCHING.MD "Recursive directories".
    */
   repeat?: true;
+  /**
+   * With `repeat`: `[name](0..)`, which matches none or more directories, so
+   * the directory holding the contract is its level of depth zero.
+   * docs/MATCHING.MD "The parent as a level".
+   */
+  zero?: true;
   /** Contains a `[name]`, so it matches many. */
   dynamic: boolean;
   /**
@@ -225,7 +231,7 @@ function printExtensions(extensions: readonly string[]): string {
 /** A segment in its canonical spelling: what two spellings of one declaration share. */
 export function canonicalName(segment: Segment): string {
   if (segment.recursive !== null) return segment.source;
-  if (segment.repeat === true) return `${printParts(segment.parts)}+`;
+  if (segment.repeat === true) return `${printParts(segment.parts)}${segment.zero === true ? "(0..)" : "+"}`;
   const stem = printParts((segment.fileStem ?? segment).parts);
   return segment.fileExtensions === undefined ? stem : stem + printExtensions(segment.fileExtensions);
 }
@@ -399,16 +405,15 @@ export function parseSegment(
     const repeated = /^\[([^\]']*)\](\+|\(([^)]*)\))$/.exec(mask);
     if (repeated !== null && !repeated[1]!.startsWith("...")) {
       const inner = repeated[1]!;
-      if (repeated[2] !== "+") {
+      const zero = repeated[3] === "0..";
+      if (repeated[2] !== "+" && !zero) {
         const count = repeated[3]!;
         if (/^(?:[0-9]+|[0-9]*\.\.[0-9]*)$/.test(count)) {
-          fail("malformed_placeholder", count === "0.."
-            ? `"${source}": a recursive directory reaching its parent, "[${inner}](0..)", is not supported yet; "[${inner}]+" matches one directory or more (${context})`
-            : `"${source}": a segment repeats only as "[${inner}]+", one directory or more; "(${count})" is not a repetition it accepts (${context})`);
+          fail("malformed_placeholder", `"${source}": a segment repeats only as "[${inner}]+", one directory or more, or "[${inner}](0..)", none or more; "(${count})" is not a repetition it accepts (${context})`);
         }
       } else {
         const parts = parseParts(`[${inner}]`, source, context, backrefs, true);
-        return { source, parts, recursive: null, dynamic: true, resolved: false, repeat: true, dotlessCaptures: false };
+        return { source, parts, recursive: null, dynamic: true, resolved: false, repeat: true, ...(zero ? { zero: true as const } : {}), dotlessCaptures: false };
       }
     }
   }
@@ -669,8 +674,8 @@ export function trieKey(segment: Segment): string {
   // A recursive directory is never the same node as a one-level sibling with
   // the same placeholder: the two are compared, not merged.
   if (segment.repeat === true) {
-    const { repeat: _repeat, ...step } = segment;
-    return `${trieKey(step)}\0+`;
+    const { repeat: _repeat, zero, ...step } = segment;
+    return `${trieKey(step)}\0${zero === true ? "(0..)" : "+"}`;
   }
   // Spelled canonically, so two quotings of one name share a key.
   if (segment.parts.some((part) => part.kind === "backref")) return canonicalName(segment);

@@ -118,8 +118,9 @@ place of the list. See [the build reference](cli/build/README.MD#contracts).
 
 ## Declaring an instance at depth
 
-A [recursive directory](MATCHING.MD#recursive-directories), `[segment]+`, is
-one contract at any depth, and a directory its files occupy is an instance.
+A [recursive directory](MATCHING.MD#recursive-directories), `[segment]+` or
+`[segment](0..)`, is one contract at any depth, and a directory its files
+occupy is an instance.
 An instance is declared at its own path in the rule tree, with a directory
 module naming the contract by its segment:
 
@@ -130,7 +131,8 @@ export const description = "candles for one market";
 ```
 
 `instanceOf` names the contract by its segment alone, at any depth, so a
-declaration that moves deeper or shallower stays valid. A path, such as
+declaration that moves deeper or shallower stays valid: `"[segment]+"`, or
+`"[segment](0..)"` for a contract that reaches its parent. A path, such as
 `"../../[segment]+"`, is `invalid_instance`. The contract must be the one that
 would own the directory if the declaration were removed: the recursive
 directory beside the nearest directory on the way that holds one, whose steps
@@ -225,7 +227,15 @@ or a path directory's module, or on a directory module inside the contract,
 it is `malformed_node_description`, and on a rule module inside the contract
 it is `module_invalid_export`. A contract reached through a placeholder, such as
 `[app]/routes/[segment]+/`, cannot be abstract, since a declaration needs a
-path without one: `malformed_node_description`.
+path without one: `malformed_node_description`. Nor can a contract that
+reaches its parent, `[segment](0..)`: the parent is one of its levels, has no
+directory of its own beside the contract to be declared in, and how it would
+be declared is not decided. That is `malformed_node_description` too.
+
+The parent of a `(0..)` contract is not declared: it is a level of the
+contract, an instance of it when it is occupied, and its own modules with the names of the
+contract's refine them at depth zero, as a declared instance's do; see
+[The parent as a level](MATCHING.MD#the-parent-as-a-level).
 
 ## Declaring a group
 

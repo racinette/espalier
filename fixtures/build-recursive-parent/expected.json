@@ -1,0 +1,81 @@
+{
+  "exit": 0,
+  "issues": [],
+  "again": {
+    "apply": "after",
+    "delete": ["app/layout.tsx"],
+    "exit": 1,
+    "issues": [
+      { "path": "app/layout.tsx", "code": "missing_required_file" },
+      { "path": "app/api/health/", "code": "page_and_route", "rule": "app/[segment](0..)/[...path]/one-kind.mjs" }
+    ]
+  },
+  "explain": {
+    "app/page.tsx": {
+      "exit": 0,
+      "human": "human/depth-zero.txt",
+      "object": {
+        "rule": "app/[segment](0..)/page.tsx.mjs",
+        "captures": { "segment": [] },
+        "recursive": { "contract": "app/[segment](0..)/", "instance": "app/", "declaredBy": null, "parent": "app/" }
+      }
+    },
+    "app/blog/[slug]/page.tsx": {
+      "exit": 0,
+      "object": {
+        "rule": "app/[segment](0..)/page.tsx.mjs",
+        "captures": { "segment": ["blog", "[slug]"] },
+        "recursive": { "contract": "app/[segment](0..)/", "instance": "app/blog/[slug]/", "declaredBy": null }
+      }
+    },
+    "app/layout.tsx": {
+      "exit": 0,
+      "human": "human/refined.txt",
+      "object": {
+        "rule": "app/layout.tsx.mjs",
+        "inherited": [{ "rule": "app/[segment](0..)/layout.tsx.mjs", "captures": { "segment": [] } }],
+        "recursive": { "instance": "app/", "parent": "app/" }
+      }
+    },
+    "app/dashboard/layout.tsx": {
+      "exit": 0,
+      "object": { "rule": "app/[segment](0..)/layout.tsx.mjs", "captures": { "segment": ["dashboard"] } }
+    },
+    "app/globals.css": {
+      "exit": 0,
+      "object": { "rule": "app/globals.css.mjs", "captures": {} }
+    },
+    "app/": {
+      "exit": 0,
+      "human": "human/parent.txt",
+      "object": {
+        "prefix": "app/",
+        "recursive": { "contract": "app/[segment](0..)/", "instance": "app/", "declaredBy": null, "parent": "app/" }
+      }
+    },
+    "app/api/": {
+      "exit": 0,
+      "object": {
+        "prefix": "app/api/",
+        "recursive": { "contract": "app/[segment](0..)/", "instance": null, "declaredBy": null }
+      }
+    }
+  },
+  "build": {
+    "exit": 0,
+    "report": [
+      { "kind": "written", "path": "AGENTS.MD" },
+      { "kind": "written", "path": "app/AGENTS.MD" }
+    ]
+  },
+  "ownership": {
+    "app/api/health/route.ts": "app/[segment](0..)/route.ts.mjs",
+    "app/blog/[slug]/page.tsx": "app/[segment](0..)/page.tsx.mjs",
+    "app/blog/page.tsx": "app/[segment](0..)/page.tsx.mjs",
+    "app/dashboard/layout.tsx": "app/[segment](0..)/layout.tsx.mjs",
+    "app/dashboard/page.tsx": "app/[segment](0..)/page.tsx.mjs",
+    "app/globals.css": "app/globals.css.mjs",
+    "app/layout.tsx": "app/layout.tsx.mjs",
+    "app/page.tsx": "app/[segment](0..)/page.tsx.mjs"
+  }
+}

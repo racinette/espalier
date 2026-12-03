@@ -144,6 +144,10 @@ export async function explain(options: ExplainOptions, reporter: Reporter): Prom
     // tree names below is an instance or not on its own. docs/MATCHING.MD
     // "Instances are occupied directories".
     const step = found.instance === undefined ? null : recursiveStep(espalier, target, repository.visible);
+    // The directory holding a contract that reaches it is a level of it, and
+    // an ordinary directory too: its own files are required as authored.
+    // docs/MATCHING.MD "The parent as a level".
+    const level = found.node.levelOf === undefined ? null : recursiveStep(espalier, target, repository.visible);
     const instances = new Map<string, boolean>();
     const inInstance = (file: string): boolean => {
       if (step === null) return true;
@@ -188,7 +192,7 @@ export async function explain(options: ExplainOptions, reporter: Reporter): Prom
       description: doc?.description ?? null,
       body: doc?.body ?? "",
       ...(doc?.instanceOf === undefined ? {} : { instanceOf: `${espalier.steps.get(found.path)?.contract ?? path.posix.normalize(path.posix.join(found.path, doc.instanceOf))}/` }),
-      ...(step === null ? {} : { recursive: step }),
+      ...((step ?? level) === null ? {} : { recursive: (step ?? level)! }),
       ...lockAnswer(directoryLock(espalier.nodes, found.path)),
       ...frozenAnswer((({ frozen, by }) => ({ locked: frozen, by }))(directoryFreeze(espalier, target))),
       ...sealedAnswer(directorySeals(espalier, prefix)),

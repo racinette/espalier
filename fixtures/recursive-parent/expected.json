@@ -1,0 +1,55 @@
+{
+  "exit": 1,
+  "issues": [
+    { "path": "routes/schema.ts", "code": "missing_required_file" },
+    {
+      "path": "routes/notes.md",
+      "code": "unexpected_path",
+      "metadata": {
+        "recognized": "routes",
+        "declared": ["[segment](0..)/", "index.ts", "route.ts", "schema.ts"]
+      }
+    }
+  ],
+  "again": {
+    "delete": ["routes/route.ts", "routes/notes.md"],
+    "exit": 0,
+    "issues": []
+  },
+  "explain": {
+    "routes/route.ts": {
+      "exit": 0,
+      "object": {
+        "rule": "routes/[segment](0..)/route.ts.mjs",
+        "captures": { "segment": [] },
+        "recursive": { "contract": "routes/[segment](0..)/", "instance": "routes/", "declaredBy": null, "parent": "routes/" }
+      }
+    },
+    "routes/orders/route.ts": {
+      "exit": 0,
+      "object": {
+        "rule": "routes/[segment](0..)/route.ts.mjs",
+        "captures": { "segment": ["orders"] },
+        "recursive": { "contract": "routes/[segment](0..)/", "instance": "routes/orders/", "declaredBy": null }
+      }
+    },
+    "routes/index.ts": {
+      "exit": 0,
+      "object": { "rule": "routes/index.ts.mjs", "captures": {} }
+    },
+    "routes/": {
+      "exit": 0,
+      "object": {
+        "prefix": "routes/",
+        "recursive": { "contract": "routes/[segment](0..)/", "instance": "routes/", "declaredBy": null, "parent": "routes/" }
+      }
+    }
+  },
+  "ownership": {
+    "routes/index.ts": "routes/index.ts.mjs",
+    "routes/notes.md": null,
+    "routes/orders/route.ts": "routes/[segment](0..)/route.ts.mjs",
+    "routes/orders/schema.ts": "routes/[segment](0..)/schema.ts.mjs",
+    "routes/route.ts": "routes/[segment](0..)/route.ts.mjs"
+  }
+}

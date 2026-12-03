@@ -1,0 +1,10 @@
+root: espalier
+
+name: web
+
+build:
+  espalierGuidance: false
+
+ignoreFiles: []
+
+skip: []

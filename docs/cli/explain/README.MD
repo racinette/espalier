@@ -283,6 +283,36 @@ contract's own subdirectories `Inside the instance routes/markets/btc/ of
 routes/[segment]+/, …`, in place of the `An instance of` line a named instance
 gets.
 
+Under `[segment](0..)` the directory holding the contract is a level of it,
+and `recursive` adds `parent`, that directory with a trailing slash, wherever
+the instance asked about is the parent: on the parent's own prefix, on one of
+the contract's directories in it, and on a file the contract owns there. Such a
+file is answered with the contract's rule as its owner and `segment: []`, or,
+where a module of the parent refines the contract's leaf, with that module as
+its owner and the contract's rule first in `inherited`:
+
+```json
+"recursive":{"contract":"app/[segment](0..)/","instance":"app/","declaredBy":null,"parent":"app/"}
+```
+
+The parent's prefix answer draws its own children, the contract among them,
+and its rules are required as authored, whether or not it is an instance. The
+human form says what the parent is, and when it is not occupied, that it
+becomes an instance once it holds one of the contract's files; inside it, one
+of the contract's directories names it the same way:
+
+```text
+$ espalier explain app/
+
+app/
+
+  The directory holding app/[segment](0..)/, and its level of depth zero: an
+  instance of it, occupied by the contract's files.
+```
+
+For a name in the parent that nothing owns, what is declared there is the
+parent's children and the contract's.
+
 Every name beneath the contract could be one more step, so without a trailing
 slash a name the rule tree does not give is asked about as a directory only
 where the repository has one; otherwise it is a file, written or not. For a
