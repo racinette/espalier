@@ -931,14 +931,26 @@ A directory the steps reach is an **instance** of the contract when it is
 occupied, and is otherwise only a **path** directory.
 
 A directory is occupied when it holds a file the contract owns that is not
-reached through a further step. A file in one of the contract's own
-subdirectories counts for the directory that subdirectory belongs to. A file
-inside a nested step counts for the nested directory and not for the one
-around it, so instances nest, and each is an instance of its own.
+reached through a further step, or when it is a
+[declared instance](INSTANCES.MD#declaring-an-instance-at-depth). A file in
+one of the contract's own subdirectories counts for the directory that
+subdirectory belongs to. A file inside a nested step counts for the nested
+directory and not for the one around it, so instances nest, and each is an
+instance of its own.
 
 Only owned files occupy a directory. A stray `routes/markets/notes.md` is one
 `unexpected_path`, and `markets/` stays a path directory. A path directory
 owns no file and requires nothing.
+
+A step may be named in the rule tree at its own path: a declared instance,
+such as `espalier/routes/markets/'[address]'/candles/ESPALIER.mjs` exporting
+`instanceOf = "[segment]+"`, and the path directories on the way to one. The
+walk takes such a directory by its static name, and it is still a step: its
+name joins the capture, the contract's children are matched inside it, and a
+further step may follow. A static directory beside the contract that holds a
+structural rule module of its own is not a step: it owns its subtree and wins
+its name, as beside any dynamic directory. See
+[Directories on the way](INSTANCES.MD#directories-on-the-way).
 
 ### What an instance requires
 
@@ -964,23 +976,18 @@ These forms are rejected when the espalier compiles:
 - `[name](0..)`: `malformed_placeholder`.
 - A way back to the contract, `{name}+` or `{name}(0..)` naming a `[name]+`
   above it: `malformed_placeholder`.
-- A declared instance of a recursive directory, `instanceOf = "[segment]+"` or
-  `"../[segment]+"`: `invalid_instance`.
-- A directory module for a directory the contract reaches, beside the
-  contract or inside it, with no structural rule module beneath it:
-  `invalid_instance`. A static directory beside the contract with a
-  structural rule module beneath it keeps its ordinary meaning: it owns its
-  subtree and wins its name.
-- `abstract` on the contract's directory module or beneath it:
-  `malformed_node_description`, and on a rule module beneath it:
-  `module_invalid_export`.
-- `sealed` on the contract's directory module: `malformed_node_description`.
+- `abstract` beneath the contract's directory module: on a directory module
+  inside the contract, `malformed_node_description`, and on a rule module
+  inside it, `module_invalid_export`. It goes on the contract's own directory
+  module; see [Abstract contracts at depth](INSTANCES.MD#abstract-contracts-at-depth).
+- A directory module inside the contract for a directory it declares nothing
+  in: `invalid_instance`. A directory the contract reaches is described at its
+  own path, beside the contract.
 - A `[...name]` in the same path as `[name]+`:
   `multiple_recursive_placeholders`.
 
-`espalier guard` refuses a repository path beneath a recursive directory as
-`guard_unknown_target`; the contract's rules and directory module are named as
-the rule tree writes them.
+What a declaration at depth may not do is in
+[Declaring an instance at depth](INSTANCES.MD#declaring-an-instance-at-depth).
 
 ## Files espalier does not see
 
@@ -1019,7 +1026,11 @@ Beneath a [recursive directory](#recursive-directories) the steps are one
 node. `routes/markets/notes.md` under `routes/[segment]+/` reaches the
 contract at its last step, so the deepest recognized node is
 `routes/[segment]+`, with `segment` captured as `["markets"]`, and what is
-declared there is the contract's children.
+declared there is the contract's children. A step the rule tree names, a
+declared instance or a path directory, is recognized at its own path: with
+`espalier/routes/markets/` in the rule tree, the deepest recognized node is
+`routes/markets`, and what is declared there is the contract's children and
+the directories the rule tree names inside it.
 
 What is declared at a node is every child it has, files and directories together, sorted, with directories carrying a trailing `/`. The two kinds are not separated: an agent asking what may exist here wants the answer, and whether a given answer happens to be a directory is already visible in the name.
 
@@ -1099,6 +1110,10 @@ Declaring the shape of `backend/` is a separate, structural job. The constraint 
 
 A static directory may export `instanceOf = "../[group]"` from its
 `ESPALIER.mjs`. The reference names one matching sibling dynamic directory.
+An instance of a [recursive directory](#recursive-directories) is declared at
+its own path at any depth and names the contract by its segment alone,
+`instanceOf = "[segment]+"`; see
+[INSTANCES.MD](INSTANCES.MD#declaring-an-instance-at-depth).
 A static file may export `instanceOf = "[module].ts.mjs"`, naming a matching
 sibling dynamic leaf in the effective inherited directory. So may a file named
 by back-references, such as `{feature}.ts`, which names one file per instance;

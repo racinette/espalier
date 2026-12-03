@@ -116,6 +116,116 @@ closing "Adding new instances" note says every member here is declared and an
 undeclared one is reported, and with no instances yet the contract says so in
 place of the list. See [the build reference](cli/build/README.MD#contracts).
 
+## Declaring an instance at depth
+
+A [recursive directory](MATCHING.MD#recursive-directories), `[segment]+`, is
+one contract at any depth, and a directory its files occupy is an instance.
+An instance is declared at its own path in the rule tree, with a directory
+module naming the contract by its segment:
+
+```js
+// espalier/routes/markets/'[address]'/candles/ESPALIER.mjs
+export const instanceOf = "[segment]+";
+export const description = "candles for one market";
+```
+
+`instanceOf` names the contract by its segment alone, at any depth, so a
+declaration that moves deeper or shallower stays valid. A path, such as
+`"../../[segment]+"`, is `invalid_instance`. The contract must be the one that
+would own the directory if the declaration were removed: the recursive
+directory beside the nearest directory on the way that holds one, whose steps
+admit every name on the way. Naming another is `invalid_instance`.
+
+A declared instance is occupied by its declaration. It is required, and so are
+the contract's required files in it: an absent one is
+`missing_required_directory`, and each required file it lacks is
+`missing_required_file`. `optional = true` lets the whole instance be absent;
+once it exists, its required files are required. It may restate the
+contract's files, as a [declared directory](#declaring-a-directory) does, to
+add guidance or a check, or to make an optional file required. It cannot add
+a file the contract does not declare, make a required file optional, or
+remove a check; each is `invalid_instance`. The contract's checks run, then
+its own, and its files stay in the contract's collections.
+
+Instances nest. An instance found inside a declared one is an instance of the
+contract and inherits nothing from the one around it: what
+`espalier/routes/referrals/present.ts.mjs` restates changes nothing in
+`routes/referrals/hops/`. A nested instance is declared at its own path too,
+such as `espalier/routes/referrals/hops/ESPALIER.mjs`.
+
+In generated guidance a declared instance appears in the layout at its path,
+marked as an instance of the contract, and gets its own document, which opens
+by naming the contract and the document that states its guidance. The
+contract's section lists every declared instance by its path.
+
+### Directories on the way
+
+The directories on the way to a declaration are written by their names, a
+bracketed one in quotes, such as `'[address]'`, and need no module. A static
+directory in the rule tree, beside the contract or beneath a declaration, is
+one of three things, decided by what the rule tree holds beneath it:
+
+| It is | When | Meaning |
+|---|---|---|
+| a declared instance | its directory module exports `instanceOf` | above |
+| independent | it has no `instanceOf`, and a structural rule module beneath it belongs to no declared instance | a static directory that owns its subtree and wins its name from the contract |
+| a path directory | it has no `instanceOf`, and every structural rule module beneath it belongs to a declared instance | a step of the contract: the contract still owns the repository directory |
+
+Only structural rule modules decide this, since only they own files. A
+constraint beneath a path directory, such as
+`routes/markets/[...path]/no-fetch.ts.mjs`, leaves it a path directory, and
+runs on the files the contract owns there. A directory that would be both
+independent and path, because it holds a structural rule module of its own
+beside a declared instance, is `invalid_instance`: it would shadow the
+contract its child names.
+
+A path directory needs no module. It may have a directory module without
+`instanceOf`, which states things about that one repository directory:
+`description` and `guidance`, and `locked`, `frozen`, `sealed` and `fold`.
+Such a module declares no membership. The directory is not required, it is an
+instance only when the contract's files occupy it, and under an abstract
+contract an occupied one is still undeclared. `optional` or `abstract` on it
+is `malformed_node_description`. Its document, when it has one, opens by
+naming the contract.
+
+Every directory on the way must be a step of the contract, so each of these is
+`invalid_instance`:
+
+- a placeholder on the way to a declaration or a path directory, such as
+  `markets/[address]/candles/`: a bracketed name there is either a literal that
+  lacks its quotes or a declaration for a family of directories, which is not
+  supported;
+- a name the contract's mask or case style refuses, or one a sibling of the
+  contract would take;
+- a name one of the contract's own child directories takes, such as
+  `components/` beside `[segment]+/components/`, with a declaration beneath
+  it: beneath that child nothing is a step. Inside a declared instance such a
+  directory restates the child, as in any declared directory; inside a path
+  directory it is refused;
+- a declaration or path directory inside a [named instance](#declaring-a-directory)
+  of an enclosing contract, which is not supported yet.
+
+### Abstract contracts at depth
+
+`abstract = true` on the recursive contract's directory module asks for every
+instance to be declared. An occupied directory with no declaration is
+reported by `espalier lint` as `undeclared_instance`, on the directory with a
+trailing slash, and `metadata.contract` is the contract's directory with a
+trailing slash. Its files are still owned and the contract's checks still run
+on them. A path directory is not an instance and needs no declaration. The
+message names the module to write, with each bracketed directory on the way
+in quotes: `espalier/routes/markets/'[address]'/trades/ESPALIER.mjs`.
+
+`espalier create` refuses a path in an undeclared directory of an abstract
+recursive contract as `invalid_create_target`, naming the same module.
+
+`abstract` goes on the contract's directory module. On a declared instance's
+or a path directory's module, or on a directory module inside the contract,
+it is `malformed_node_description`, and on a rule module inside the contract
+it is `module_invalid_export`. A contract reached through a placeholder, such as
+`[app]/routes/[segment]+/`, cannot be abstract, since a declaration needs a
+path without one: `malformed_node_description`.
+
 ## Declaring a group
 
 A grouping names sets of a rule's files by the captures they share. See

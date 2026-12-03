@@ -1,4 +1,5 @@
-# An abstract recursive directory
+# An abstract path directory
 
-Pins MATCHING.MD "What is not supported": `abstract` on a recursive
-contract's directory module is rejected.
+Pins INSTANCES.MD "Directories on the way" and "Abstract contracts at depth":
+`abstract` goes on the contract's directory module; on a path directory's
+module it is rejected.

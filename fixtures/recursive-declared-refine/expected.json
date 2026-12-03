@@ -1,0 +1,101 @@
+{
+  "exit": 1,
+  "issues": [
+    {
+      "path": "routes/referrals/present.ts",
+      "code": "missing_required_file"
+    },
+    {
+      "path": "routes/health/x/route.ts",
+      "code": "unexpected_path",
+      "metadata": {
+        "recognized": "routes/health"
+      }
+    },
+    {
+      "path": "routes/referrals/route.ts",
+      "code": "ran_contract_route",
+      "rule": "routes/[segment]+/route.ts.mjs"
+    },
+    {
+      "path": "routes/referrals/route.ts",
+      "code": "ran_referrals_route",
+      "rule": "routes/referrals/route.ts.mjs"
+    },
+    {
+      "path": "routes/referrals/hops/route.ts",
+      "code": "ran_contract_route",
+      "rule": "routes/[segment]+/route.ts.mjs"
+    },
+    {
+      "path": "routes/markets/btc/route.ts",
+      "code": "ran_contract_route",
+      "rule": "routes/[segment]+/route.ts.mjs"
+    },
+    {
+      "path": "routes/markets/btc/route.ts",
+      "code": "ran_no_fetch"
+    },
+    {
+      "path": "routes/markets/btc/schema.ts",
+      "code": "ran_no_fetch"
+    }
+  ],
+  "explain": {
+    "routes/referrals/route.ts": {
+      "exit": 0,
+      "object": {
+        "rule": "routes/referrals/route.ts.mjs",
+        "captures": {
+          "segment": [
+            "referrals"
+          ]
+        },
+        "inherited": [
+          {
+            "rule": "routes/[segment]+/route.ts.mjs",
+            "captures": {
+              "segment": [
+                "referrals"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "routes/referrals/hops/route.ts": {
+      "exit": 0,
+      "object": {
+        "rule": "routes/[segment]+/route.ts.mjs",
+        "captures": {
+          "segment": [
+            "referrals",
+            "hops"
+          ]
+        }
+      }
+    },
+    "routes/markets/btc/route.ts": {
+      "exit": 0,
+      "object": {
+        "rule": "routes/[segment]+/route.ts.mjs",
+        "captures": {
+          "segment": [
+            "markets",
+            "btc"
+          ]
+        }
+      }
+    }
+  },
+  "ownership": {
+    "routes/health/check.ts": "routes/health/check.ts.mjs",
+    "routes/health/x/route.ts": null,
+    "routes/markets/btc/route.ts": "routes/[segment]+/route.ts.mjs",
+    "routes/markets/btc/schema.ts": "routes/[segment]+/schema.ts.mjs",
+    "routes/referrals/hops/route.ts": "routes/[segment]+/route.ts.mjs",
+    "routes/referrals/hops/schema.ts": "routes/[segment]+/schema.ts.mjs",
+    "routes/referrals/route.ts": "routes/referrals/route.ts.mjs",
+    "routes/referrals/schema.ts": "routes/[segment]+/schema.ts.mjs"
+  }
+}

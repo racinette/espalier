@@ -275,7 +275,9 @@ That is a fixture technique, not a pattern for real espaliers. `info` does not a
 | `recursive-masked` | a case style constrains each step, and a dynamic child sharing no name with a step is accepted |
 | `recursive-children` | a static child owns its name at every level and its files occupy their instance; a strictly narrower dynamic child takes its names |
 | `recursive-collections` | `minMatches` counts per instance, and a path directory is not counted |
-| `invalid-recursive-*` | each recursive form refused at compile time: as a file, twice in a path or a directory, an overlapping sibling or child, a back-reference or grouping by the array, and the forms not supported yet |
+| `recursive-declared` | the worked example of declarations at depth: a declared instance behind a quoted directory, path directories on the way, a required declaration once it is gone, and `undeclared_instance` under an abstract contract with the module to write in quotes |
+| `recursive-declared-refine` | a declared instance restates the contract's files, a nested one inherits nothing from it, an optional one may be absent, a path directory with a module and a constraint stays path, and an independent directory owns its subtree |
+| `invalid-recursive-*` | each recursive form refused at compile time: as a file, twice in a path or a directory, an overlapping sibling or child, a back-reference or grouping by the array, and the forms not supported yet; and each declaration at depth refused: by a path, naming another contract, behind a placeholder, refused by a case style, beneath the contract's own child, beside a rule of its own, adding a file, making one optional; and `abstract` on a path directory, beneath the contract's directory module, or on a contract reached through a placeholder, and a directory module inside the contract that declares nothing |
 
 ## Adding one
 

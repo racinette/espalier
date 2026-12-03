@@ -103,6 +103,8 @@ the same way, and so does every directory inside it: declaring a member gives
 it guidance of its own, and keeps it in its contract's collection. Locks differ
 here because they protect modules, and a declaration is a module of its own.
 `frozen = false` reopens a file inside a frozen group, rule or directory.
+Beneath a recursive directory the directories speak in an order of their own;
+see [Beneath a recursive directory](#beneath-a-recursive-directory).
 
 An existing frozen file must keep its content and must not be removed or
 renamed. New files are welcome, so a frozen collection is append-only: the next
@@ -166,6 +168,65 @@ contract both declare: the instance's declaration decides `sealed` for its
 directory, as it decides `frozen`, so its `sealed = false` unseals a group the
 contract's declaration seals. A file in several sealed collections answers to each. A
 constraint owns no files and rejects `sealed`.
+
+## Beneath a recursive directory
+
+A [recursive directory](MATCHING.MD#recursive-directories) is one contract at
+any depth, and its [declared instances and path
+directories](INSTANCES.MD#declaring-an-instance-at-depth) are named at their
+own paths in the rule tree.
+
+Locks follow the rule tree, so a declaration at any depth takes its lock from
+the nearest enclosing directory module in the rule tree: a path directory's
+module, then the module of the directory holding the contract. The contract's
+directory module is a sibling of those and encloses none of them. Locking the
+contract fixes its files, checks and `abstract`, and leaves members free to be
+declared; locking the directory that holds it closes the member list at every
+depth.
+
+Freezes and seals are decided by the most specific statement, with one order
+for directories. For a file beneath a recursive contract, the statements about
+the file itself come first, as everywhere: its restatement in a declared
+instance, a declared group, then its rule. Only when none of them says
+anything do directory modules speak, in this order:
+
+1. statements about real directories, deepest first: the directories inside
+   the declared instance that holds the file, then the declared instances and
+   path directories on the file's real path;
+2. the contract's statements: the contract's own directories that hold the
+   file, such as `[segment]+/components/`, deepest first, then the contract's
+   directory module;
+3. directory modules above the contract, in the order of
+   [Frozen files](#frozen-files).
+
+A statement about one real directory is more specific than the contract's
+statement about all of them. Elsewhere the order is interleaved: a directory,
+then its contract's equivalent, then one level up. That is right where each
+level has a contract module of its own; beneath a recursive contract one
+module speaks for every level, so it comes after every real directory. A
+frozen or sealed contract can therefore be reopened for an area such as
+`markets/`, and not only one directory at a time.
+
+A directory never overrides a rule. If the contract's `route.ts` rule is
+frozen and `markets/` exports `frozen = false`, every `route.ts` beneath
+`markets/` stays frozen, and the directory thaws only the files whose rules are
+silent. One endpoint's `route.ts` is thawed by restating that file in a
+declared instance, with `frozen = false`. Seals do not override at all: a
+sealed rule and a sealed directory are two collections, and a file answers to
+each.
+
+| Sealed | Its members |
+|---|---|
+| the contract's directory module | one collection: every file beneath every directory the contract reaches, owned or not, path directories included; the files directly in the directory holding the contract are not among them |
+| one of the contract's own directories, such as `[segment]+/components/` | one collection for each real directory it matches |
+| a rule of the contract | the files it owns in all instances, so no instance is added or removed |
+| a declared instance or a path directory | every file beneath that repository directory, nested instances included, as one collection named by its real path |
+
+`sealed = false` and `frozen = false` on a deeper declared instance or path
+directory reopen it inside a sealed or frozen one above, and a directory below
+that may close again. `lint --base` judges a change by this order as it stood
+at the base. Generated guidance marks the rule tree's directories by the same
+order.
 
 ## Frozen and sealed together
 
@@ -288,7 +349,10 @@ reopens a seal. A feature works within the architecture, so the espalier stays
 locked. A target under a directory the espalier admits only through a contract
 needs that directory declared, so the guard writes an `ESPALIER.mjs` holding
 only `instanceOf` for each one on the way, and `unguard` deletes them with the
-rest.
+rest. Beneath a [recursive directory](#beneath-a-recursive-directory) a guard
+reaches a directory at depth by writing a directory module without
+`instanceOf` there, and nothing for the directories on the way, so opening
+`routes/markets/btc/` does not make `markets/` a required endpoint.
 
 A guard marks every change it makes, and one guard is in place at a time. Lint
 reports a guard left in place as `guard_in_place`, so one is not merged by

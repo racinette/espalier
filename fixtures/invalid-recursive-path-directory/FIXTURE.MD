@@ -1,6 +1,6 @@
-# A directory module on the way to a recursive contract's instances
+# A directory both independent and on the way to a declaration
 
-Pins MATCHING.MD "What is not supported": a directory module for a directory
-the contract reaches, with no structural rule module beneath it, is rejected.
-A static directory beside the contract with a structural rule module beneath
-it keeps its ordinary meaning.
+Pins INSTANCES.MD "Directories on the way": `markets/` holds a structural
+rule module of its own, `notes.md.mjs`, beside the declared instance
+`markets/btc/`, so it would own its subtree and shadow the contract the
+declaration names.

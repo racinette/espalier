@@ -138,6 +138,9 @@ function resolveTarget(repository: Repository, cwd: string, target: string): Slo
       const found = resolveDirectory(espalier, concrete);
       if (!isDirectoryOwnership(found)) unknown(`no directory of the espalier admits ${concrete}/`);
       authored = (found as { path: string }).path;
+      // A recursive contract's directories are named where they are, and the
+      // ones on the way need nothing. docs/LOCKS.MD "Beneath a recursive directory".
+      if ((found as { instance?: string }).instance !== undefined) continue;
       // A contract's own static child needs no declaration: it comes with its instance.
       if ((found as { node: TrieNode }).node.name !== leaf(concrete) && !rulesDirectory(spell(concrete))) {
         declares.push({ module: `${spell(concrete)}/${NODE_DESCRIPTION}`, instanceOf: `../${leaf(authored)}` });
@@ -170,12 +173,26 @@ function resolveTarget(repository: Repository, cwd: string, target: string): Slo
     };
   }
 
-  // A repository path beneath a recursive directory would need a declaration
-  // at depth, which is not built; its rules and directory module are named as
-  // the espalier writes them. docs/MATCHING.MD "Recursive directories".
+  // Beneath a recursive directory a guard speaks through a directory module
+  // at the directory's own path, which declares nothing: a step, or a
+  // directory inside a declared instance. A file is guarded where a declared
+  // instance can restate it. docs/LOCKS.MD "Beneath a recursive directory".
   const through = resolveDirectory(espalier, wantsDirectory ? relative : parent(relative));
   if (isDirectoryOwnership(through) && through.instance !== undefined) {
-    unknown(`it lies beneath the recursive directory ${through.path}/, and a guard at depth is not supported yet; name the contract's rule or directory as the espalier writes it`);
+    const declared = espalier.steps.get(spell(through.instance))?.declared === true;
+    if (wantsDirectory) {
+      if (through.instance !== relative && !declared) {
+        unknown(`it lies inside ${through.instance}/, an undeclared instance of a recursive directory; guard ${through.instance}/, or declare it first`);
+      }
+      const module = `${asDirectory}/${NODE_DESCRIPTION}`;
+      return {
+        target, module, scope: { kind: "directory", at: asDirectory },
+        ...(espalier.modules.has(module) ? {} : { create: { instanceOf: null } }),
+      };
+    }
+    if (!declared) {
+      unknown(`it lies in ${through.instance}/, which is not a declared instance of a recursive directory; guard its directory, or declare it first`);
+    }
   }
 
   // A concrete directory the espalier admits through a contract: declare it,
@@ -240,7 +257,7 @@ function beneath(espalier: Espalier, module: string, at: string, throughContract
   // A directory module speaks for its own directory, a rule for the one it sits in.
   const directory = parent(module);
   const under = (candidate: string): boolean => at === "" || candidate === at || candidate.startsWith(`${at}/`);
-  return throughContracts ? contractDirectories(espalier.nodes, directory).some(under) : under(directory);
+  return throughContracts ? contractDirectories(espalier.nodes, directory, espalier.steps).some(under) : under(directory);
 }
 
 /** A module's current export values, as the compiled espalier read them. */

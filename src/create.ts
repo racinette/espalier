@@ -624,7 +624,7 @@ export async function create(options: CreateOptions, reporter: Reporter): Promis
 
   if (fileOwner !== null && (directory === null || !directorySpelling)) {
     const blocking = fileOwner.undeclared?.[0];
-    if (blocking !== undefined) refuseUndeclared(`${blocking.contract}/`, `${blocking.path}/ESPALIER.mjs`);
+    if (blocking !== undefined) refuseUndeclared(`${blocking.contract}/`, blocking.module ?? `${blocking.path}/ESPALIER.mjs`);
     if (fileOwner.rule.module.abstract) refuseUndeclared(fileOwner.rule.pattern, `${target}.mjs`);
     const chain = structuralChecks(fileOwner.rule, target, fileOwner.captures);
     for (const { rule, captures } of chain) {
@@ -648,7 +648,7 @@ export async function create(options: CreateOptions, reporter: Reporter): Promis
 
   if (directory !== null) {
     const blocking = directory.undeclared?.[0];
-    if (blocking !== undefined) refuseUndeclared(`${blocking.contract}/`, `${blocking.path}/ESPALIER.mjs`);
+    if (blocking !== undefined) refuseUndeclared(`${blocking.contract}/`, blocking.module ?? `${blocking.path}/ESPALIER.mjs`);
     const excluded = repository.ungoverned(target, true);
     if (excluded !== null) {
       fail("invalid_create_target", `${options.target} is excluded by ${excluded}`, {

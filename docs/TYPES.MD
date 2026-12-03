@@ -531,13 +531,13 @@ file. Its exports are:
 | `description` | absent | string or sync/async function returning the directory description for maps |
 | `guidance` | empty | Markdown string or function returning a string, synchronously or asynchronously |
 | `fold` | `false` | fold this subtree's generated documents into its enclosing document |
-| `instanceOf` | absent | a matching sibling dynamic directory contract, such as `"../[feature]"` |
+| `instanceOf` | absent | a matching sibling dynamic directory contract, such as `"../[feature]"`, or a recursive directory by its segment alone, such as `"[segment]+"`, at any depth; see [Declaring an instance at depth](INSTANCES.MD#declaring-an-instance-at-depth) |
 | `optional` | `false` | permit a named directory instance to be absent; valid only with `instanceOf` |
 | `literalName` | — | removed: a directory whose brackets are its name is quoted, as `'[slug]'/`; see [Literal names](MATCHING.MD#literal-names) |
-| `abstract` | `false` | on a dynamic directory, every matching directory must be a declared instance; see [INSTANCES.MD](INSTANCES.MD) |
+| `abstract` | `false` | on a dynamic directory, every matching directory must be a declared instance, and on a recursive directory every occupied one; see [INSTANCES.MD](INSTANCES.MD) |
 | `locked` | inherited | lock this directory and, until a deeper module says otherwise, everything declared below it; see [LOCKS.MD](LOCKS.MD) |
 | `frozen` | inherited | existing files beneath this directory keep their content, until a deeper module says otherwise; a declared instance directory follows its contract's; see [LOCKS.MD](LOCKS.MD#frozen-files) |
-| `sealed` | absent | `true`: no file joins or leaves this directory, at any depth, nor, on a contract, any directory it matches; `false`: take this subtree out of the sealed directories above it; see [LOCKS.MD](LOCKS.MD#sealed-collections) |
+| `sealed` | absent | `true`: no file joins or leaves this directory, at any depth, nor, on a contract, any directory it matches; `false`: take this subtree out of the sealed directories above it; see [LOCKS.MD](LOCKS.MD#sealed-collections), and for a recursive directory, which is one collection, [Beneath a recursive directory](LOCKS.MD#beneath-a-recursive-directory) |
 
 For example, computed guidance can follow the directory's lock:
 

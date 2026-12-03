@@ -356,11 +356,24 @@ function instancesOf(parent: TrieNode, contract: TrieNode): TrieNode[] {
     && contractName(directory ? sibling.instanceOf : sibling.rule!.module.instanceOf) === contract.display);
 }
 
+/**
+ * The declared instances of a recursive contract, at any depth, as authored
+ * paths relative to the directory holding it, in map order.
+ * docs/INSTANCES.MD "Declaring an instance at depth".
+ */
+function declaredSteps(holder: TrieNode, contract: TrieNode, at = ""): string[] {
+  return ordered(holder).flatMap((step) => {
+    if (step.stepOf !== contract) return [];
+    const here = under(at, step.display);
+    return [...(step.instanceOf === undefined ? [] : [here]), ...declaredSteps(step, contract, here)];
+  });
+}
+
 /** A dynamic node that documents its members: abstract, or with a declared instance beside it. */
 function isContract(parent: TrieNode, node: TrieNode): boolean {
   if (!node.segment.dynamic) return false;
   if (node.rule === null ? node.abstract === true : node.rule.module.abstract) return true;
-  return instancesOf(parent, node).length > 0;
+  return instancesOf(parent, node).length > 0 || (node.segment.repeat === true && declaredSteps(parent, node).length > 0);
 }
 
 /**
@@ -548,10 +561,15 @@ function instanceCaptures(node: TrieNode, name: string, captures: Record<string,
 function contractDirectory(espalier: Espalier, at: string): string {
   let node = espalier.root;
   const parts: string[] = [];
+  const authored: string[] = [];
   for (const part of at.split("/").filter(Boolean)) {
     const next = [...node.children.values()].find((child) => child.display === part && child.rule === null);
     if (!next) return at;
-    parts.push(next.instanceOf === undefined ? next.display : next.instanceOf.replace(/^\.\.\//, ""));
+    authored.push(part);
+    // A declared instance at depth names its contract by segment, wherever it is.
+    const step = next.stepOf === undefined || next.instanceOf === undefined ? undefined : espalier.steps.get(authored.join("/"));
+    if (step !== undefined) parts.splice(0, parts.length, ...step.contract.split("/"));
+    else parts.push(next.instanceOf === undefined ? next.display : next.instanceOf.replace(/^\.\.\//, ""));
     node = next;
   }
   return parts.join("/");
@@ -641,7 +659,7 @@ function nodeFrozen(espalier: Espalier, node: TrieNode, authored: string): boole
   const own = node.rule?.module.frozenExport;
   if (own !== undefined) return own;
   const cut = authored.lastIndexOf("/");
-  return directoryFrozen(espalier.nodes, node.rule === null ? authored : cut === -1 ? "" : authored.slice(0, cut)).locked;
+  return directoryFrozen(espalier.nodes, node.rule === null ? authored : cut === -1 ? "" : authored.slice(0, cut), espalier.steps).locked;
 }
 
 /**
@@ -652,7 +670,7 @@ function nodeFrozen(espalier: Espalier, node: TrieNode, authored: string): boole
 function nodeSealed(espalier: Espalier, node: TrieNode, authored: string): boolean {
   if (node.rule?.module.sealed === true) return true;
   const cut = authored.lastIndexOf("/");
-  return directorySealed(espalier.nodes, node.rule === null ? authored : cut === -1 ? "" : authored.slice(0, cut)).locked;
+  return directorySealed(espalier.nodes, node.rule === null ? authored : cut === -1 ? "" : authored.slice(0, cut), espalier.steps).locked;
 }
 
 /** Whether a node, or the directory a map is drawn from, is locked, frozen and sealed. */
@@ -685,8 +703,8 @@ export function changeMarks(own: Closures, parent: Closures): string[] {
 function directoryClosures(espalier: Espalier, at: string): Closures {
   return {
     locked: directoryLock(espalier.nodes, at).locked,
-    frozen: directoryFrozen(espalier.nodes, at).locked,
-    sealed: directorySealed(espalier.nodes, at).locked,
+    frozen: directoryFrozen(espalier.nodes, at, espalier.steps).locked,
+    sealed: directorySealed(espalier.nodes, at, espalier.steps).locked,
   };
 }
 
@@ -1411,7 +1429,9 @@ function renderSections(espalier: Espalier, point: Placement, level: number, doc
     if (section.kind === "directory") {
       const node = nodeAt(point, section.at);
       const parent = parentOfSection(point, section.at);
-      const instances = node === null || parent === null ? [] : instancesOf(parent, node);
+      // A recursive contract's declared instances are listed by their path.
+      const instances = node === null || parent === null ? []
+        : node.segment.repeat === true ? declaredSteps(parent, node) : instancesOf(parent, node).map((instance) => instance.display);
       const abstract = node?.abstract === true;
       const heading = section.doc.description === null ? "" : ` — ${section.doc.description}`;
       const title = shownAt(espalier, point, section.at);
@@ -1421,7 +1441,7 @@ function renderSections(espalier: Espalier, point: Placement, level: number, doc
       if (instances.length > 0 || abstract) {
         const prefix = section.at.includes("/") ? section.at.slice(0, section.at.lastIndexOf("/") + 1) : "";
         const items = instances.map((instance) => {
-          const at = `${prefix}${instance.display}`;
+          const at = `${prefix}${instance}`;
           const doc = espalier.nodes.get(at);
           const described = doc?.description == null ? "" : ` — ${doc.description}`;
           const shown = shownAt(espalier, point, at).text;
@@ -1663,10 +1683,17 @@ function directoryProse(espalier: Espalier, point: Placement, documents: Documen
   const doc = point.doc;
   if (doc === null) return [];
   const blocks: string[] = [];
-  if (doc.instanceOf !== undefined) {
-    const contract = path.posix.normalize(path.posix.join(point.at, doc.instanceOf));
+  const step = espalier.steps.get(point.at);
+  if (doc.instanceOf !== undefined || step !== undefined) {
+    const contract = step?.contract ?? path.posix.normalize(path.posix.join(point.at, doc.instanceOf!));
     const guided = (espalier.nodes.get(contract)?.body.trim() ?? "") !== "" || contractRules(espalier, contract);
-    blocks.push(pointer(`An instance of ${codeSpan(`${contract}/`)}`, documents, contract, guided));
+    const shown = codeSpan(`${contract}/`);
+    blocks.push(pointer(step?.declared === false ? `A path directory of ${shown}` : `An instance of ${shown}`, documents, contract, guided));
+    // A recursive contract reaches every directory inside a step of it that
+    // the layout does not name. docs/INSTANCES.MD "Directories on the way".
+    if (step !== undefined) {
+      blocks.push(`${step.declared ? "" : "It is an instance only where the contract's files occupy it. "}Each directory inside it that the layout does not name is one more step of ${shown}, and an instance of it where the contract's files occupy it.`);
+    }
   }
   if (doc.body !== "") blocks.push(doc.body);
   return blocks;

@@ -8,9 +8,10 @@
 import path from "node:path";
 import { fail } from "./errors.js";
 import type { ConstraintAnswer, DeclaredGroupAnswer, RuleAnswer } from "./explainText.js";
-import { declaredGroup, directoryFrozen, directoryLock, rootGrouping, type GroupInstance, type Grouping, type Lock, type StructuralRule } from "./compile.js";
+import { declaredGroup, directoryLock, rootGrouping, type GroupInstance, type Grouping, type Lock, type StructuralRule } from "./compile.js";
 import {
   isDirectoryOwnership,
+  directoryFreeze,
   directorySeals,
   fileFrozen,
   fileSeals,
@@ -166,9 +167,9 @@ export async function explain(options: ExplainOptions, reporter: Reporter): Prom
       prefix,
       description: doc?.description ?? null,
       body: doc?.body ?? "",
-      ...(doc?.instanceOf === undefined ? {} : { instanceOf: `${path.posix.normalize(path.posix.join(found.path, doc.instanceOf))}/` }),
+      ...(doc?.instanceOf === undefined ? {} : { instanceOf: `${espalier.steps.get(found.path)?.contract ?? path.posix.normalize(path.posix.join(found.path, doc.instanceOf))}/` }),
       ...lockAnswer(directoryLock(espalier.nodes, found.path)),
-      ...frozenAnswer(directoryFrozen(espalier.nodes, found.path)),
+      ...frozenAnswer((({ frozen, by }) => ({ locked: frozen, by }))(directoryFreeze(espalier, target))),
       ...sealedAnswer(directorySeals(espalier, prefix)),
       captures: found.captures,
       rules,

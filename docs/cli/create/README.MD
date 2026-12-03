@@ -103,7 +103,10 @@ A path admitted by an abstract contract and not declared as an instance is
 refused with `invalid_create_target`, naming the module to write. Declaring is
 authoring, so `create` never writes into the espalier on your behalf: declare
 the instance, then create it as any declared path. See
-[INSTANCES.MD](../../INSTANCES.MD).
+[INSTANCES.MD](../../INSTANCES.MD). Beneath an abstract
+[recursive directory](../../INSTANCES.MD#abstract-contracts-at-depth) a path in
+a directory no declaration names is refused the same way, and the module to
+write has each bracketed directory on the way in quotes.
 
 A file whose group an abstract grouping has not declared is refused the same
 way, naming the module that declares the group. Once that module exists,

@@ -141,19 +141,19 @@ async function lintOne(
 
   // An abstract contract admits a path, so the path is not unexpected, but it
   // asks every member to be declared. docs/INSTANCES.MD.
-  const undeclaredDirectories = new Map<string, string>();
+  const undeclaredDirectories = new Map<string, UndeclaredDirectory>();
   const declareHint = (module: string): string => `declare it in \`${config.espalierRoot}/${module}\`, or see \`espalier help instances\``;
   for (const file of allOwned) {
-    for (const entry of file.undeclared ?? []) undeclaredDirectories.set(entry.path, entry.contract);
+    for (const entry of file.undeclared ?? []) undeclaredDirectories.set(entry.path, entry);
     if (!file.rule.module.abstract || !inScope(file.path)) continue;
     builtin(file.path, "undeclared_instance",
       `this file matches the abstract contract \`${file.rule.pattern}\` and is not declared; ${declareHint(`${file.path}.mjs`)}`,
       { contract: file.rule.pattern, captures: file.captures });
   }
-  for (const [directory, contract] of [...undeclaredDirectories].sort(([a], [b]) => a.localeCompare(b))) {
+  for (const [directory, { contract, module }] of [...undeclaredDirectories].sort(([a], [b]) => a.localeCompare(b))) {
     if (!inScope(directory)) continue;
     builtin(`${directory}/`, "undeclared_instance",
-      `this directory matches the abstract contract \`${contract}/\` and is not declared; ${declareHint(`${directory}/ESPALIER.mjs`)}`,
+      `this directory matches the abstract contract \`${contract}/\` and is not declared; ${declareHint(module ?? `${directory}/ESPALIER.mjs`)}`,
       { contract: `${contract}/` });
   }
 

@@ -56,6 +56,7 @@ Guard writes to the one module that speaks for exactly that set:
 | a group | `migrations/0003[ord=00]_users.sql` | its group declaration, new if need be |
 | a pattern | `src/routes/[route].ts` | the rule module, for every file it admits |
 | a pattern directory | `src/components/[component]/` | the contract's `ESPALIER.mjs`, for every directory it admits |
+| a directory a recursive directory reaches | `routes/markets/btc/` | a directory module at its own path, new if need be, without `instanceOf` |
 
 A repository path whose name holds brackets, such as `app/[slug]/`, names the
 module the rule tree declares it at, `app/'[slug]'/ESPALIER.mjs`, and a
@@ -67,11 +68,21 @@ A trailing `/` names a directory; one that exists is a directory either way.
 A declaration guard creates carries only `instanceOf` and the export, which is
 all a declaration needs. Guard never invents architecture: a target the
 espalier does not admit is refused as `guard_unknown_target`, and so is a path
-inside the espalier root, because a guard governs the work, not the rules. So
-is a repository path beneath a
-[recursive directory](../../MATCHING.MD#recursive-directories), which guard
-does not reach yet; its contract's rules and directory module are named as the
-rule tree writes them, such as `routes/[segment]+/route.ts`.
+inside the espalier root, because a guard governs the work, not the rules.
+
+Beneath a [recursive directory](../../MATCHING.MD#recursive-directories), such
+as `routes/[segment]+/`, a directory the contract reaches is guarded through a
+directory module at its own path, written without `instanceOf`, with each
+bracketed name on the way in quotes. Nothing is written for the directories on
+the way, so opening `routes/markets/btc/` does not make `markets/` a required
+endpoint, and the module declares no instance. Such a module speaks before the
+contract's for the files beneath it; see
+[LOCKS.MD](../../LOCKS.MD#beneath-a-recursive-directory). A file there is
+guarded only in a [declared instance](../../INSTANCES.MD#declaring-an-instance-at-depth),
+where its module restates the contract's file; a file, or a directory inside
+an instance, that no declaration holds is refused as `guard_unknown_target`.
+The contract's rules and directory module are named as the rule tree writes
+them, such as `routes/[segment]+/route.ts`.
 
 A target under a directory the espalier admits only through a contract, such
 as `src/features/checkout/api.ts` under `src/features/[feature]/`, needs that
