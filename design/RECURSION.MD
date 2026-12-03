@@ -360,8 +360,13 @@ beneath it:
 | It is | When | Meaning |
 |---|---|---|
 | a declared instance | its directory module exports `instanceOf` | above |
-| independent | it has no `instanceOf`, and a rule module beneath it belongs to no declared instance | as today: a static directory that owns its subtree and wins its name from the contract |
-| path | it has no `instanceOf`, and every rule module beneath it belongs to a declared instance | transparent: the contract still owns the repository directory |
+| independent | it has no `instanceOf`, and a structural rule module beneath it belongs to no declared instance | as today: a static directory that owns its subtree and wins its name from the contract |
+| path | it has no `instanceOf`, and every structural rule module beneath it belongs to a declared instance | transparent: the contract still owns the repository directory |
+
+Only structural rules decide this, since only they own files. A constraint
+beneath a path directory, such as `routes/markets/[...path]/no-fetch.ts.mjs`,
+leaves it a path directory and selects among the files the contract owns
+there.
 
 A directory that would be both independent and path, because it holds a rule
 module of its own beside a declared instance, is rejected as
