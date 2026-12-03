@@ -33,9 +33,12 @@
     │  │
     │  └─ page.tsx               the page
     │
-    └─ layout.tsx ❗             the root layout
+    └─ layout.tsx                the root layout
 
-❗ marks a named file or directory that must exist; one without it may be absent. 🔁 marks a directory pattern that reaches any depth: each directory beneath it that the layout does not name is one more level of it, an instance where it holds the pattern's files and only a path to deeper ones where it does not. One written with `(0..)` reaches the directory that holds it too: that directory is a level of it as well as a directory of its own, and the pattern's files may stand in it. 🔙 marks a way back: beneath the directory that holds it, a directory none of that directory's own entries names is a level of the recursive pattern it names again, at any depth. One written with `(0..)` makes the directory that holds it a level of that pattern as well, so the pattern's files may stand in it beside its own. A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
+- ❗ a named file or directory that must exist; one without it may be absent.
+- 🔁 a contract that repeats at any depth. Every directory beneath it that the layout does not name is one more level of it. A level that holds any of the contract's files is an instance; one that holds none is only a path to deeper levels. Written with `(0..)`, the directory that holds it is a level too, so the contract's files may stand there.
+- 🔙 where the contract named in braces starts again: in the directory that holds it, a directory the layout does not name is a level of that contract. Written with `(0..)`, that directory is itself a level as well, so the contract's files may stand in it beside its own.
+- A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
 
 In `'['[param]']'`, text between single quotes is part of the name as written, brackets and braces included; the quotes themselves are not. `espalier help matching` has the full grammar.
 
@@ -45,7 +48,7 @@ One segment of the URL.
 
 ### Adding new instances
 
-`app/` is a `[segment](0..)/` level itself, and a directory at any depth beneath `app/` that the layout does not name is one more. It needs no declaration. One that holds any of the contract's files is an instance and needs every file the contract requires, so add them together: `espalier create <directory>/` writes them. Declaring an instance gives it its own guidance; see `espalier help instances`.
+`app/` is a `[segment](0..)/` level itself, and a directory at any depth beneath `app/` that the layout does not name is one more. It needs no declaration. One that holds any of the contract's files is an instance; none of them is required. Declaring an instance gives it its own guidance; see `espalier help instances`.
 
 ## `[segment](0..)/@[slot]/` — a parallel route
 
@@ -63,6 +66,8 @@ A slot holds routes of its own, matched beside the page of the segment that hold
 ## `layout.tsx` — the root layout
 
 Inherits `app/[segment](0..)/layout.tsx`.
+
+Required when `app/` holds any of the contract's files.
 
 ## Other repository paths
 

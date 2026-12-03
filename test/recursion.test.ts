@@ -519,7 +519,7 @@ test("build states a recursive contract once, and check agrees with what it wrot
     // The map marks it as reaching any depth, the legend says so once, and
     // its section says how a directory at any depth joins it.
     assert.match(document, /└─ \[segment\]\+\/ 🔁 /);
-    assert.equal(document.match(/🔁 marks a directory pattern that reaches any depth/g)?.length, 1);
+    assert.equal(document.match(/^- 🔁 a contract that repeats at any depth\./gm)?.length, 1);
     assert.match(document, /### Adding new instances\n\nA directory at any depth beneath `routes\/` that the layout does not name is one more `\[segment\]\+\/` level\./);
     assert.doesNotMatch(document, /0\+/);
     assert.equal(run(root, ["build", "--check"]).status, 0);

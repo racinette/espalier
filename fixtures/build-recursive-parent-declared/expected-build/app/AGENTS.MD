@@ -2,7 +2,7 @@
 
 # web — `app/`
 
-An instance of `app/[segment](0..)/` at depth zero, declared: it must exist and hold every file the contract requires, beside its own.
+An instance of `app/[segment](0..)/` at depth zero, declared: it must exist.
 
 ## Project layout
 
@@ -19,7 +19,8 @@ An instance of `app/[segment](0..)/` at depth zero, declared: it must exist and 
     │
     └─ layout.tsx ❗       the root layout
 
-❗ marks a named file or directory that must exist; one without it may be absent. 🔁 marks a directory pattern that reaches any depth: each directory beneath it that the layout does not name is one more level of it, an instance where it holds the pattern's files and only a path to deeper ones where it does not. One written with `(0..)` reaches the directory that holds it too: that directory is a level of it as well as a directory of its own, and the pattern's files may stand in it.
+- ❗ a named file or directory that must exist; one without it may be absent.
+- 🔁 a contract that repeats at any depth. Every directory beneath it that the layout does not name is one more level of it. A level that holds any of the contract's files is an instance; one that holds none is only a path to deeper levels. Written with `(0..)`, the directory that holds it is a level too, so the contract's files may stand there.
 
 ## `[segment](0..)/` — a route segment
 
@@ -30,7 +31,7 @@ Concrete instances:
 
 ### Adding new instances
 
-`app/` is a `[segment](0..)/` level itself, declared an instance of it, and a directory at any depth beneath `app/` that the layout does not name is one more. It needs no declaration. One that holds any of the contract's files is an instance and needs every file the contract requires, so add them together: `espalier create <directory>/` writes them. Declaring an instance gives it its own guidance; see `espalier help instances`.
+`app/` is a `[segment](0..)/` level itself, declared an instance of it, and a directory at any depth beneath `app/` that the layout does not name is one more. It needs no declaration. One that holds any of the contract's files is an instance; none of them is required. Declaring an instance gives it its own guidance; see `espalier help instances`.
 
 ## `layout.tsx` — the root layout
 

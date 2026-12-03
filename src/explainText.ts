@@ -374,7 +374,8 @@ export function renderExplanation(answer: Explanation, concise = false): string 
         ].join("\n"),
       );
       for (const legend of [marksLegend(answer.map, root), maskLegend(answer.map.map((entry) => entry.segment))]) {
-        if (legend !== null) blocks.push(wrap(legend));
+        // A legend that is a list wraps item by item, each under its own text.
+        if (legend !== null) blocks.push(legend.split("\n").map((line) => line.startsWith("- ") ? `  - ${wrap(line.slice(2), "    ").trimStart()}` : wrap(line)).join("\n"));
       }
     }
 

@@ -284,22 +284,34 @@ members, since an undeclared match is reported rather than accepted.
 
 **A recursive directory carries 🔁 and no count.** `[segment]+/ 🔁` reaches
 any depth, and its instances are counted at no one level. The legend says it
-once: each directory beneath it that the layout does not name is one more
-level of it, an instance where it holds the pattern's files and only a path to
-deeper ones where it does not. Its files carry ❗ as in any directory
-contract, read as required in an instance. Where the map shows a
-`[segment](0..)/`, the legend adds that one written with `(0..)` reaches the
-directory that holds it too, which is a level of it as well as a directory of
-its own.
+once: a contract that repeats at any depth, each directory beneath it that the
+layout does not name one more level of it, an instance where it holds any of
+the contract's files and only a path to deeper levels where it holds none. Its
+files carry ❗ as in any directory contract, read as required in an instance.
+Where the map shows a `[segment](0..)/`, the legend adds that the directory
+holding it is a level too, so the contract's files may stand there.
 
 **A way back carries 🔙 and no count.** It is drawn as the rule tree writes
 it, `{segment}(0..)/ 🔙`, among the entries of the child that holds it, with
 its directory module's `description`, so a reader sees that the contract's
-levels go on beneath a slot or a group. The legend says it once: beneath the
-directory that holds it, a directory none of that directory's own entries
-names is a level of the recursive pattern again. Where the map shows one
-written with `(0..)`, the legend adds that the directory holding it is a level
-of that pattern as well.
+levels go on beneath a slot or a group. The legend says it once: the contract
+named in braces starts again there, and a directory the layout does not name
+in the directory holding it is a level of that contract. Where the map shows
+one written with `(0..)`, the legend adds that the directory holding it is
+itself a level as well, so the contract's files may stand in it beside its
+own.
+
+**A legend with 🔁 or 🔙 is a list**, one item to a mark, each without the
+word "marks", since these take a few sentences each:
+
+```markdown
+- ❗ a named file or directory that must exist; one without it may be absent.
+- 🔁 a contract that repeats at any depth. Every directory beneath it that the layout does not name is one more level of it. A level that holds any of the contract's files is an instance; one that holds none is only a path to deeper levels. Written with `(0..)`, the directory that holds it is a level too, so the contract's files may stand there.
+- 🔙 where the contract named in braces starts again: in the directory that holds it, a directory the layout does not name is a level of that contract. Written with `(0..)`, that directory is itself a level as well, so the contract's files may stand in it beside its own.
+- A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
+```
+
+Any other legend is one paragraph.
 
 **A lock, freeze or seal is marked where it begins and where it ends**, never
 on what merely continues it, which is how they apply: a module takes its
@@ -670,15 +682,26 @@ sub-section opens by naming the parent as a level: "`app/` is a
 `[segment](0..)/` level itself, and a directory at any depth beneath `app/`
 that the layout does not name is one more." The parent's modules that refine
 the contract's leaves are its own rules in its own document: a section each,
-which names the contract's rule it inherits, as a restated file does. Their ❗
-reads as the contract's does, required where the parent is an instance.
+which names the contract's rule it inherits, as a restated file does. A
+refining module demands its file only where the parent is an instance, so
+where nothing declares the parent its file carries no ❗, and a section that
+would otherwise require it says so: "Required when `app/` holds any of the
+contract's files."
+
+A contract that requires no file, such as one whose leaves are all optional,
+gives an instance nothing to complete, and the closing sentence about the
+instance says only: "One that holds any of the contract's files is an
+instance; none of them is required.", with no `espalier create` to point to,
+and under an abstract contract "One that holds any of the contract's files is
+an instance, and every instance is declared at its own path."
 
 A parent [declared an instance](../../INSTANCES.MD#declaring-the-parent) of
 its contract is listed first in the contract's section, as "- `app/` — …, the
 directory holding it", and the closing sub-section reads "`app/` is a
 `[segment](0..)/` level itself, declared an instance of it, and …". The map
-above the parent marks it ❗ unless it is declared `optional`, and its own
-document opens by saying what the declaration demands:
+above the parent marks it ❗ unless it is declared `optional`, its refining
+modules keep their ❗, and its own document opens by saying what the
+declaration demands:
 
 ```markdown
 An instance of `app/[segment](0..)/` at depth zero, declared: it must exist and hold every file the contract requires, beside its own.
@@ -686,6 +709,8 @@ An instance of `app/[segment](0..)/` at depth zero, declared: it must exist and 
 
 With `optional = true` it reads "…, declared optional: it may be absent, and
 once it exists it holds every file the contract requires, beside its own."
+When the contract requires no file the sentence ends after "it must exist" or
+"it may be absent".
 
 Under an abstract contract the closing sub-section reads: "… is one more
 `[segment]+/` level. One that holds any of the contract's files is an instance

@@ -15,7 +15,8 @@ Charts only; no forms.
     │
     └─ default.tsx ❗      what the slot shows when no route in it matches
 
-❗ marks a named file or directory that must exist; one without it may be absent. 🔙 marks a way back: beneath the directory that holds it, a directory none of that directory's own entries names is a level of the recursive pattern it names again, at any depth. One written with `(0..)` makes the directory that holds it a level of that pattern as well, so the pattern's files may stand in it beside its own.
+- ❗ a named file or directory that must exist; one without it may be absent.
+- 🔙 where the contract named in braces starts again: in the directory that holds it, a directory the layout does not name is a level of that contract. Written with `(0..)`, that directory is itself a level as well, so the contract's files may stand in it beside its own.
 
 ## Other repository paths
 

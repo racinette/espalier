@@ -224,7 +224,9 @@ export async function explain(options: ExplainOptions, reporter: Reporter): Prom
       ...sealedAnswer(directorySeals(espalier, prefix)),
       captures: found.captures,
       rules,
-      map: mapEntries(espalier, found.node, found.path).map((entry) =>
+      // A refinement is drawn required where its level is an instance in
+      // this repository, occupied or declared.
+      map: mapEntries(espalier, found.node, found.path, [], (at) => (recursiveStep(espalier, at, repository.visible)?.instance ?? null) !== null).map((entry) =>
         entry.required !== true || entry.path.endsWith("/") || (inInstance(`${prefix}${entry.path}`) && demanded(entry.path)) ? entry : relaxed(entry)),
       closedSet: closedSet(target),
       // Named for the reason a generated document names them: the sentence

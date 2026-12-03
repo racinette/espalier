@@ -305,6 +305,20 @@ export function requiredUnder(node: TrieNode, at = ""): string[] {
 }
 
 /**
+ * Whether an instance of a directory contract must hold anything: a required
+ * file or collection, a declared group, or a declared directory instance,
+ * reached through its static directories. docs/MATCHING.MD "What an instance
+ * requires".
+ */
+function requiresAnything(node: TrieNode): boolean {
+  if (requiredUnder(node).length > 0) return true;
+  return [...node.children.values()].some((child) =>
+    (child.instanceOf !== undefined && child.optional !== true)
+    || (child.rule?.module.groups.some((grouping) => grouping.instances.some((instance) => instance.directory === null && !instance.module.optional)) ?? false)
+    || (!child.segment.dynamic && isDirectory(child) && requiresAnything(child)));
+}
+
+/**
  * The longest static prefix of a constraint's directory path, as the
  * repository holds it, or with `authored` as the rule tree writes it.
  */
@@ -610,11 +624,18 @@ function bindingsAt(espalier: Espalier, at: string): Record<string, CaptureValue
   return bindings;
 }
 
+/**
+ * A refining module demands its file only where its level is an instance: a
+ * generated document knows that only of a level a declaration makes one, and
+ * explain also of one the repository occupies, which `instance` answers for a
+ * level's repository path. docs/MATCHING.MD "The parent as a level".
+ */
 export function mapEntries(
   espalier: Espalier,
   node: TrieNode,
   at: string,
   stopAt: readonly string[] = [],
+  instance: (level: string) => boolean = () => false,
 ): MapEntry[] {
   const entries: MapEntry[] = [];
   const display = new Map<string, string>();
@@ -663,6 +684,10 @@ export function mapEntries(
         : visit.node.declaredLevel !== undefined ? !visit.node.declaredLevel.optional
         : directory || (visit.node.segment.dynamic && visit.node.rule?.module.optional !== false)
           ? null
+        // A refining module demands its file only where its level is an
+        // instance, which an undeclared level is not until it is occupied.
+        : ((level) => level !== null && !instance(level.shown))(undeclaredLevel(espalier, visit.node, absolute))
+          ? false
           : visit.node.rule?.module.optional !== true,
       // The declaration's rank and back-references, as ownership sees them;
       // `path` shows the values a named instance binds.
@@ -718,6 +743,41 @@ function levelSpeakers(espalier: Espalier, directory: string): { real: string[];
   const real: string[] = [];
   for (let depth = parts.length; depth > found.depth; depth -= 1) real.push(parts.slice(0, depth).join("/"));
   return { real, contract: found.contract.join("/") };
+}
+
+/**
+ * The level a directory stands at depth zero of: the nearest directory on its
+ * way that is a level of a contract while being a directory of its own, the
+ * one holding a `[name](0..)` contract or a child leading back with
+ * `{name}(0..)`, reached from there only through directories refining the
+ * contract's. `shown` is its path as the repository holds it. Null for any
+ * other directory. docs/MATCHING.MD "The parent as a level".
+ */
+function levelHolder(espalier: Espalier, directory: string): { node: TrieNode; shown: string } | null {
+  let node = espalier.root;
+  let holder: { node: TrieNode; shown: string } | null = node.levelOf === undefined ? null : { node, shown: "" };
+  const names: string[] = [];
+  for (const part of directory.split("/").filter(Boolean)) {
+    const next = [...node.children.values()].find((child) => child.display === part && isDirectory(child));
+    if (next === undefined) return null;
+    names.push(next.name);
+    if (next.levelOf !== undefined) holder = { node: next, shown: names.join("/") };
+    else if (next.refines === undefined) holder = null;
+    node = next;
+  }
+  return holder;
+}
+
+/**
+ * Whether a refining module's own requiredness waits for its level to be an
+ * instance: it demands its file only there, so where nothing declares the
+ * level, the file may be absent. The level holding it, else null.
+ * docs/MATCHING.MD "The parent as a level".
+ */
+function undeclaredLevel(espalier: Espalier, node: TrieNode, authored: string): { node: TrieNode; shown: string } | null {
+  if (node.refines === undefined || node.rule === null) return null;
+  const holder = levelHolder(espalier, above(authored));
+  return holder === null || holder.node.declaredLevel !== undefined ? null : holder;
 }
 
 /**
@@ -1406,17 +1466,24 @@ function addingInstances(name: string, directory: boolean, abstract: boolean, le
  * and under an abstract contract each instance is declared first.
  * docs/cli/build/README.MD "Recursive directories".
  */
-function addingSteps(name: string, holder: string, abstract: boolean, level: number, zero = false, declared = false): string[] {
+function addingSteps(name: string, holder: string, abstract: boolean, level: number, zero = false, declared = false, requires = true): string[] {
   const where = holder === "" ? "in this project" : `beneath ${codeSpan(`${holder}/`)}`;
   const admitted = zero
     ? `${holder === "" ? "The project root" : codeSpan(`${holder}/`)} is a ${codeSpan(`${name}/`)} level itself${declared ? ", declared an instance of it" : ""}, and a directory at any depth ${where} that the layout does not name is one more.`
     : `A directory at any depth ${where} that the layout does not name is one more ${codeSpan(`${name}/`)} level.`;
-  const complete = "One that holds any of the contract's files is an instance and needs every file the contract requires";
+  // A contract that requires no file gives an instance nothing to complete,
+  // and `create` nothing to write but the directory.
+  const instance = "One that holds any of the contract's files is an instance";
+  const complete = `${instance} and needs every file the contract requires`;
   return [
     `${"#".repeat(level)} Adding new instances`,
     abstract
-      ? `${admitted} ${complete}, and every instance is declared: declare the directory at its own path first, then ${codeSpan("espalier create <directory>/")} writes its files together. An undeclared instance is reported; a directory that only leads to deeper ones needs no declaration. ${HELP_INSTANCES}`
-      : `${admitted} It needs no declaration. ${complete}, so add them together: ${codeSpan("espalier create <directory>/")} writes them. Declaring an instance gives it its own guidance; ${HELP_INSTANCES.toLowerCase()}`,
+      ? requires
+        ? `${admitted} ${complete}, and every instance is declared: declare the directory at its own path first, then ${codeSpan("espalier create <directory>/")} writes its files together. An undeclared instance is reported; a directory that only leads to deeper ones needs no declaration. ${HELP_INSTANCES}`
+        : `${admitted} ${instance}, and every instance is declared at its own path. An undeclared instance is reported; a directory that only leads to deeper ones needs no declaration. ${HELP_INSTANCES}`
+      : requires
+        ? `${admitted} It needs no declaration. ${complete}, so add them together: ${codeSpan("espalier create <directory>/")} writes them. Declaring an instance gives it its own guidance; ${HELP_INSTANCES.toLowerCase()}`
+        : `${admitted} It needs no declaration. ${instance}; none of them is required. Declaring an instance gives it its own guidance; ${HELP_INSTANCES.toLowerCase()}`,
   ];
 }
 
@@ -1612,7 +1679,7 @@ function renderSections(espalier: Espalier, point: Placement, level: number, doc
         }
         if (items.length > 0 || abstract) blocks.push(items.length === 0 ? "No instances are declared yet." : `Concrete instances:\n${items.join("\n")}`);
         if (recursive) {
-          blocks.push(...addingSteps(node!.display, holder, abstract, level + 1, node!.segment.zero === true, declaredLevel));
+          blocks.push(...addingSteps(node!.display, holder, abstract, level + 1, node!.segment.zero === true, declaredLevel, requiresAnything(node!)));
         } else {
           blocks.push(...addingInstances(node!.display, true, abstract, level + 1));
         }
@@ -1634,6 +1701,12 @@ function renderSections(espalier: Espalier, point: Placement, level: number, doc
     const base = inherited ? undefined : section.rule.inherited?.at(-1);
     if (base !== undefined) {
       body.unshift(pointer(`Inherits ${codeSpan(base.pattern)}`, documents, base.pattern, base.module.guidance.trim() !== ""));
+    }
+    // A refining module of an undeclared level is required only once that
+    // level is an instance. docs/MATCHING.MD "The parent as a level".
+    const waiting = node === null || module.optional ? null : undeclaredLevel(espalier, node, section.at);
+    if (waiting !== null) {
+      body.splice(base === undefined ? 0 : 1, 0, `Required when ${waiting.shown === "" ? "the project root" : codeSpan(`${waiting.shown}/`)} holds any of the contract's files.`);
     }
 
     // A section with nothing to say is omitted entirely, along with its
@@ -1828,22 +1901,28 @@ export function marksLegend(entries: readonly MapEntry[], root: Closures = OPEN,
   if (entries.some((entry) => !entry.segment.dynamic && entry.required === true)) {
     sentences.push("❗ marks a named file or directory that must exist; one without it may be absent.");
   }
-  if (entries.some((entry) => entry.segment.repeat === true)) {
-    sentences.push(`🔁 marks a directory pattern that reaches any depth: each directory beneath it that the layout does not name is one more level of it, an instance where it holds the pattern's files and only a path to deeper ones where it does not.`);
-    if (entries.some((entry) => entry.segment.zero === true)) {
-      sentences.push(`One written with ${codeSpan("(0..)")} reaches the directory that holds it too: that directory is a level of it as well as a directory of its own, and the pattern's files may stand in it.`);
-    }
+  // A recursive directory or a way back takes a few sentences each, so the
+  // legend becomes a list, one mark to an item, each without "marks".
+  const recursive = entries.some((entry) => entry.segment.repeat === true);
+  const wayBack = entries.some((entry) => entry.wayBack === true);
+  if (recursive) {
+    const zero = entries.some((entry) => entry.segment.zero === true)
+      ? ` Written with ${codeSpan("(0..)")}, the directory that holds it is a level too, so the contract's files may stand there.`
+      : "";
+    sentences.push(`🔁 marks a contract that repeats at any depth. Every directory beneath it that the layout does not name is one more level of it. A level that holds any of the contract's files is an instance; one that holds none is only a path to deeper levels.${zero}`);
   }
-  if (entries.some((entry) => entry.wayBack === true)) {
-    sentences.push(`🔙 marks a way back: beneath the directory that holds it, a directory none of that directory's own entries names is a level of the recursive pattern it names again, at any depth.`);
-    if (entries.some((entry) => entry.wayBack === true && entry.path.endsWith("(0..)/"))) {
-      sentences.push(`One written with ${codeSpan("(0..)")} makes the directory that holds it a level of that pattern as well, so the pattern's files may stand in it beside its own.`);
-    }
+  if (wayBack) {
+    const zero = entries.some((entry) => entry.wayBack === true && entry.path.endsWith("(0..)/"))
+      ? ` Written with ${codeSpan("(0..)")}, that directory is itself a level as well, so the contract's files may stand in it beside its own.`
+      : "";
+    sentences.push(`🔙 marks where the contract named in braces starts again: in the directory that holds it, a directory the layout does not name is a level of that contract.${zero}`);
   }
   if (entries.some((entry) => entry.segment.dynamic && entry.segment.repeat !== true)) {
     sentences.push(`A count after a pattern, such as ${codeSpan("0+")} or ${codeSpan("1+")}, is the fewest matching names that must exist.`);
   }
-  return sentences.length === 0 ? null : sentences.join(" ");
+  if (sentences.length === 0) return null;
+  if (!recursive && !wayBack) return sentences.join(" ");
+  return sentences.map((sentence) => `- ${sentence.replace(/^(\S+) marks /u, "$1 ")}`).join("\n");
 }
 
 /** `a`, `a and b`, `a, b and c`. */
@@ -1868,9 +1947,11 @@ function directoryProse(espalier: Espalier, point: Placement, documents: Documen
     // The directory holding a `(0..)` contract, declared an instance of it.
     // docs/cli/build/README.MD "Recursive directories".
     const contract = codeSpan(`${[point.at, zero.display].filter(Boolean).join("/")}/`);
+    // A contract that requires no file adds nothing for it to hold.
+    const requires = requiresAnything(zero);
     blocks.push(declaredLevel.optional
-      ? `An instance of ${contract} at depth zero, declared optional: it may be absent, and once it exists it holds every file the contract requires, beside its own.`
-      : `An instance of ${contract} at depth zero, declared: it must exist and hold every file the contract requires, beside its own.`);
+      ? `An instance of ${contract} at depth zero, declared optional: it may be absent${requires ? ", and once it exists it holds every file the contract requires, beside its own" : ""}.`
+      : `An instance of ${contract} at depth zero, declared: it must exist${requires ? " and hold every file the contract requires, beside its own" : ""}.`);
   } else if (step?.child !== undefined) {
     // One of a contract's children that leads back, at its real path.
     // docs/cli/build/README.MD "Recursive directories".

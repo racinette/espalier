@@ -17,7 +17,8 @@ Every endpoint is a directory of its own.
        │
        └─ schema.ts ❗   the request schema
 
-❗ marks a named file or directory that must exist; one without it may be absent. 🔁 marks a directory pattern that reaches any depth: each directory beneath it that the layout does not name is one more level of it, an instance where it holds the pattern's files and only a path to deeper ones where it does not.
+- ❗ a named file or directory that must exist; one without it may be absent.
+- 🔁 a contract that repeats at any depth. Every directory beneath it that the layout does not name is one more level of it. A level that holds any of the contract's files is an instance; one that holds none is only a path to deeper levels.
 
 ## `[segment]+/` — an endpoint
 
