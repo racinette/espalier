@@ -55,6 +55,8 @@ guidance stays at the static prefix; `fold` may move it upward. See
 | `src/clients/[provider]/handlers/webhook.ts` | `src/clients/` |
 | `backend/[...path]/no-fetch.ts` | `backend/` |
 | `[...path]/no-as-any.{ts,tsx}` | root |
+| `routes/[segment]+/route.ts` | `routes/` |
+| `routes/[segment]+/[...path]/endpoint` | `routes/` |
 
 Constraints are not a special case. A recursive placeholder is just a dynamic segment that truncates the prefix.
 
@@ -127,7 +129,7 @@ node prose                    the rendered ESPALIER.mjs guidance
 ## Governed elsewhere         child espaliers below this point, when any
 ## `<path>` — <description>   one per structural rule placed here
 ### `<instance>` — …          one per declared instance of that contract
-### Adding new instances      closes a contract that has instances or is abstract
+### Adding new instances      closes a contract that has instances, is abstract or is recursive
 ### Together, by … — …        one per grouping of that rule with something to say
 #### `<group>` — …             one per declared group of that grouping
 #### Adding new groups         closes a grouping that has declared groups or is abstract
@@ -260,7 +262,8 @@ document uses, its headings' included:
 | 📪 📬 | a seal begins, or ends: no file joins or leaves a sealed collection; see [LOCKS.MD](../../LOCKS.MD#sealed-collections) |
 | 📋 | an abstract contract: every match must be declared in the espalier, and an undeclared one is reported |
 | ❗ | a named file or named directory instance that must exist |
-| `0+`, `1+`, `3+` | on a pattern, the fewest matching names that must exist |
+| 🔁 | a [recursive directory](../../MATCHING.MD#recursive-directories), which reaches any depth |
+| `0+`, `1+`, `3+` | on any other pattern, the fewest matching names that must exist |
 
 **❗ marks what must exist, and its absence on a named file means it may be
 absent.** Every static and resolved leaf the espalier names is one or the
@@ -277,6 +280,13 @@ toward their base collections; independent static siblings do not. These
 counts preserve the restrictions expressed by the pattern; none promises that
 an arbitrary name is accepted. On a 📋 contract the count is of declared
 members, since an undeclared match is reported rather than accepted.
+
+**A recursive directory carries 🔁 and no count.** `[segment]+/ 🔁` reaches
+any depth, and its instances are counted at no one level. The legend says it
+once: each directory beneath it that the layout does not name is one more
+level of it, an instance where it holds the pattern's files and only a path to
+deeper ones where it does not. Its files carry ❗ as in any directory
+contract, read as required in an instance.
 
 **A lock, freeze or seal is marked where it begins and where it ends**, never
 on what merely continues it, which is how they apply: a module takes its
@@ -621,6 +631,70 @@ here." The contract is named by its path from the repository root. When there
 is no guidance to point to, the sentence ends after the name: "An instance of
 `[group]/`." When the guidance is in the same document, as after folding, it
 says "in this document".
+
+### Recursive directories
+
+A [recursive directory](../../MATCHING.MD#recursive-directories) is stated
+once, in the document of the directory that holds it: the map draws it with
+its files, and it always has a section, which closes by saying how a directory
+joins it. Its declared instances are listed in the section by their path:
+
+```markdown
+## `[segment]+/` — an endpoint
+
+An endpoint validates with its schema before it queries.
+
+Concrete instances:
+- `markets/[address]/candles/` — candles for one market, in `markets/[address]/candles/AGENTS.MD`
+
+### Adding new instances
+
+A directory at any depth beneath `routes/` that the layout does not name is one more `[segment]+/` level. It needs no declaration. One that holds any of the contract's files is an instance and needs every file the contract requires, so add them together: `espalier create <directory>/` writes them. Declaring an instance gives it its own guidance; see `espalier help instances`.
+```
+
+Under an abstract contract the closing sub-section reads: "… is one more
+`[segment]+/` level. One that holds any of the contract's files is an instance
+and needs every file the contract requires, and every instance is declared:
+declare the directory at its own path first, then `espalier create
+<directory>/` writes its files together. An undeclared instance is reported; a
+directory that only leads to deeper ones needs no declaration. See `espalier
+help instances`." With no instance declared, "No instances are declared yet."
+stands in place of the list. A contract that is not abstract and has no
+declared instance has no list.
+
+A [declared instance](../../INSTANCES.MD#declaring-an-instance-at-depth) gets
+a document at its repository path, and so does a
+[path directory](../../INSTANCES.MD#directories-on-the-way) whose directory
+module gives it one. Each opens by naming the contract and the document that
+states its guidance, and says what lies inside it:
+
+```markdown
+An instance of `routes/[segment]+/`, whose guidance in `../../../AGENTS.MD` applies here.
+
+Each directory inside it that the layout does not name is one more level of `routes/[segment]+/`, an instance where it holds the contract's files.
+```
+
+```markdown
+A path directory of `routes/[segment]+/`, whose guidance is in `../AGENTS.MD`. It requires nothing, and is an instance only where it holds the contract's files.
+```
+
+Folding decides placement as for any other document. A
+[constraint beneath the contract](../../MATCHING.MD#constraints-beneath-the-contract)
+is placed in the contract's document, and its selection sentence says it
+applies within an instance; an aggregate's adds that it applies to each
+instance separately:
+
+```markdown
+### endpoint — queries read what the schema admits
+
+Together, paths matching `queries.ts` or `schema.ts` within one instance of
+`routes/[segment]+/` must follow this rule. It applies to each instance
+separately, and an instance nested in another is checked on its own.
+```
+
+A per-file constraint reads "Each file with exactly `.ts` as its extension
+within an instance of `routes/[segment]+/` must follow this rule." Its
+`targets` are shown relative to the instance.
 
 ### Stated once
 

@@ -1,0 +1,255 @@
+{
+  "exit": 0,
+  "issues": [
+    {
+      "path": "routes/markets/btc/",
+      "code": "ran_endpoint",
+      "severity": "info",
+      "message": "routes/markets/btc/components/chart.ts routes/markets/btc/queries.ts routes/markets/btc/schema.ts",
+      "metadata": {
+        "patterns": [
+          "routes/markets/btc/components/*.ts",
+          "routes/markets/btc/queries.ts",
+          "routes/markets/btc/schema.ts"
+        ]
+      }
+    },
+    {
+      "path": "routes/markets/btc/trades/",
+      "code": "ran_endpoint",
+      "severity": "info",
+      "message": "routes/markets/btc/trades/queries.ts routes/markets/btc/trades/schema.ts"
+    },
+    {
+      "path": "routes/referrals/",
+      "code": "ran_endpoint",
+      "severity": "info",
+      "message": "routes/referrals/queries.ts routes/referrals/schema.ts"
+    },
+    {
+      "path": "routes/referrals/hops/",
+      "code": "ran_endpoint",
+      "severity": "info",
+      "message": "routes/referrals/hops/queries.ts routes/referrals/hops/schema.ts"
+    },
+    {
+      "path": "routes/markets/btc/route.ts",
+      "code": "ran_captures",
+      "severity": "info",
+      "message": "{\"segment\":[\"markets\",\"btc\"],\"path\":[]}",
+      "captures": {
+        "segment": [
+          "markets",
+          "btc"
+        ],
+        "path": []
+      }
+    },
+    {
+      "path": "routes/markets/btc/components/chart.ts",
+      "code": "ran_captures",
+      "severity": "info",
+      "message": "{\"segment\":[\"markets\",\"btc\"],\"path\":[\"components\"]}"
+    },
+    {
+      "path": "routes/markets/btc/trades/route.ts",
+      "code": "ran_captures",
+      "severity": "info",
+      "message": "{\"segment\":[\"markets\",\"btc\",\"trades\"],\"path\":[]}"
+    },
+    {
+      "path": "routes/referrals/route.ts",
+      "code": "ran_captures",
+      "severity": "info",
+      "message": "{\"segment\":[\"referrals\"],\"path\":[]}"
+    },
+    {
+      "path": "routes/referrals/hops/route.ts",
+      "code": "ran_captures",
+      "severity": "info",
+      "message": "{\"segment\":[\"referrals\",\"hops\"],\"path\":[]}"
+    },
+    {
+      "path": "routes/markets/btc/components/chart.ts",
+      "code": "ran_above",
+      "severity": "info",
+      "message": "{\"path\":[\"markets\",\"btc\",\"components\"]}"
+    }
+  ],
+  "again": {
+    "delete": [
+      "routes/referrals/queries.ts",
+      "routes/referrals/route.ts",
+      "routes/referrals/schema.ts"
+    ],
+    "exit": 1,
+    "issues": [
+      {
+        "path": "routes/markets/btc/",
+        "code": "ran_endpoint",
+        "severity": "info",
+        "message": "routes/markets/btc/components/chart.ts routes/markets/btc/queries.ts routes/markets/btc/schema.ts",
+        "metadata": {
+          "patterns": [
+            "routes/markets/btc/components/*.ts",
+            "routes/markets/btc/queries.ts",
+            "routes/markets/btc/schema.ts"
+          ]
+        }
+      },
+      {
+        "path": "routes/markets/btc/trades/",
+        "code": "ran_endpoint",
+        "severity": "info",
+        "message": "routes/markets/btc/trades/queries.ts routes/markets/btc/trades/schema.ts"
+      },
+      {
+        "path": "routes/referrals/hops/",
+        "code": "ran_endpoint",
+        "severity": "info",
+        "message": "routes/referrals/hops/queries.ts routes/referrals/hops/schema.ts"
+      },
+      {
+        "path": "routes/markets/btc/route.ts",
+        "code": "ran_captures",
+        "severity": "info",
+        "message": "{\"segment\":[\"markets\",\"btc\"],\"path\":[]}",
+        "captures": {
+          "segment": [
+            "markets",
+            "btc"
+          ],
+          "path": []
+        }
+      },
+      {
+        "path": "routes/markets/btc/components/chart.ts",
+        "code": "ran_captures",
+        "severity": "info",
+        "message": "{\"segment\":[\"markets\",\"btc\"],\"path\":[\"components\"]}"
+      },
+      {
+        "path": "routes/markets/btc/trades/route.ts",
+        "code": "ran_captures",
+        "severity": "info",
+        "message": "{\"segment\":[\"markets\",\"btc\",\"trades\"],\"path\":[]}"
+      },
+      {
+        "path": "routes/referrals/hops/route.ts",
+        "code": "ran_captures",
+        "severity": "info",
+        "message": "{\"segment\":[\"referrals\",\"hops\"],\"path\":[]}"
+      },
+      {
+        "path": "routes/markets/btc/components/chart.ts",
+        "code": "ran_above",
+        "severity": "info",
+        "message": "{\"path\":[\"markets\",\"btc\",\"components\"]}"
+      },
+      {
+        "path": "routes/referrals/",
+        "code": "ran_endpoint",
+        "severity": "info",
+        "message": ""
+      },
+      {
+        "path": "routes/referrals/queries.ts",
+        "code": "missing_required_file"
+      },
+      {
+        "path": "routes/referrals/route.ts",
+        "code": "missing_required_file"
+      },
+      {
+        "path": "routes/referrals/schema.ts",
+        "code": "missing_required_file"
+      }
+    ]
+  },
+  "explain": {
+    "routes/markets/btc/components/chart.ts": {
+      "exit": 0,
+      "object": {
+        "rule": "routes/[segment]+/components/[name].ts.mjs",
+        "captures": {
+          "segment": [
+            "markets",
+            "btc"
+          ],
+          "name": "chart"
+        },
+        "constraints": [
+          {
+            "rule": "routes/[...path]/above.mjs",
+            "captures": {
+              "path": [
+                "markets",
+                "btc",
+                "components"
+              ]
+            }
+          },
+          {
+            "rule": "routes/[segment]+/[...path]/captures.mjs",
+            "captures": {
+              "segment": [
+                "markets",
+                "btc"
+              ],
+              "path": [
+                "components"
+              ]
+            }
+          },
+          {
+            "rule": "routes/[segment]+/[...path]/endpoint.mjs",
+            "captures": {
+              "segment": [
+                "markets",
+                "btc"
+              ],
+              "path": [
+                "components"
+              ]
+            },
+            "aggregate": true
+          }
+        ]
+      }
+    },
+    "routes/markets/btc/trades/route.ts": {
+      "exit": 0,
+      "object": {
+        "rule": "routes/[segment]+/route.ts.mjs",
+        "constraints": [
+          {
+            "rule": "routes/[segment]+/[...path]/captures.mjs",
+            "captures": {
+              "segment": [
+                "markets",
+                "btc",
+                "trades"
+              ],
+              "path": []
+            }
+          }
+        ]
+      }
+    }
+  },
+  "ownership": {
+    "routes/markets/btc/components/chart.ts": "routes/[segment]+/components/[name].ts.mjs",
+    "routes/markets/btc/queries.ts": "routes/[segment]+/queries.ts.mjs",
+    "routes/markets/btc/route.ts": "routes/[segment]+/route.ts.mjs",
+    "routes/markets/btc/schema.ts": "routes/[segment]+/schema.ts.mjs",
+    "routes/markets/btc/trades/queries.ts": "routes/[segment]+/queries.ts.mjs",
+    "routes/markets/btc/trades/route.ts": "routes/[segment]+/route.ts.mjs",
+    "routes/markets/btc/trades/schema.ts": "routes/[segment]+/schema.ts.mjs",
+    "routes/referrals/hops/queries.ts": "routes/[segment]+/queries.ts.mjs",
+    "routes/referrals/hops/route.ts": "routes/[segment]+/route.ts.mjs",
+    "routes/referrals/hops/schema.ts": "routes/[segment]+/schema.ts.mjs",
+    "routes/referrals/queries.ts": "routes/[segment]+/queries.ts.mjs",
+    "routes/referrals/route.ts": "routes/[segment]+/route.ts.mjs",
+    "routes/referrals/schema.ts": "routes/[segment]+/schema.ts.mjs"
+  }
+}

@@ -5,7 +5,7 @@
 // exactly what `--format jsonl` emits; nothing is computed for one format that
 // the other does not get.
 
-import type { CaptureValue } from "./match.js";
+import type { CaptureValue, RecursiveStep } from "./match.js";
 import { drawMap, marksLegend, maskLegend, type MapEntry, readInside } from "./render.js";
 
 /** Descriptions align here, on every line that has one. */
@@ -79,6 +79,8 @@ export interface PrefixAnswer {
   body: string;
   /** For a named instance directory, its contract, e.g. \`[group]/\`; its guidance is the contract's to state. */
   instanceOf?: string;
+  /** Beneath a recursive contract: the contract, and whether this is an instance or a path directory. */
+  recursive?: RecursiveStep;
   /** The directory is locked, and which module's export decided it. docs/LOCKS.MD. */
   locked?: true;
   lockedBy?: string;
@@ -118,6 +120,8 @@ export interface OwnedAnswer {
   path: string;
   /** The espalier that answered, or null for the one the command loaded. */
   espalier?: string | null;
+  /** Beneath a recursive contract: the contract, the instance the file occupies, and what declares it. */
+  recursive?: RecursiveStep;
   rule: string;
   pattern: string;
   captures: Record<string, CaptureValue>;
@@ -297,6 +301,21 @@ function constraintBlocks(
   return blocks;
 }
 
+/**
+ * Whether a directory beneath a recursive contract is an instance of it, and
+ * what makes it one, or a path directory. docs/cli/explain/README.MD "A prefix".
+ */
+function stepLine(step: RecursiveStep, prefix: string): string {
+  if (step.instance === null) {
+    return `A path directory of ${step.contract}: it requires nothing, and becomes an instance once it holds one of the contract's files, which then needs every file the contract requires.`;
+  }
+  const own = step.instance === prefix;
+  const why = step.declaredBy !== null ? `declared in ${step.declaredBy}` : "occupied by the contract's files";
+  return own
+    ? `An instance of ${step.contract}, ${why}.`
+    : `Inside the instance ${step.instance} of ${step.contract}, ${why}.`;
+}
+
 export function renderExplanation(answer: Explanation, concise = false): string {
   const blocks: string[] = [];
 
@@ -312,7 +331,8 @@ export function renderExplanation(answer: Explanation, concise = false): string 
     const shown = answer.prefix === "" ? "./" : answer.prefix;
     blocks.push(head(shown, answer.description));
     if (answeredBy !== null) blocks.push(answeredBy);
-    if (answer.instanceOf !== undefined) blocks.push(`  An instance of ${answer.instanceOf}`);
+    if (answer.recursive !== undefined) blocks.push(wrap(stepLine(answer.recursive, answer.prefix)));
+    else if (answer.instanceOf !== undefined) blocks.push(`  An instance of ${answer.instanceOf}`);
     const protectedBy = labelled(protections(answer)).lines;
     if (protectedBy.length > 0) blocks.push(protectedBy.join("\n"));
     if (!concise && answer.body !== "") blocks.push(answer.body);
@@ -403,6 +423,9 @@ export function renderExplanation(answer: Explanation, concise = false): string 
   if (answeredBy !== null) blocks.push(answeredBy);
   const owner = labelled([
     ["Owned by", answer.rule.replace(/\.mjs$/, "")],
+    answer.recursive?.instance != null
+      ? ["Instance", `${answer.recursive.instance}${answer.recursive.declaredBy === null ? "" : `, declared in ${answer.recursive.declaredBy}`}`]
+      : null,
     answer.abstract === true ? ["Undeclared", "the contract is abstract; declare this path, or see `espalier help instances`"] : null,
     ...protections(answer),
   ]);

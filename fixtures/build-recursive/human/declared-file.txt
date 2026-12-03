@@ -1,0 +1,10 @@
+routes/markets/[address]/candles/route.ts  the handler
+
+  Owned by  routes/[segment]+/route.ts
+            segment = [markets, [address], candles]
+  Instance  routes/markets/[address]/candles/, declared in routes/markets/'[address]'/candles/ESPALIER.mjs
+
+── Constraints applying to routes/markets/[address]/candles/route.ts ─
+
+  no-fetch                               routes/*/**/*.ts
+    Endpoints call services, never `fetch`.

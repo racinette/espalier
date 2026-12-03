@@ -550,7 +550,9 @@ export const targets = ["*/queries.sql"];
 ```
 
 The selector patterns are relative to the compiled prefix **before** the
-recursive placeholder, taken from directory segments. They form a positive
+recursive placeholder, taken from directory segments. Beneath a
+[recursive directory](#constraints-beneath-the-contract) that prefix is the
+instance's own directory. They form a positive
 union and intersect the directory pattern. A filename extension selects the
 complete extension exactly; a target glob such as `**/*.ts` also matches
 `foo.d.ts`. Generated guidance distinguishes these forms. Neither form can
@@ -563,6 +565,7 @@ not move the selector origin.
 backend/[...path]/registry.mjs             origin is backend/
 src/[area]/[...path]/registry.mjs           origin is src/*/
 backend/[...path]/handlers/registry.mjs    origin is backend/
+routes/[segment]+/[...path]/registry.mjs   origin is each instance, such as routes/markets/btc/
 ```
 
 Trailing directory segments stay in candidate matching, not in the origin.
@@ -881,8 +884,10 @@ placeholder that fills the segment, such as `[name](2..4)`, is
 `malformed_placeholder`, and so is `[name](0..)`.
 
 A path holds at most one `[name]+`, and a directory holds at most one
-recursive directory; either excess is `multiple_recursive_placeholders`, and
-so is a `[...name]` in the same path as `[name]+`.
+recursive directory; either excess is `multiple_recursive_placeholders`. A
+constraint's `[...name]` may follow `[name]+` in its path, and a `[...name]`
+before it is `multiple_recursive_placeholders` too; see
+[Constraints beneath the contract](#constraints-beneath-the-contract).
 
 ### The array capture
 
@@ -969,6 +974,59 @@ have all four, and `routes/referrals/hops/route.ts` makes `hops/` an instance
 of its own that must have all four too. A contract whose leaves are all
 optional requires nothing anywhere.
 
+### Constraints beneath the contract
+
+A constraint above the contract, such as `routes/[...path]/no-fetch.ts.mjs`,
+reaches every file under `routes/` that has an owner and treats them as one
+set. A constraint placed beneath the contract is scoped to one instance:
+
+```text
+espalier/routes/
+  [segment]+/
+    schema.ts.mjs
+    queries.ts.mjs
+    components/
+      [name].ts.mjs
+    [...path]/
+      endpoint.mjs            aggregate = true, targets = ["schema.ts", "queries.ts"]
+```
+
+Its reach is the instance's own files: those the contract owns in that
+directory and in the contract's own subdirectories, which `[...path]` spans.
+It does not reach through a further step, so a nested instance's files belong
+to the nested instance alone. This is the set of files that occupy the
+directory, selected further by the constraint's extension or `targets`.
+
+- A per-file constraint runs once on each selected file. Its captures are
+  those of its path before `[name]+`, the instance's steps as the `[name]+`
+  array, and the directories within the instance as the `[...name]` array:
+  `routes/markets/btc/components/chart.ts` under
+  `routes/[segment]+/[...path]/` gives `segment: ["markets", "btc"]` and
+  `path: ["components"]`. Every owned file belongs to one instance, so no file
+  is visited twice.
+- An aggregate runs once per instance, with that instance's selected files.
+  The check above compares one endpoint's `queries.ts` with its `schema.ts`,
+  and runs again for `referrals/` and for `referrals/hops/`.
+- `targets` are relative to the instance's directory, followed by any
+  segments between `[name]+` and `[...name]`: for `routes/markets/btc/`,
+  `schema.ts` selects `routes/markets/btc/schema.ts`.
+- A path directory is not an instance and gets no run. A
+  [declared instance](INSTANCES.MD#declaring-an-instance-at-depth) is an
+  instance, so an aggregate runs there once it holds anything, even when none
+  of its own files are selected.
+
+The path before `[name]+` is matched against the repository directory that
+holds the contract the file was owned through, so a constraint reaches only
+files whose walk went through a recursive directory standing where its
+`[name]+` does. Everything else about a constraint holds: it runs only on
+owned files, it requires nothing, and it takes no part in ownership.
+
+`[...name]` stands beneath the contract and never above it in the same path:
+`routes/[...path]/[segment]+/endpoint.mjs` is
+`multiple_recursive_placeholders`. The contract is a structural node at a
+fixed place, and a constraint that skipped directories to reach it would have
+to find it by searching.
+
 ### What is not supported
 
 These forms are rejected when the espalier compiles:
@@ -983,8 +1041,6 @@ These forms are rejected when the espalier compiles:
 - A directory module inside the contract for a directory it declares nothing
   in: `invalid_instance`. A directory the contract reaches is described at its
   own path, beside the contract.
-- A `[...name]` in the same path as `[name]+`:
-  `multiple_recursive_placeholders`.
 
 What a declaration at depth may not do is in
 [Declaring an instance at depth](INSTANCES.MD#declaring-an-instance-at-depth).

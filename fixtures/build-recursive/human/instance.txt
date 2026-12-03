@@ -1,0 +1,41 @@
+routes/orders/history/                   an endpoint
+
+  An instance of routes/[segment]+/, occupied by the contract's files.
+
+An endpoint validates with its schema before it queries.
+
+  Declared here:
+    ├─ queries.ts ❗  the database queries
+    │
+    ├─ route.ts ❗    the handler
+    │
+    └─ schema.ts ❗   the request schema
+
+  ❗ marks a named file or directory that must exist; one without it may be
+  absent.
+
+  Every path under routes/orders/history/ must fit the project layout or a
+  documented repository-specific purpose.
+
+── routes/orders/history/queries.ts ──────────────────────────────────
+
+  the database queries
+
+── routes/orders/history/route.ts ────────────────────────────────────
+
+  the handler
+
+── routes/orders/history/schema.ts ───────────────────────────────────
+
+  the request schema
+
+  Guidance
+    Export one zod schema named `Request`.
+
+── Constraints applying under routes/orders/history/ ─────────────────
+
+  endpoint                               routes/*/**/queries.ts, routes/*/**/schema.ts
+    Every field a query reads is a field of `Request`.
+
+  no-fetch                               routes/*/**/*.ts
+    Endpoints call services, never `fetch`.

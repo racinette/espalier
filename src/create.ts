@@ -13,6 +13,7 @@ import { OperationalError, fail } from "./errors.js";
 import {
   isDirectoryOwnership,
   isOwnership,
+  recursiveStep,
   requirements,
   type RequiredCollection,
   resolveDirectory,
@@ -110,6 +111,7 @@ function templateHelp(
   description: string,
   schema: TemplateSchema | null,
   implicit: boolean,
+  instance: string[] = [],
 ): string {
   const lines = [
     "Usage:",
@@ -123,6 +125,7 @@ function templateHelp(
     "",
     "Owned by:",
     `  ${owner} — ${description}`,
+    ...instance,
   ];
   const entries = schema === null ? [] : Object.entries(schema);
   const invocation = schema === null ? null : exampleInvocation(target, schema);
@@ -160,6 +163,7 @@ function directoryHelp(
   collections: RequiredCollection[],
   optional: DirectoryFile[],
   selection: string[],
+  instance: string[] = [],
 ): string {
   const schemas = files.filter(
     (file) =>
@@ -177,6 +181,7 @@ function directoryHelp(
     "",
     "Directory:",
     `  ${owner}/ — ${description}`,
+    ...instance,
     "",
     selection.length === 0 ? "Required files:" : "Included files (required and selected):",
   ];
@@ -370,6 +375,7 @@ async function createFile(
   owner: Ownership,
   args: string[],
   reporter: Reporter,
+  repository: Repository,
 ): Promise<number> {
   const template = owner.rule.module.template;
 
@@ -387,6 +393,7 @@ async function createFile(
         owner.rule.module.description ?? "the requested file",
         template?.schema ?? null,
         template === null,
+        owner.instance === undefined ? [] : fileInstance(repository, owner.instance),
       ),
     );
     return 0;
@@ -501,6 +508,7 @@ async function createDirectory(
         requirements(directory.node, "", directory.captures, new Set([...selections].map(file => target === "" ? file : file.slice(target.length + 1)))).collections,
         optional,
         selection,
+        directory.instance === target ? directoryInstance(repository, target) : [],
       ),
     );
     return 0;
@@ -643,7 +651,7 @@ export async function create(options: CreateOptions, reporter: Reporter): Promis
         excludedBy: excluded,
       });
     }
-    return await createFile(absolute, target, displayTarget, fileOwner, options.args, reporter);
+    return await createFile(absolute, target, displayTarget, fileOwner, options.args, reporter, repository);
   }
 
   if (directory !== null) {
@@ -684,6 +692,33 @@ export async function create(options: CreateOptions, reporter: Reporter): Promis
     recognized: recognition.recognized,
     declared: recognition.declared,
   });
+}
+
+/**
+ * What a file beneath a recursive directory makes of its directory: an
+ * instance that needs every file the contract requires. docs/cli/create/README.MD
+ * "Beneath a recursive directory".
+ */
+function fileInstance(repository: Repository, instance: string): string[] {
+  const step = recursiveStep(repository.espalier, instance, repository.visible);
+  if (step === null) return [];
+  if (step.instance !== null) {
+    return [`  in ${instance}/, an instance of ${step.contract}${step.declaredBy === null ? "" : `, declared in ${repository.config.espalierRoot}/${step.declaredBy}`}`];
+  }
+  return [
+    `  in ${instance}/, which this file makes an instance of ${step.contract};`,
+    "  an instance needs every file the contract requires, and",
+    `  \`espalier create ${instance}/\` writes them together`,
+  ];
+}
+
+/** A directory beneath a recursive directory is created as an instance of it. */
+function directoryInstance(repository: Repository, target: string): string[] {
+  const step = recursiveStep(repository.espalier, target, repository.visible);
+  if (step === null) return [];
+  return [step.declaredBy === null
+    ? `  a level of ${step.contract}, created as an instance of it`
+    : `  an instance of ${step.contract}, declared in ${repository.config.espalierRoot}/${step.declaredBy}`];
 }
 
 function templateCaptures(rule: Ownership["rule"], target: string, captures: Ownership["captures"]): Ownership["captures"] {

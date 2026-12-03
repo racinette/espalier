@@ -186,7 +186,8 @@ Such a module declares no membership. The directory is not required, it is an
 instance only when the contract's files occupy it, and under an abstract
 contract an occupied one is still undeclared. `optional` or `abstract` on it
 is `malformed_node_description`. Its document, when it has one, opens by
-naming the contract.
+naming it a path directory of the contract and the document that states the
+contract's guidance.
 
 Every directory on the way must be a step of the contract, so each of these is
 `invalid_instance`:

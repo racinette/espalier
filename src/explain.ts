@@ -18,11 +18,12 @@ import {
   type Seal,
   structuralChecks,
   isOwnership,
+  recursiveStep,
   resolveDirectory,
   type Recognition,
 } from "./match.js";
 import type { Reporter } from "./output.js";
-import { closedSet, constraintGroups, mapEntries, requiredUnder, subtree } from "./render.js";
+import { closedSet, constraintGroups, mapEntries, requiredUnder, subtree, type MapEntry } from "./render.js";
 import { delegated } from "./nested.js";
 import { open } from "./repository.js";
 import type { CaptureValue } from "./pattern.js";
@@ -90,10 +91,13 @@ export async function explain(options: ExplainOptions, reporter: Reporter): Prom
   // where nothing answers it: a name the espalier declares as a file is not a
   // directory, and reporting its rule would answer something else.
   const spelled = options.target.endsWith("/") || options.target === "." || target === "";
-  // Beneath a recursive directory every name is one more step, so a file
-  // there that nothing owns is still a file, not a directory.
+  // Beneath a recursive directory every name is one more step, so a name the
+  // rule tree does not give is a directory only where one is: a file there
+  // that nothing owns, or one not written yet, is still a file.
+  const anonymous = found !== null && found.instance !== undefined && found.node.segment.repeat === true;
   const asPrefix = spelled || (found !== null && !isOwnership(repository.resolve(target))
-    && !(found.instance !== undefined && repository.visibleSet.has(target)));
+    && !(found.instance !== undefined && repository.visibleSet.has(target))
+    && !(anonymous && !repository.visible.some((candidate) => candidate.startsWith(`${target}/`))));
 
   // Exclusion is checked before declaration for a prefix exactly as it is for a
   // path below, so the two forms of one question cannot give two answers.
@@ -135,6 +139,22 @@ export async function explain(options: ExplainOptions, reporter: Reporter): Prom
 
     const prefix = target === "" ? "" : `${target}/`;
     const doc = espalier.nodes.get(found.path);
+    // Beneath a recursive contract, a path directory requires nothing: the
+    // contract's files are required only in an instance, and a step the rule
+    // tree names below is an instance or not on its own. docs/MATCHING.MD
+    // "Instances are occupied directories".
+    const step = found.instance === undefined ? null : recursiveStep(espalier, target, repository.visible);
+    const instances = new Map<string, boolean>();
+    const inInstance = (file: string): boolean => {
+      if (step === null) return true;
+      const directory = path.posix.dirname(file);
+      let known = instances.get(directory);
+      if (known === undefined) {
+        known = recursiveStep(espalier, directory, repository.visible)?.instance !== null;
+        instances.set(directory, known);
+      }
+      return known;
+    };
     const required = new Set(requiredUnder(found.node));
 
     const rules: RuleAnswer[] = [...subtree(found.node)]
@@ -151,7 +171,7 @@ export async function explain(options: ExplainOptions, reporter: Reporter): Prom
         description: visit.node.rule!.module.description,
         guidance: visit.node.rule!.module.guidance.trim(),
         referenceImplementation: visit.node.rule!.module.referenceImplementation,
-        required: required.has(visit.at),
+        required: required.has(visit.at) && inInstance(`${prefix}${visit.shown}`),
         ...((groups) => groups.length > 0 ? { groups: groups.map(({ grouping, members, guidance, abstract, sealed }) => ({
           name: grouping.name, by: grouping.by, description: grouping.description, guidance,
           ...(abstract ? { abstract: true as const } : {}),
@@ -168,12 +188,14 @@ export async function explain(options: ExplainOptions, reporter: Reporter): Prom
       description: doc?.description ?? null,
       body: doc?.body ?? "",
       ...(doc?.instanceOf === undefined ? {} : { instanceOf: `${espalier.steps.get(found.path)?.contract ?? path.posix.normalize(path.posix.join(found.path, doc.instanceOf))}/` }),
+      ...(step === null ? {} : { recursive: step }),
       ...lockAnswer(directoryLock(espalier.nodes, found.path)),
       ...frozenAnswer((({ frozen, by }) => ({ locked: frozen, by }))(directoryFreeze(espalier, target))),
       ...sealedAnswer(directorySeals(espalier, prefix)),
       captures: found.captures,
       rules,
-      map: mapEntries(espalier, found.node, found.path),
+      map: mapEntries(espalier, found.node, found.path).map((entry) =>
+        entry.required !== true || entry.path.endsWith("/") || inInstance(`${prefix}${entry.path}`) ? entry : relaxed(entry)),
       closedSet: closedSet(target),
       // Named for the reason a generated document names them: the sentence
       // above is absolute, and a boundary the reader can see has to be one the
@@ -232,7 +254,7 @@ export async function explain(options: ExplainOptions, reporter: Reporter): Prom
   const constraints: ConstraintAnswer[] = [];
   for (const { members, prefix: _prefix, aggregate, targets, ...summary } of groups) {
     for (const member of members) {
-      const captures = admitConstraint(member, target);
+      const captures = admitConstraint(member, target, owner);
       if (captures === null) continue;
       constraints.push({
         ...summary,
@@ -264,10 +286,14 @@ export async function explain(options: ExplainOptions, reporter: Reporter): Prom
     ...(declared === undefined ? {} : { instance: declaredAnswer(declared) }),
   }));
 
+  // The instance a file beneath a recursive contract occupies, and what declares it.
+  const step = owner.instance === undefined ? null : recursiveStep(espalier, owner.instance, repository.visible);
+
   reporter.explanation({
     kind: "explanation",
     espalier: null,
     path: target,
+    ...(step === null ? {} : { recursive: step }),
     ...(owner.rule.inherited?.length ? { inherited: structuralChecks(owner.rule, target, owner.captures).slice(0, -1).map(({ rule, captures }) => ({
       rule: rule.modulePath, pattern: rule.pattern, captures, guidance: rule.module.guidance.trim(), description: rule.module.description,
     })) } : {}),
@@ -286,6 +312,14 @@ export async function explain(options: ExplainOptions, reporter: Reporter): Prom
   });
 
   return 0;
+}
+
+/**
+ * A map entry in a path directory: drawn as the contract declares it, and not
+ * required there, since only an instance requires the contract's files.
+ */
+function relaxed(entry: MapEntry): MapEntry {
+  return { ...entry, required: entry.segment.dynamic ? null : false };
 }
 
 /**

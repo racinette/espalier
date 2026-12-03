@@ -109,7 +109,41 @@ a directory no declaration names is refused the same way, and the module to
 write has each bracketed directory on the way in quotes.
 
 A file whose group an abstract grouping has not declared is refused the same
-way, naming the module that declares the group. Once that module exists,
+way, naming the module that declares the group.
+
+## Beneath a recursive directory
+
+A file a [recursive directory](../../MATCHING.MD#recursive-directories) owns
+takes the array capture from its path, and its template receives it in
+`captures`: `routes/markets/btc/route.ts` under `routes/[segment]+/route.ts`
+gives `segment: ["markets", "btc"]`. A directory at any depth the steps
+reach, a new one included, is created as an instance: every file the
+contract requires there is written together, so an instance is never created
+in part, and nothing is written for the directories on the way. A
+[declared instance](../../INSTANCES.MD#declaring-an-instance-at-depth) is
+created the same way.
+
+File help names the instance the file is in. When the contract's files do not
+occupy that directory yet, it says the file makes it an instance, which then
+needs every file the contract requires, and names the directory command that
+writes them together:
+
+```text
+Owned by:
+  routes/[segment]+/route.ts — the route
+  in routes/orders/history/, which this file makes an instance of routes/[segment]+/;
+  an instance needs every file the contract requires, and
+  `espalier create routes/orders/history/` writes them together
+```
+
+Directory help names the contract's directory as the structural directory,
+and says the target is created as an instance of it, or is a declared one:
+
+```text
+Directory:
+  routes/[segment]+/ — an endpoint
+  a level of routes/[segment]+/, created as an instance of it
+``` Once that module exists,
 every member of the group can be created. See
 [Abstract groupings](../../INSTANCES.MD#abstract-groupings).
 

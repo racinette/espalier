@@ -4,8 +4,9 @@
 // tests reach what a fixture cannot see: how the segment parses, the captures
 // each check in an inherited chain receives, which directory module decides a
 // freeze and which collections a file's seals make, a change judged against a
-// base revision, locks, and what create, guard, unguard, explain and build do
-// with a contract that loops.
+// base revision, locks, constraints beneath a contract reached through a
+// placeholder or scoped to one instance, and what create, guard, unguard,
+// explain and build do with a contract that loops.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -97,6 +98,54 @@ test("each check in an inherited chain gets the steps the walk matched, not a po
   });
 });
 
+test("a constraint beneath a contract reached through a placeholder captures it, and runs per instance whatever the scope", async () => {
+  await scratch(async (root, put) => {
+    const report = (label: string) => `export function lint({ captures, matches, emit }) { emit({ code: "${label}", message: JSON.stringify(matches?.map((match) => match.path) ?? captures), severity: "info" }); }\n`;
+    put("espalier/[app]/routes/[segment]+/route.ts.mjs");
+    put("espalier/[app]/routes/[segment]+/schema.ts.mjs");
+    put("espalier/[app]/routes/[segment]+/[...path]/each.ts.mjs", report("each"));
+    put("espalier/[app]/routes/[segment]+/[...path]/together.mjs", `export const aggregate = true;\nexport const targets = ["*.ts"];\n${report("together")}`);
+    for (const at of ["shop/routes/cart", "shop/routes/cart/items", "admin/routes/users"]) {
+      put(`${at}/route.ts`);
+      put(`${at}/schema.ts`);
+    }
+    const issues = await check({ cwd: root, jobs: 1 });
+    const seen = (code: string) => issues.filter((issue) => issue.code === code).map((issue) => `${issue.path} ${issue.message}`).sort();
+    assert.deepEqual(seen("each").filter((line) => line.includes("/route.ts")), [
+      'admin/routes/users/route.ts {"app":"admin","segment":["users"],"path":[]}',
+      'shop/routes/cart/items/route.ts {"app":"shop","segment":["cart","items"],"path":[]}',
+      'shop/routes/cart/route.ts {"app":"shop","segment":["cart"],"path":[]}',
+    ]);
+    assert.deepEqual(seen("together"), [
+      'admin/routes/users/ ["admin/routes/users/route.ts","admin/routes/users/schema.ts"]',
+      'shop/routes/cart/ ["shop/routes/cart/route.ts","shop/routes/cart/schema.ts"]',
+      'shop/routes/cart/items/ ["shop/routes/cart/items/route.ts","shop/routes/cart/items/schema.ts"]',
+    ]);
+    // A scoped run reaches the instances its scope touches, each with its whole group.
+    const scoped = await check({ cwd: root, jobs: 1, paths: [path.join(root, "shop/routes/cart/items/route.ts")] });
+    assert.deepEqual(scoped.filter((issue) => issue.code === "together").map((issue) => `${issue.path} ${issue.message}`), [
+      'shop/routes/cart/items/ ["shop/routes/cart/items/route.ts","shop/routes/cart/items/schema.ts"]',
+    ]);
+  });
+});
+
+test("a constraint beneath the contract reaches no file owned beside it, and its reference implementation is checked per instance", async () => {
+  await scratch(async (root, put) => {
+    endpoints(put);
+    put("espalier/routes/admin/index.ts.mjs");
+    put("espalier/routes/[segment]+/[...path]/typed.ts.mjs", 'export const referenceImplementation = "routes/orders/route.ts";\nexport function lint({ emit }) { emit({ code: "typed", message: "ran", severity: "info" }); }\n');
+    for (const name of ["schema", "queries", "present", "route"]) put(`routes/orders/${name}.ts`);
+    put("routes/admin/index.ts");
+    const issues = await check({ cwd: root, jobs: 1 });
+    assert.deepEqual(issues.filter((issue) => issue.code === "typed").map((issue) => issue.path).sort(), [
+      "routes/orders/present.ts", "routes/orders/queries.ts", "routes/orders/route.ts", "routes/orders/schema.ts",
+    ]);
+    // A reference outside every instance is not covered by the rule.
+    put("espalier/routes/[segment]+/[...path]/typed.ts.mjs", 'export const referenceImplementation = "routes/admin/index.ts";\n');
+    await assert.rejects(check({ cwd: root, jobs: 1 }), { code: "invalid_reference_implementation" });
+  });
+});
+
 test("a sealed subdirectory of the contract is one collection per real directory", async () => {
   await scratch(async (root, put) => {
     endpoints(put);
@@ -129,6 +178,62 @@ export const template = createTemplate(({ captures }) => "// " + JSON.stringify(
     // Nothing was created for the directories on the way: they are path.
     assert.equal(existsSync(path.join(root, "routes/referrals/route.ts")), false);
     assert.equal(existsSync(path.join(root, "routes/route.ts")), false);
+  });
+});
+
+test("create help beneath a contract names the instance a file makes, and a directory's instance", async () => {
+  await scratch(async (root, put) => {
+    endpoints(put);
+    put("espalier/routes/referrals/ESPALIER.mjs", 'export const instanceOf = "[segment]+";\nexport const description = "referrals";\n');
+    for (const name of ["schema", "queries", "present", "route"]) put(`routes/referrals/${name}.ts`);
+    const help = (target: string): string => {
+      const result = run(root, ["create", target, "help"]);
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      return result.stdout;
+    };
+    // A file in a directory nothing occupies yet makes it an instance, which needs the rest.
+    const fresh = help("routes/orders/history/route.ts");
+    assert.match(fresh, /Owned by:\n  routes\/\[segment\]\+\/route\.ts — the route\n  in routes\/orders\/history\/, which this file makes an instance of routes\/\[segment\]\+\/;\n  an instance needs every file the contract requires, and\n  `espalier create routes\/orders\/history\/` writes them together\n/);
+    // A file in a declared instance names the declaration.
+    rmSync(path.join(root, "routes/referrals/route.ts"));
+    assert.match(help("routes/referrals/route.ts"), /\n  in routes\/referrals\/, an instance of routes\/\[segment\]\+\/, declared in espalier\/routes\/referrals\/ESPALIER\.mjs\n/);
+    // One the contract's files already occupy is an instance as it stands.
+    put("routes/referrals/hops/route.ts");
+    assert.match(help("routes/referrals/hops/schema.ts"), /\n  in routes\/referrals\/hops\/, an instance of routes\/\[segment\]\+\/\n/);
+    // A directory is created as an instance, with every file the contract requires.
+    const directory = help("routes/orders/history/");
+    assert.match(directory, /Directory:\n  routes\/\[segment\]\+\/ — an endpoint\n  a level of routes\/\[segment\]\+\/, created as an instance of it\n/);
+    for (const name of ["schema", "queries", "present", "route"]) assert.match(directory, new RegExp(`\\n  ${name}\\.ts — the ${name}`));
+    rmSync(path.join(root, "routes/referrals"), { recursive: true });
+    assert.match(help("routes/referrals/"), /Directory:\n  routes\/referrals\/ — referrals\n  an instance of routes\/\[segment\]\+\/, declared in espalier\/routes\/referrals\/ESPALIER\.mjs\n/);
+    // Help writes nothing.
+    assert.equal(existsSync(path.join(root, "routes/orders")), false);
+  });
+});
+
+test("explain asks about a name beneath the contract as a directory only where the repository has one", async () => {
+  await scratch(async (root, put) => {
+    endpoints(put);
+    for (const name of ["schema", "queries", "present", "route"]) put(`routes/markets/btc/${name}.ts`);
+    const answer = (target: string) => {
+      const result = run(root, ["explain", target, "--format", "jsonl"]);
+      return { status: result.status, ...JSON.parse(result.stdout) };
+    };
+    // Not written yet, and no directory: a file nothing declares.
+    const unwritten = answer("routes/markets/btc/handler.ts");
+    assert.equal(unwritten.status, 1);
+    assert.equal(unwritten.path, "routes/markets/btc/handler.ts");
+    assert.equal(unwritten.recognized, "routes/[segment]+");
+    assert.deepEqual(unwritten.declared, ["present.ts", "queries.ts", "route.ts", "schema.ts"]);
+    // An existing directory, and one asked about with a slash, are prefixes.
+    const existing = answer("routes/markets/btc");
+    assert.equal(existing.prefix, "routes/markets/btc/");
+    assert.deepEqual(existing.recursive, { contract: "routes/[segment]+/", instance: "routes/markets/btc/", declaredBy: null });
+    const absent = answer("routes/markets/eth/");
+    assert.deepEqual(absent.recursive, { contract: "routes/[segment]+/", instance: null, declaredBy: null });
+    assert.ok(absent.rules.every((rule: { required: boolean }) => rule.required === false));
+    // markets/ only leads to btc/, so it is a path directory too.
+    assert.equal(answer("routes/markets").recursive.instance, null);
   });
 });
 
@@ -377,15 +482,24 @@ test("explain answers an unowned file beneath the contract as a file", async () 
 test("build states a recursive contract once, and check agrees with what it wrote", async () => {
   await scratch(async (root, put) => {
     endpoints(put);
+    put("espalier/routes/[segment]+/ESPALIER.mjs", 'export const description = "an endpoint";\nexport const guidance = "ENDPOINT GUIDANCE";\n');
     for (const name of ["schema", "queries", "present", "route"]) put(`routes/markets/btc/${name}.ts`);
     const built = run(root, ["build"]);
     assert.equal(built.status, 0, built.stdout + built.stderr);
     const document = readFileSync(path.join(root, "routes/AGENTS.MD"), "utf8");
-    // The contract and its children once each, in the map of the directory that holds it.
-    assert.equal(document.match(/\[segment\]\+\//g)?.length, 1, document);
+    // The contract's guidance once, and its children once each, in the
+    // document of the directory that holds it; no document beneath it.
+    assert.equal(document.match(/ENDPOINT GUIDANCE/g)?.length, 1, document);
     for (const name of ["schema", "queries", "present", "route"]) {
       assert.equal(document.match(new RegExp(`${name}\\.ts`, "g"))?.length, 1, name);
     }
+    assert.equal(existsSync(path.join(root, "routes/markets/btc/AGENTS.MD")), false);
+    // The map marks it as reaching any depth, the legend says so once, and
+    // its section says how a directory at any depth joins it.
+    assert.match(document, /└─ \[segment\]\+\/ 🔁 /);
+    assert.equal(document.match(/🔁 marks a directory pattern that reaches any depth/g)?.length, 1);
+    assert.match(document, /### Adding new instances\n\nA directory at any depth beneath `routes\/` that the layout does not name is one more `\[segment\]\+\/` level\./);
+    assert.doesNotMatch(document, /0\+/);
     assert.equal(run(root, ["build", "--check"]).status, 0);
   });
 });

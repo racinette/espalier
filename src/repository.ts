@@ -114,7 +114,10 @@ function validateReferenceImplementations(
     }
 
     if (
-      !rule.constraints.some((constraint) => admitConstraint(constraint, reference) !== null)
+      !rule.constraints.some((constraint) => {
+        const owner = resolve(espalier, reference);
+        return admitConstraint(constraint, reference, isOwnership(owner) ? owner : undefined) !== null;
+      })
     ) {
       fail(
         "invalid_reference_implementation",

@@ -236,6 +236,61 @@ Configured exclusions name their source: `.espalierignore` records a governance
 exclusion, while an external ignore file records that the path was never part
 of Espalier's input. Automatic exclusions identify tool machinery or a linked checkout instead. See [CONFIG.MD](../../CONFIG.MD#ignorefiles).
 
+## Beneath a recursive directory
+
+A file a [recursive directory](../../MATCHING.MD#recursive-directories) owns
+is answered with the contract's rule as its owner and the steps as the array
+capture. The answer adds `recursive`: the contract's directory as authored,
+the instance the file occupies, and the directory module that declares that
+instance, or null when none does. The human form prints it as `Instance`:
+
+```text
+$ espalier explain routes/markets/[address]/candles/route.ts
+
+routes/markets/[address]/candles/route.ts  the route
+
+  Owned by  routes/[segment]+/route.ts
+            segment = [markets, [address], candles]
+  Instance  routes/markets/[address]/candles/, declared in routes/markets/'[address]'/candles/ESPALIER.mjs
+```
+
+```json
+"recursive":{"contract":"routes/[segment]+/","instance":"routes/markets/[address]/candles/","declaredBy":"routes/markets/'[address]'/candles/ESPALIER.mjs"}
+```
+
+A prefix the steps reach carries `recursive` too, and says whether the
+directory is an instance or a path directory. It is an instance when it is
+declared, or when a file the contract owns occupies it, and `instance` is then
+the directory itself; for one of the contract's own subdirectories, such as
+`routes/markets/btc/components/`, it is the step that subdirectory is in. For a
+path directory `instance` is null, and nothing is required there: every rule's
+`required` is false, and the map marks none of the contract's files ❗, since
+they are required only in an instance:
+
+```text
+$ espalier explain routes/markets/
+
+routes/markets/                          an area of endpoints, not one itself
+
+  A path directory of routes/[segment]+/: it requires nothing, and becomes an
+  instance once it holds one of the contract's files, which then needs every
+  file the contract requires.
+```
+
+The human form of an instance reads `An instance of routes/[segment]+/,
+declared in …` or `…, occupied by the contract's files.`, and of one of the
+contract's own subdirectories `Inside the instance routes/markets/btc/ of
+routes/[segment]+/, …`, in place of the `An instance of` line a named instance
+gets.
+
+Every name beneath the contract could be one more step, so without a trailing
+slash a name the rule tree does not give is asked about as a directory only
+where the repository has one; otherwise it is a file, written or not. For a
+file the walk does not recognize there, the deepest recognized node is the
+contract at the last step reached, or a path directory or declared instance
+the rule tree names at its own path; see
+[MATCHING.MD](../../MATCHING.MD#the-deepest-recognized-node).
+
 ## Nested espaliers
 
 The espalier that answers is the nearest one at or above the path — the same rule matching uses, so the answer is the one that would actually govern the file. See [CONFIG.MD](../../CONFIG.MD#nested-espaliers).

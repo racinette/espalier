@@ -1065,16 +1065,20 @@ export async function compile(root: string, espalierRoot: string, skip: string[]
     // array, and there is no text for a back-reference to stand for.
 
     // A recursive directory, `[name]+`, is structure: one in a path, only as a
-    // directory, and none in a constraint's path yet. docs/MATCHING.MD
-    // "Recursive directories".
+    // directory, and in a constraint's path only before its `[...name]`.
+    // docs/MATCHING.MD "Recursive directories".
     const repeats = parsed.filter((segment) => segment.repeat === true);
     const arrays = repeats.flatMap((segment) => captureNames(segment));
     if (repeats.length > 0) {
       if (parsed[last]!.repeat === true) {
         fail("malformed_placeholder", `${modulePath}: "${authored[last]}" matches one or more nested directories, so it is legal only as a directory, never as a file`);
       }
-      if (constraintPath) {
-        fail("multiple_recursive_placeholders", `${modulePath}: a constraint's [...name] in the same path as the recursive directory "${repeats[0]!.source}" is not supported yet; place the constraint above the contract's directory`);
+      // A constraint beneath the contract is scoped to one instance; one that
+      // skipped directories to reach the contract would have to search for it.
+      // docs/MATCHING.MD "Constraints beneath the contract".
+      const spread = parsed.findIndex((segment) => segment.recursive !== null);
+      if (constraintPath && spread !== -1 && spread < parsed.indexOf(repeats[0]!)) {
+        fail("multiple_recursive_placeholders", `${modulePath}: a constraint's "${parsed[spread]!.source}" stands before the recursive directory "${repeats[0]!.source}"; it may follow it, to check one instance's files, and never precede it`);
       }
       if (repeats.length > 1) {
         fail("multiple_recursive_placeholders", `${modulePath}: "${repeats[0]!.source}" and "${repeats[1]!.source}" are two recursive directories, and a path holds at most one`);

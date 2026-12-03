@@ -30,7 +30,7 @@ espalier lint [paths...]
 2. **Collect files.** Walk the filesystem from the repository root, never descending into a directory an exclusion matches, then drop the unconditionally invisible paths. Symlinks are followed, a link onto a directory containing it is not, and a traversal failure stops the run. The walk never consults git; only `--base` reads a revision from it, separately. See [CONFIG.MD](../../CONFIG.MD).
 3. **Resolve ownership.** Each file gets exactly one structural owner, or none. Files with no owner report `unexpected_path` and are otherwise left alone. A match of an abstract contract that no instance declares reports `undeclared_instance`. Required named leaves with no file report `missing_required_file`; absent required named directory instances report `missing_required_directory`; collections below their minimum report `missing_required_match`. See [MATCHING.MD](../../MATCHING.MD).
 4. **Prepare execution.** Capture governed source contents, await addon preparation, and initialize all participating workers.
-5. **Run rules.** For every owned file: its inherited structural checks and local `lint`, plus each per-file constraint whose directory pattern and selector admit it. Run each aggregate once over its complete selected group, and each grouping of a dynamic rule once per group of files sharing its `by` captures in one directory.
+5. **Run rules.** For every owned file: its inherited structural checks and local `lint`, plus each per-file constraint whose directory pattern and selector admit it. Run each aggregate once over its complete selected group, or, beneath a recursive directory, once per instance over that instance's selected files, and each grouping of a dynamic rule once per group of files sharing its `by` captures in one directory.
 6. **Report and clean up.** Report distinct issues from each invocation as they arrive, then dispose worker-local addons.
 
 Rules execute independently and in unspecified order. A rule may read any governed file through `read` and list governed files through `files`, but must not depend on another rule having run. Helpers and addons receive repository contents from those functions. Shared analysis may reuse identical inputs when answers remain independent of previous calls. See [TYPES.MD](../../TYPES.MD#execution).
@@ -70,6 +70,11 @@ intersects a selected member, the rule receives its whole repository-wide
 group; calculating an average over only the CLI selection would make the same
 repository pass or fail depending on how lint was invoked. An empty group uses
 the constraint's static prefix to decide whether it intersects the scope.
+
+An aggregate beneath a recursive directory runs once per instance, and its
+group is that instance's own selected files; an instance with none uses its
+directory to decide whether it intersects the scope. See
+[MATCHING.MD](../../MATCHING.MD#constraints-beneath-the-contract).
 
 Choosing whether an obligation is per-file or aggregate is
 [`espalier help authoring`](../help/README.MD).

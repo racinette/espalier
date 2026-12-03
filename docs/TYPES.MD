@@ -382,6 +382,10 @@ or otherwise change repository structure.
 Patterns are relative to the compiled prefix before the recursive placeholder.
 For a constraint at `fixtures/[...fixture]/query-count.mjs`, the selector
 above matches `fixtures/alpha/queries.sql` but not `fixtures/alpha/schema.sql`.
+For a constraint beneath a recursive directory, such as
+`routes/[segment]+/[...path]/endpoint.mjs`, they are relative to each
+instance's directory; see
+[Constraints beneath the contract](MATCHING.MD#constraints-beneath-the-contract).
 `targets` must be a non-empty array of non-empty relative patterns. Negation,
 absolute patterns, and `..` segments are rejected.
 
@@ -434,6 +438,13 @@ enforce minimum population rather than silently disappearing in precisely the
 case it was meant to reject. Its default issue path is the constraint's longest
 static directory prefix, with a trailing slash, or `.` for a root constraint.
 As with any issue, `emit({ path })` may attach it somewhere more specific.
+
+An aggregate beneath a [recursive directory](MATCHING.MD#constraints-beneath-the-contract),
+such as `routes/[segment]+/[...path]/endpoint.mjs`, runs once per instance
+instead, and `matches` holds that instance's selected files, possibly none.
+Each match's captures carry the instance's steps as the `[name]+` array.
+`patterns` are that instance's admission globs, and the default issue path is
+the instance's directory with a trailing slash. A path directory gets no run.
 
 An aggregate's issues record the constraint's declaration as `pattern`, as
 every rule's issues do; the admission globs stay on `context.patterns`.
@@ -678,7 +689,8 @@ Path placeholders are exposed to `lint` through `captures`.
 - `[name]` captures a string from one path segment
 - `[...name]` captures an array containing each matched path segment
 - `[name]+` captures an array containing each directory a
-  [recursive directory](MATCHING.MD#recursive-directories) matched
+  [recursive directory](MATCHING.MD#recursive-directories) matched; in a
+  constraint beneath one, the steps of the instance the file is in
 - `{name}` captures nothing; it matches what `[name]` already captured
 - an independent exact path produces an empty object
 - a named specialization retains captures bound by its inherited contract
@@ -865,7 +877,8 @@ An aggregate constraint instead receives:
 /**
  * @typedef {Object} AggregateLintContext
  * @property {AggregateMatch[]} matches
- * Sorted complete match set, possibly empty.
+ * Sorted complete match set, possibly empty. Beneath a recursive directory,
+ * one instance's.
  * @property {string[]} patterns
  * Admission globs derived from the filename extension or `targets`.
  * @property {(path: string) => Promise<string>} read

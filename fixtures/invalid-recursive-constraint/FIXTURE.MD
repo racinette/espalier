@@ -1,4 +1,5 @@
-# A constraint beneath a recursive directory
+# A constraint's recursive placeholder before a recursive directory
 
-Pins MATCHING.MD "What is not supported": a constraint's `[...name]` in the
-same path as `[name]+` is rejected.
+Pins MATCHING.MD "Constraints beneath the contract": a constraint's
+`[...name]` may follow `[name]+` in its path and never precede it, so
+`routes/[...path]/[segment]+/endpoint.mjs` is rejected.

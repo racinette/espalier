@@ -35,6 +35,13 @@ export interface Ownership {
    * subdirectory is in. docs/MATCHING.MD "Instances are occupied directories".
    */
   instance?: string;
+  /**
+   * With `instance`: the repository directory that holds the recursive
+   * contract, whose names precede the steps. A constraint beneath the contract
+   * matches its path before `[name]+` against it. docs/MATCHING.MD
+   * "Constraints beneath the contract".
+   */
+  holder?: string;
 }
 
 export interface DirectoryOwnership {
@@ -165,7 +172,7 @@ interface Walk {
    * and the node the step is: the contract itself, or a declared instance or
    * path directory the rule tree names.
    */
-  instance?: { path: string; contract: TrieNode; node: TrieNode; captures: Record<string, CaptureValue> };
+  instance?: { path: string; holder: string; contract: TrieNode; node: TrieNode; captures: Record<string, CaptureValue> };
   /** One entry per name matched. */
   trail: TrailEntry[];
   /** Beneath a recursive contract: the walk where it held the contract, and the contract as authored. */
@@ -241,7 +248,8 @@ function walk(start: TrieNode, names: string[], initial: Record<string, CaptureV
         walked = [...contract!.walked, family.display];
         ends = [...contract!.ends, index + 1];
       }
-      instance = { path: here, contract: family, node: next.node, captures: { ...captures } };
+      const holder = continuing ? instance!.holder : [prefix, ...names.slice(0, index)].filter(Boolean).join("/");
+      instance = { path: here, holder, contract: family, node: next.node, captures: { ...captures } };
       equivalent = [contract!.at];
       trail.push({ node: next.node, real: here, authored: walked.join("/"), step: true });
     } else {
@@ -279,7 +287,7 @@ export function resolve(espalier: Espalier, filePath: string): Ownership | Recog
     rule: found.node.rule,
     captures: found.captures,
     ...(found.undeclared.length === 0 ? {} : { undeclared: found.undeclared }),
-    ...(found.instance === undefined ? {} : { instance: found.instance.path }),
+    ...(found.instance === undefined ? {} : { instance: found.instance.path, holder: found.instance.holder }),
   };
 }
 
@@ -303,6 +311,43 @@ export function resolveDirectory(
     ...(found.undeclared.length === 0 ? {} : { undeclared: found.undeclared }),
     ...(found.instance === undefined ? {} : { instance: found.instance.path }),
   };
+}
+
+/** Where a repository directory stands beneath a recursive contract. */
+export interface RecursiveStep {
+  /** The contract's directory as authored, with a trailing slash, e.g. `routes/[segment]+/`. */
+  contract: string;
+  /**
+   * The instance the directory belongs to, with a trailing slash: the step
+   * itself, or for one of the contract's own subdirectories the step it is
+   * in. Null when that step is a path directory.
+   */
+  instance: string | null;
+  /** The directory module that declares the instance, espalier-relative, when one does. */
+  declaredBy: string | null;
+}
+
+/**
+ * Whether a directory beneath a recursive contract is an instance of it or
+ * only a path directory, and what declares it. A step is an instance when it
+ * is declared, or when a visible file the contract owns occupies it. Null for
+ * a directory no recursive contract reaches. docs/MATCHING.MD "Instances are
+ * occupied directories".
+ */
+export function recursiveStep(espalier: Espalier, directory: string, visible: readonly string[]): RecursiveStep | null {
+  const found = walk(espalier.root, directory.split("/").filter(Boolean), {}, false);
+  if (!found.complete || found.instance === undefined || found.contract === undefined) return null;
+  const step = found.instance.path;
+  const authored = found.trail.find((entry) => entry.real === step)?.authored;
+  const declaredBy = found.instance.node.instanceOf === undefined || authored === undefined
+    ? null
+    : `${authored}/${espalier.nodes.get(authored)?.source ?? NODE_DESCRIPTION}`;
+  const occupied = declaredBy !== null || visible.some((candidate) => {
+    if (!candidate.startsWith(`${step}/`)) return false;
+    const owner = resolve(espalier, candidate);
+    return isOwnership(owner) && owner.instance === step;
+  });
+  return { contract: `${found.contract.at}/`, instance: occupied ? `${step}/` : null, declaredBy };
 }
 
 export function isDirectoryOwnership(
@@ -490,10 +535,17 @@ export function unconditionallyRequired(espalier: Espalier): string[] {
  * Whether a constraint applies to a path, and what its directory portion
  * captures. The leaf is a rule name, not a placeholder, so the filename is
  * never captured. Either execution mode may require a target extension.
+ *
+ * A constraint beneath a recursive contract, `[name]+/…/[...path]/`, reaches
+ * one instance's own files: a file the walk owned through that contract,
+ * given as `owner`. Its path before `[name]+` matches the directory holding
+ * the contract, `[name]+` captures the instance's steps, and the rest matches
+ * within the instance. docs/MATCHING.MD "Constraints beneath the contract".
  */
 export function constraintCaptures(
   constraint: Constraint,
   filePath: string,
+  owner?: Pick<Ownership, "instance" | "holder">,
 ): Record<string, CaptureValue> | null {
   const segments = filePath.split("/");
   const filename = segments[segments.length - 1]!;
@@ -506,17 +558,64 @@ export function constraintCaptures(
 
   const directories = segments.slice(0, -1);
   const pattern = constraint.directory;
+  const repeated = pattern.findIndex((segment) => segment.repeat === true);
+  if (repeated === -1) return aroundRecursive(pattern, directories, {});
+
+  const instance = beneathContract(constraint, owner);
+  if (instance === null || !filePath.startsWith(`${instance.path}/`)) return null;
+  return aroundRecursive(pattern.slice(repeated + 1), directories.slice(instance.depth), instance.captures);
+}
+
+/**
+ * The instance a file's owner places it in, as a constraint beneath its
+ * recursive contract sees it: the instance's path, how many names it has, and
+ * what the constraint's path down to `[name]+` captures there. Null when the
+ * file was not owned through a recursive contract standing where the
+ * constraint's `[name]+` does.
+ */
+export function beneathContract(
+  constraint: Constraint,
+  owner: Pick<Ownership, "instance" | "holder"> | undefined,
+): { path: string; depth: number; captures: Record<string, CaptureValue> } | null {
+  if (owner?.instance === undefined || owner.holder === undefined) return null;
+  const pattern = constraint.directory;
+  const repeated = pattern.findIndex((segment) => segment.repeat === true);
+  const holder = owner.holder === "" ? [] : owner.holder.split("/");
+  if (repeated === -1 || holder.length !== repeated) return null;
+  const captures: Record<string, CaptureValue> = {};
+  for (const [index, segment] of pattern.slice(0, repeated).entries()) {
+    const bound = matchSegment(segment, holder[index]!, captures);
+    if (bound === null) return null;
+    Object.assign(captures, bound);
+  }
+  const names = owner.instance.split("/");
+  const steps = names.slice(holder.length);
+  const step = pattern[repeated]!;
+  if (steps.length === 0 || steps.some((name) => matchSegment(step, name, captures) === null)) return null;
+  captures[captureNames(step)[0]!] = steps;
+  return { path: owner.instance, depth: names.length, captures };
+}
+
+/**
+ * Directory names against a pattern holding one `[...name]`: the segments
+ * before it from the front, the ones after it from the end, and the array
+ * between. Segments are matched in path order, and each is handed what the
+ * ones before it captured: a `{name}` resolves against the text its `[name]`
+ * already bound. Compilation guarantees the placeholder comes first, and
+ * excludes the recursive one, so nothing here refers forward.
+ */
+function aroundRecursive(
+  pattern: readonly Segment[],
+  directories: readonly string[],
+  initial: Record<string, CaptureValue>,
+): Record<string, CaptureValue> | null {
   const at = pattern.findIndex((segment) => segment.recursive !== null);
   const before = pattern.slice(0, at);
   const after = pattern.slice(at + 1);
 
   if (directories.length < before.length + after.length) return null;
 
-  // Segments are matched in path order, and each is handed what the ones
-  // before it captured: a `{name}` resolves against the text its `[name]`
-  // already bound. Compilation guarantees the placeholder comes first, and
-  // excludes the recursive one, so nothing here refers forward.
-  const captures: Record<string, CaptureValue> = {};
+  const captures: Record<string, CaptureValue> = { ...initial };
 
   for (const [index, segment] of before.entries()) {
     const bound = matchSegment(segment, directories[index]!, captures);

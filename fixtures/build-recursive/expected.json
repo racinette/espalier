@@ -1,0 +1,257 @@
+{
+  "exit": 0,
+  "issues": [],
+  "ownership": {
+    "docs/getting-started/index.md": "docs/[chapter@kebab]+/index.md.mjs",
+    "routes/markets/[address]/candles/queries.ts": "routes/[segment]+/queries.ts.mjs",
+    "routes/markets/[address]/candles/route.ts": "routes/[segment]+/route.ts.mjs",
+    "routes/markets/[address]/candles/schema.ts": "routes/[segment]+/schema.ts.mjs",
+    "routes/markets/btc/queries.ts": "routes/[segment]+/queries.ts.mjs",
+    "routes/markets/btc/route.ts": "routes/[segment]+/route.ts.mjs",
+    "routes/markets/btc/schema.ts": "routes/[segment]+/schema.ts.mjs",
+    "routes/orders/history/queries.ts": "routes/[segment]+/queries.ts.mjs",
+    "routes/orders/history/route.ts": "routes/[segment]+/route.ts.mjs",
+    "routes/orders/history/schema.ts": "routes/[segment]+/schema.ts.mjs",
+    "routes/orders/queries.ts": "routes/[segment]+/queries.ts.mjs",
+    "routes/orders/route.ts": "routes/[segment]+/route.ts.mjs",
+    "routes/orders/schema.ts": "routes/[segment]+/schema.ts.mjs"
+  },
+  "explain": {
+    "routes/orders/history/": {
+      "exit": 0,
+      "human": "human/instance.txt",
+      "object": {
+        "prefix": "routes/orders/history/",
+        "recursive": {
+          "contract": "routes/[segment]+/",
+          "instance": "routes/orders/history/",
+          "declaredBy": null
+        },
+        "captures": {
+          "segment": [
+            "orders",
+            "history"
+          ]
+        },
+        "rules": [
+          {
+            "rule": "routes/[segment]+/queries.ts.mjs",
+            "required": true
+          },
+          {
+            "rule": "routes/[segment]+/route.ts.mjs",
+            "required": true
+          },
+          {
+            "rule": "routes/[segment]+/schema.ts.mjs",
+            "required": true
+          }
+        ]
+      }
+    },
+    "routes/markets/": {
+      "exit": 0,
+      "human": "human/path-directory.txt",
+      "object": {
+        "prefix": "routes/markets/",
+        "recursive": {
+          "contract": "routes/[segment]+/",
+          "instance": null,
+          "declaredBy": null
+        },
+        "rules": [
+          {
+            "path": "routes/markets/[address]/candles/queries.ts",
+            "required": true
+          },
+          {
+            "path": "routes/markets/[address]/candles/route.ts",
+            "required": true
+          },
+          {
+            "path": "routes/markets/[address]/candles/schema.ts",
+            "required": true
+          },
+          {
+            "path": "routes/markets/queries.ts",
+            "rule": "routes/[segment]+/queries.ts.mjs",
+            "required": false
+          },
+          {
+            "path": "routes/markets/route.ts",
+            "required": false
+          },
+          {
+            "path": "routes/markets/schema.ts",
+            "required": false
+          }
+        ],
+        "map": [
+          {
+            "path": "[address]/",
+            "required": null
+          },
+          {
+            "path": "[address]/candles/",
+            "required": true
+          },
+          {
+            "path": "[address]/candles/queries.ts",
+            "required": true
+          },
+          {
+            "path": "[address]/candles/route.ts",
+            "required": true
+          },
+          {
+            "path": "[address]/candles/schema.ts",
+            "required": true
+          },
+          {
+            "path": "queries.ts",
+            "required": false
+          },
+          {
+            "path": "route.ts",
+            "required": false
+          },
+          {
+            "path": "schema.ts",
+            "required": false
+          }
+        ]
+      }
+    },
+    "routes/markets/[address]/candles/": {
+      "exit": 0,
+      "object": {
+        "prefix": "routes/markets/[address]/candles/",
+        "instanceOf": "routes/[segment]+/",
+        "recursive": {
+          "contract": "routes/[segment]+/",
+          "instance": "routes/markets/[address]/candles/",
+          "declaredBy": "routes/markets/'[address]'/candles/ESPALIER.mjs"
+        }
+      }
+    },
+    "routes/markets/[address]/candles/route.ts": {
+      "exit": 0,
+      "human": "human/declared-file.txt",
+      "object": {
+        "rule": "routes/[segment]+/route.ts.mjs",
+        "captures": {
+          "segment": [
+            "markets",
+            "[address]",
+            "candles"
+          ]
+        },
+        "recursive": {
+          "contract": "routes/[segment]+/",
+          "instance": "routes/markets/[address]/candles/",
+          "declaredBy": "routes/markets/'[address]'/candles/ESPALIER.mjs"
+        },
+        "constraints": [
+          {
+            "rule": "routes/[segment]+/[...path]/no-fetch.ts.mjs",
+            "captures": {
+              "segment": [
+                "markets",
+                "[address]",
+                "candles"
+              ],
+              "path": []
+            }
+          }
+        ]
+      }
+    },
+    "routes/markets/btc/notes.md": {
+      "exit": 1,
+      "object": {
+        "rule": null,
+        "recognized": "routes/[segment]+",
+        "captures": {
+          "segment": [
+            "markets",
+            "btc"
+          ]
+        },
+        "declared": [
+          "queries.ts",
+          "route.ts",
+          "schema.ts"
+        ]
+      }
+    },
+    "routes/markets/notes.md": {
+      "exit": 1,
+      "object": {
+        "rule": null,
+        "recognized": "routes/markets",
+        "declared": [
+          "'[address]'/",
+          "queries.ts",
+          "route.ts",
+          "schema.ts"
+        ]
+      }
+    },
+    "routes/markets/[address]/candles/queries.ts": {
+      "exit": 0,
+      "object": {
+        "rule": "routes/[segment]+/queries.ts.mjs",
+        "constraints": [
+          {
+            "rule": "routes/[segment]+/[...path]/endpoint.mjs",
+            "aggregate": true,
+            "captures": {
+              "segment": [
+                "markets",
+                "[address]",
+                "candles"
+              ],
+              "path": []
+            },
+            "patterns": [
+              "routes/*/**/queries.ts",
+              "routes/*/**/schema.ts"
+            ]
+          },
+          {
+            "rule": "routes/[segment]+/[...path]/no-fetch.ts.mjs"
+          }
+        ]
+      }
+    }
+  },
+  "build": {
+    "exit": 0,
+    "report": [
+      {
+        "kind": "written",
+        "path": "AGENTS.MD"
+      },
+      {
+        "kind": "written",
+        "path": "docs/AGENTS.MD"
+      },
+      {
+        "kind": "written",
+        "path": "docs/getting-started/AGENTS.MD"
+      },
+      {
+        "kind": "written",
+        "path": "routes/AGENTS.MD"
+      },
+      {
+        "kind": "written",
+        "path": "routes/markets/AGENTS.MD"
+      },
+      {
+        "kind": "written",
+        "path": "routes/markets/[address]/candles/AGENTS.MD"
+      }
+    ]
+  }
+}

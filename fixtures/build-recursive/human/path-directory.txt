@@ -1,0 +1,68 @@
+routes/markets/                          market endpoints
+
+  A path directory of routes/[segment]+/: it requires nothing, and becomes an
+  instance once it holds one of the contract's files, which then needs every
+  file the contract requires.
+
+Group endpoints by market here; `markets/` is not an endpoint itself.
+
+  Declared here:
+    ├─ [address]/           (literal name)
+    │  │
+    │  └─ candles/ ❗       candles for one market (instance of [segment]+/)
+    │     │
+    │     ├─ queries.ts ❗  the database queries
+    │     │
+    │     ├─ route.ts ❗    the handler
+    │     │
+    │     └─ schema.ts ❗   the request schema
+    │
+    ├─ queries.ts           the database queries
+    │
+    ├─ route.ts             the handler
+    │
+    └─ schema.ts            the request schema
+
+  ❗ marks a named file or directory that must exist; one without it may be
+  absent.
+
+  Every path under routes/markets/ must fit the project layout or a documented
+  repository-specific purpose.
+
+── routes/markets/[address]/candles/queries.ts ───────────────────────
+
+  the database queries
+
+── routes/markets/[address]/candles/route.ts ─────────────────────────
+
+  the handler
+
+── routes/markets/[address]/candles/schema.ts ────────────────────────
+
+  the request schema
+
+  Guidance
+    Export one zod schema named `Request`.
+
+── routes/markets/queries.ts ─────────────────────────────────────────
+
+  the database queries
+
+── routes/markets/route.ts ───────────────────────────────────────────
+
+  the handler
+
+── routes/markets/schema.ts ──────────────────────────────────────────
+
+  the request schema
+
+  Guidance
+    Export one zod schema named `Request`.
+
+── Constraints applying under routes/markets/ ────────────────────────
+
+  endpoint                               routes/*/**/queries.ts, routes/*/**/schema.ts
+    Every field a query reads is a field of `Request`.
+
+  no-fetch                               routes/*/**/*.ts
+    Endpoints call services, never `fetch`.

@@ -9,7 +9,7 @@ import { directoryFrozen, directoryLock, directorySealed, groupingAbstract, root
 import path from "node:path";
 import { PROVENANCE } from "./files.js";
 import { CASE_STYLES, bindSegment, literalLooking, optionalCaptureNames, segmentName, specificity, matchSegment, unquote, type CaptureValue, type CaseStyle, backrefNames, isStrictSubset, type Part, type Segment } from "./pattern.js";
-import { admissionGlobs } from "./targets.js";
+import { admissionGlobs, perInstance } from "./targets.js";
 
 const WORKFLOW = `## Working with Espalier
 
@@ -369,11 +369,12 @@ function declaredSteps(holder: TrieNode, contract: TrieNode, at = ""): string[] 
   });
 }
 
-/** A dynamic node that documents its members: abstract, or with a declared instance beside it. */
+/** A dynamic node that documents its members: abstract, recursive, or with a declared instance beside it. */
 function isContract(parent: TrieNode, node: TrieNode): boolean {
   if (!node.segment.dynamic) return false;
   if (node.rule === null ? node.abstract === true : node.rule.module.abstract) return true;
-  return instancesOf(parent, node).length > 0 || (node.segment.repeat === true && declaredSteps(parent, node).length > 0);
+  // A recursive directory always says how a directory joins it, at any depth.
+  return instancesOf(parent, node).length > 0 || node.segment.repeat === true;
 }
 
 /**
@@ -723,18 +724,21 @@ function closureMarks(entries: readonly MapEntry[], root: Closures): Map<MapEntr
 
 /**
  * The compact marks that follow a name: a lock, freeze or seal that begins or
- * ends there, 📋 abstract, ❗ required, and for a pattern the fewest matches
- * that must exist. The legend under the map explains the ones a document
- * uses. docs/cli/build/README.MD "Marks".
+ * ends there, 📋 abstract, ❗ required, 🔁 a recursive directory, and for any
+ * other pattern the fewest matches that must exist. The legend under the map
+ * explains the ones a document uses. docs/cli/build/README.MD "Marks".
  */
 export function entryMarks(entry: MapEntry, closures: readonly string[] = []): string {
   const { dynamic } = entry.segment;
+  const recursive = entry.segment.repeat === true;
   const symbols = [
     ...closures,
     ...(entry.abstract === true ? ["📋"] : []),
     ...(!dynamic && entry.required === true ? ["❗"] : []),
+    ...(recursive ? ["🔁"] : []),
   ].join("");
-  const count = dynamic ? `${(entry.minMatches ?? 0) > 1 ? entry.minMatches : entry.required === true ? 1 : 0}+` : "";
+  // A recursive directory's instances are counted at no level, so it has no count.
+  const count = dynamic && !recursive ? `${(entry.minMatches ?? 0) > 1 ? entry.minMatches : entry.required === true ? 1 : 0}+` : "";
   return [symbols, count].filter((piece) => piece !== "").join(" ");
 }
 
@@ -1059,6 +1063,7 @@ function selectionScope(
   members: Constraint[],
   patterns: string[],
 ): { singular: string; plural: string; every: boolean } {
+  if (perInstance(first)) return instanceScope(first, members);
   const prefix = staticPrefix(first.directory);
   const whole = entireSubtree(first.directory);
   const directory = codeSpan(`${first.directory.map((segment) => segment.source).join("/")}/`);
@@ -1094,6 +1099,39 @@ function selectionScope(
     plural: `paths matching ${globs} ${where}`,
     every: false,
   };
+}
+
+/**
+ * What a constraint beneath a recursive directory selects, in one instance:
+ * its selector is relative to the instance, and an aggregate takes one
+ * instance's files at a time. docs/MATCHING.MD "Constraints beneath the contract".
+ */
+function instanceScope(first: Constraint, members: Constraint[]): { singular: string; plural: string; every: boolean } {
+  const repeated = first.directory.findIndex((segment) => segment.repeat === true);
+  const contract = codeSpan(`${first.directory.slice(0, repeated + 1).map((segment) => segment.source).join("/")}/`);
+  const inner = first.directory.slice(repeated + 1);
+  const spread = inner.findIndex((segment) => segment.recursive !== null);
+  const whole = inner.length === 1;
+  const within = (article: string): string => whole
+    ? `within ${article} instance of ${contract}`
+    : `in directories matching ${codeSpan(`${inner.map((segment) => segment.source).join("/")}/`)} within ${article} instance of ${contract}`;
+  if (first.module.targets === null) {
+    const extensions = [...new Set(members.map((member) => member.extension!))];
+    const suffixes = orList(extensions.map((extension) => codeSpan(`.${extension}`)));
+    return {
+      singular: `file with exactly ${suffixes} as its extension ${within("an")}`,
+      plural: `files with exactly ${suffixes} as their extension ${within("one")}`,
+      every: false,
+    };
+  }
+  const targets = first.module.targets;
+  if (whole && targets.length === 1 && targets[0] === "**/*") {
+    return { singular: `file ${within("an")}`, plural: `files ${within("one")}`, every: true };
+  }
+  // The selector is relative to the instance and the directories before `[...name]`.
+  const origin = inner.slice(0, spread).map((segment) => segment.source).join("/");
+  const globs = orList(targets.map((target) => codeSpan(origin === "" ? target : `${origin}/${target}`)));
+  return { singular: `path matching ${globs} ${within("an")}`, plural: `paths matching ${globs} ${within("one")}`, every: false };
 }
 
 function selectionSentence(first: Constraint, members: Constraint[], patterns: string[]): string {
@@ -1144,7 +1182,7 @@ export function constraintGroups(espalier: Espalier): ConstraintGroup[] {
 
   return [...grouped.values()].map((members) => {
     const first = members[0]!;
-    const patterns = [...new Set(members.flatMap(admissionGlobs))].sort((left, right) =>
+    const patterns = [...new Set(members.flatMap((member) => admissionGlobs(member)))].sort((left, right) =>
       left.localeCompare(right),
     );
     return {
@@ -1189,8 +1227,11 @@ function located(prefix: string): string {
 
 function constraintSelection(group: ConstraintGroup): string[] {
   const scope = selectionScope(group.members[0]!, group.members, group.patterns);
+  // Beneath a recursive directory an aggregate runs once per instance, over
+  // that instance's own files.
+  const each = perInstance(group.members[0]!) ? " It applies to each instance separately, and an instance nested in another is checked on its own." : "";
   return [wrap(group.aggregate
-    ? `Together, ${scope.plural} must follow this rule.`
+    ? `Together, ${scope.plural} must follow this rule.${each}`
     : `Each ${scope.singular} must follow this rule.`)];
 }
 
@@ -1267,6 +1308,24 @@ function addingInstances(name: string, directory: boolean, abstract: boolean, le
     abstract
       ? `Every ${member} here is declared, and an undeclared one is reported. ${HELP_INSTANCES}`
       : `A ${member} needs no declaration. Declaring one gives it its own guidance; ${HELP_INSTANCES.toLowerCase()}`,
+  ];
+}
+
+/**
+ * How a recursive directory gains instances: a directory at any depth is
+ * admitted, one that holds any of the contract's files needs all it requires,
+ * and under an abstract contract each instance is declared first.
+ * docs/cli/build/README.MD "Recursive directories".
+ */
+function addingSteps(name: string, holder: string, abstract: boolean, level: number): string[] {
+  const where = holder === "" ? "in this project" : `beneath ${codeSpan(`${holder}/`)}`;
+  const admitted = `A directory at any depth ${where} that the layout does not name is one more ${codeSpan(`${name}/`)} level.`;
+  const complete = "One that holds any of the contract's files is an instance and needs every file the contract requires";
+  return [
+    `${"#".repeat(level)} Adding new instances`,
+    abstract
+      ? `${admitted} ${complete}, and every instance is declared: declare the directory at its own path first, then ${codeSpan("espalier create <directory>/")} writes its files together. An undeclared instance is reported; a directory that only leads to deeper ones needs no declaration. ${HELP_INSTANCES}`
+      : `${admitted} It needs no declaration. ${complete}, so add them together: ${codeSpan("espalier create <directory>/")} writes them. Declaring an instance gives it its own guidance; ${HELP_INSTANCES.toLowerCase()}`,
   ];
 }
 
@@ -1433,12 +1492,13 @@ function renderSections(espalier: Espalier, point: Placement, level: number, doc
       const instances = node === null || parent === null ? []
         : node.segment.repeat === true ? declaredSteps(parent, node) : instancesOf(parent, node).map((instance) => instance.display);
       const abstract = node?.abstract === true;
+      const recursive = node?.segment.repeat === true;
       const heading = section.doc.description === null ? "" : ` — ${section.doc.description}`;
       const title = shownAt(espalier, point, section.at);
       documents.shown.names.push(...title.segments);
       blocks.push(`${hashes} ${codeSpan(`${title.text}/`)}${lockMark(documents.shown, directoryClosures(espalier, section.at), directoryClosures(espalier, above(section.at)))}${heading}`);
       if (section.doc.body !== "") blocks.push(section.doc.body);
-      if (instances.length > 0 || abstract) {
+      if (instances.length > 0 || abstract || recursive) {
         const prefix = section.at.includes("/") ? section.at.slice(0, section.at.lastIndexOf("/") + 1) : "";
         const items = instances.map((instance) => {
           const at = `${prefix}${instance}`;
@@ -1448,8 +1508,13 @@ function renderSections(espalier: Espalier, point: Placement, level: number, doc
           const own = documents.below.includes(at) ? `, in ${codeSpan(`${shown}/${documents.filename}`)}` : "";
           return `- ${codeSpan(`${shown}/`)}${described}${own}`;
         });
-        blocks.push(items.length === 0 ? "No instances are declared yet." : `Concrete instances:\n${items.join("\n")}`);
-        blocks.push(...addingInstances(node!.display, true, abstract, level + 1));
+        if (items.length > 0 || abstract) blocks.push(items.length === 0 ? "No instances are declared yet." : `Concrete instances:\n${items.join("\n")}`);
+        if (recursive) {
+          const holder = [point.path, shownAt(espalier, point, prefix.slice(0, -1) || point.at).text].filter(Boolean).join("/");
+          blocks.push(...addingSteps(node!.display, holder, abstract, level + 1));
+        } else {
+          blocks.push(...addingInstances(node!.display, true, abstract, level + 1));
+        }
       }
       continue;
     }
@@ -1662,7 +1727,10 @@ export function marksLegend(entries: readonly MapEntry[], root: Closures = OPEN,
   if (entries.some((entry) => !entry.segment.dynamic && entry.required === true)) {
     sentences.push("❗ marks a named file or directory that must exist; one without it may be absent.");
   }
-  if (entries.some((entry) => entry.segment.dynamic)) {
+  if (entries.some((entry) => entry.segment.repeat === true)) {
+    sentences.push(`🔁 marks a directory pattern that reaches any depth: each directory beneath it that the layout does not name is one more level of it, an instance where it holds the pattern's files and only a path to deeper ones where it does not.`);
+  }
+  if (entries.some((entry) => entry.segment.dynamic && entry.segment.repeat !== true)) {
     sentences.push(`A count after a pattern, such as ${codeSpan("0+")} or ${codeSpan("1+")}, is the fewest matching names that must exist.`);
   }
   return sentences.length === 0 ? null : sentences.join(" ");
@@ -1688,11 +1756,17 @@ function directoryProse(espalier: Espalier, point: Placement, documents: Documen
     const contract = step?.contract ?? path.posix.normalize(path.posix.join(point.at, doc.instanceOf!));
     const guided = (espalier.nodes.get(contract)?.body.trim() ?? "") !== "" || contractRules(espalier, contract);
     const shown = codeSpan(`${contract}/`);
-    blocks.push(pointer(step?.declared === false ? `A path directory of ${shown}` : `An instance of ${shown}`, documents, contract, guided));
+    // A path directory is not an instance, so the contract's guidance is
+    // where it is stated rather than something that applies here.
+    // docs/cli/build/README.MD "Recursive directories".
+    const where = guided ? renderedIn(documents, contract) : null;
+    blocks.push(step?.declared === false
+      ? `A path directory of ${shown}${where === null ? "" : `, whose guidance is in ${where}`}. It requires nothing, and is an instance only where it holds the contract's files.`
+      : pointer(`An instance of ${shown}`, documents, contract, guided));
     // A recursive contract reaches every directory inside a step of it that
     // the layout does not name. docs/INSTANCES.MD "Directories on the way".
     if (step !== undefined) {
-      blocks.push(`${step.declared ? "" : "It is an instance only where the contract's files occupy it. "}Each directory inside it that the layout does not name is one more step of ${shown}, and an instance of it where the contract's files occupy it.`);
+      blocks.push(`Each directory inside it that the layout does not name is one more level of ${shown}, an instance where it holds the contract's files.`);
     }
   }
   if (doc.body !== "") blocks.push(doc.body);

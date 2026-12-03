@@ -8,11 +8,11 @@ import { fail } from "./errors.js";
 import { startImplementations } from "./implementation.js";
 import { prepareAddons, snapshot, type Invocation, type Job } from "./execution.js";
 import { jobLimit, runJobs, type Jobs } from "./workers.js";
-import { admitConstraint, admissionGlobs } from "./targets.js";
-import { isOwnership, requirements, structuralChecks, type CaptureValue, type UndeclaredDirectory } from "./match.js";
+import { admitConstraint, admissionGlobs, perInstance } from "./targets.js";
+import { beneathContract, isOwnership, requirements, structuralChecks, type CaptureValue, type UndeclaredDirectory } from "./match.js";
 import type { Issue, Reporter } from "./output.js";
 import { eachChild } from "./nested.js";
-import { segmentName } from "./pattern.js";
+import { segmentName, unquote } from "./pattern.js";
 import { openConfig, type Repository } from "./repository.js";
 import { ignores } from "./ignore.js";
 import { guardedModules } from "./guardMarks.js";
@@ -116,7 +116,11 @@ async function lintOne(
     });
   };
 
-  const owned: { path: string; rule: StructuralRule; captures: Record<string, CaptureValue>; undeclared?: UndeclaredDirectory[] }[] = [];
+  const owned: {
+    path: string; rule: StructuralRule; captures: Record<string, CaptureValue>; undeclared?: UndeclaredDirectory[];
+    /** Beneath a recursive contract: the instance the file is in, and the directory holding the contract. */
+    instance?: string; holder?: string;
+  }[] = [];
   const allOwned: typeof owned = [];
 
   let considered = 0;
@@ -124,7 +128,11 @@ async function lintOne(
   for (const target of repository.visible) {
     const found = repository.resolve(target);
     if (isOwnership(found)) {
-      const file = { path: target, rule: found.rule, captures: found.captures, ...(found.undeclared === undefined ? {} : { undeclared: found.undeclared }) };
+      const file = {
+        path: target, rule: found.rule, captures: found.captures,
+        ...(found.undeclared === undefined ? {} : { undeclared: found.undeclared }),
+        ...(found.instance === undefined ? {} : { instance: found.instance, holder: found.holder! }),
+      };
       allOwned.push(file);
       if (inScope(target)) owned.push(file);
       if (inScope(target)) considered += 1;
@@ -270,11 +278,21 @@ async function lintOne(
     constraints: Constraint[];
     matches: Map<string, { path: string; captures: Record<string, CaptureValue> }>;
     prefix: string;
+    /** Beneath a recursive contract, the instance this invocation checks. */
+    instance?: string;
   }
 
+  // An aggregate runs once per module, or, beneath a recursive contract, once
+  // per instance with that instance's own files. docs/MATCHING.MD
+  // "Constraints beneath the contract".
   const aggregates = new Map<string, AggregateInvocation>();
+  const recursiveAggregates = new Map<string, Constraint[]>();
   for (const constraint of espalier.constraints) {
     if (!constraint.module.aggregate) continue;
+    if (perInstance(constraint)) {
+      recursiveAggregates.set(constraint.modulePath, [...(recursiveAggregates.get(constraint.modulePath) ?? []), constraint]);
+      continue;
+    }
     let aggregate = aggregates.get(constraint.modulePath);
     if (aggregate === undefined) {
       const fixed: string[] = [];
@@ -293,11 +311,37 @@ async function lintOne(
     }
     aggregate.constraints.push(constraint);
   }
+  const instanceAggregate = (constraints: Constraint[], instance: string): AggregateInvocation => {
+    const first = constraints[0]!;
+    const key = JSON.stringify([first.modulePath, instance]);
+    let aggregate = aggregates.get(key);
+    if (aggregate === undefined) {
+      aggregate = { modulePath: first.modulePath, module: first.module, constraints, matches: new Map(), prefix: instance, instance };
+      aggregates.set(key, aggregate);
+    }
+    return aggregate;
+  };
+  // Every instance present: each directory the contract's files occupy, and
+  // each declared instance that holds anything. A path directory is none.
+  for (const constraints of recursiveAggregates.values()) {
+    for (const file of allOwned) {
+      const instance = beneathContract(constraints[0]!, file);
+      if (instance !== null) instanceAggregate(constraints, instance.path);
+    }
+    for (const [at, step] of espalier.steps) {
+      if (!step.declared) continue;
+      const real = at.split("/").map(unquote).join("/");
+      const holder = step.contract.split("/").slice(0, -1).map(unquote).join("/");
+      if (!repository.visible.some((candidate) => candidate.startsWith(`${real}/`))) continue;
+      if (beneathContract(constraints[0]!, { instance: real, holder }) !== null) instanceAggregate(constraints, real);
+    }
+  }
 
   for (const file of allOwned) {
     for (const aggregate of aggregates.values()) {
+      if (aggregate.instance !== undefined && file.instance !== aggregate.instance) continue;
       for (const constraint of aggregate.constraints) {
-        const captures = admitConstraint(constraint, file.path);
+        const captures = admitConstraint(constraint, file.path, file);
         if (captures === null) continue;
         aggregate.matches.set(file.path, { path: file.path, captures });
         break;
@@ -319,16 +363,16 @@ async function lintOne(
       return [...aggregate.matches.keys()].some((target) => pathsIntersect(entry, target));
     });
 
-  const applicable = (target: string): { constraint: Constraint; captures: Record<string, CaptureValue> }[] =>
+  const applicable = (target: (typeof owned)[number]): { constraint: Constraint; captures: Record<string, CaptureValue> }[] =>
     espalier.constraints.flatMap((constraint) => {
       if (constraint.module.aggregate) return [];
-      const captures = admitConstraint(constraint, target);
+      const captures = admitConstraint(constraint, target.path, target);
       return captures === null ? [] : [{ constraint, captures }];
     });
 
   for (const file of owned) {
     const job: Job = structuralChecks(file.rule, file.path, file.captures).map(({ rule, captures }) => invocation(rule.modulePath, rule.module, rule.pattern, file.path, captures));
-    for (const { constraint, captures } of applicable(file.path)) {
+    for (const { constraint, captures } of applicable(file)) {
       job.push(invocation(constraint.modulePath, constraint.module, constraint.pattern, file.path, captures));
     }
     const selected = job.filter((item) => options.rule === undefined || options.rule === item.modulePath);
@@ -416,7 +460,7 @@ async function lintOne(
   for (const aggregate of aggregates.values()) {
     if (options.rule !== undefined && options.rule !== aggregate.modulePath) continue;
     if (!aggregateInScope(aggregate)) continue;
-    const patterns = [...new Set(aggregate.constraints.flatMap((constraint) => admissionGlobs(constraint)))].sort();
+    const patterns = [...new Set(aggregate.constraints.flatMap((constraint) => admissionGlobs(constraint, aggregate.instance ?? null)))].sort();
     const target = aggregate.prefix === "" ? "." : `${aggregate.prefix}/`;
     jobs.push([{
       ...invocation(aggregate.modulePath, aggregate.module, aggregate.constraints[0]!.pattern, target, {}),
