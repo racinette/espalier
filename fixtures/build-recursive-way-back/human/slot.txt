@@ -1,0 +1,42 @@
+app/dashboard/@analytics/                the analytics panel
+
+  A directory of app/[segment](0..)/@[slot]/, which leads back to
+  app/[segment](0..)/: a level of it as well, and an instance of it, occupied by
+  the contract's files.
+
+Charts only; no forms.
+
+  Declared here:
+    ├─ {segment}(0..)/ 🔙  routes inside the slot
+    │
+    └─ default.tsx ❗      what the slot shows when no route in it matches
+
+  ❗ marks a named file or directory that must exist; one without it may be
+  absent. 🔙 marks a way back: beneath the directory that holds it, a directory
+  none of that directory's own entries names is a level of the recursive pattern
+  it names again, at any depth. One written with `(0..)` makes the directory
+  that holds it a level of that pattern as well, so the pattern's files may
+  stand in it beside its own.
+
+  Every path under app/dashboard/@analytics/ must fit the project layout or a
+  documented repository-specific purpose.
+
+── app/dashboard/@analytics/default.tsx ──────────────────────────────
+
+  what the slot shows when no route in it matches
+
+── app/dashboard/@analytics/{segment}(0..)/@[slot]/default.tsx ───────
+
+  what the slot shows when no route in it matches
+
+── app/dashboard/@analytics/{segment}(0..)/_[private]/[file].ts ──────
+
+  a module private to its segment
+
+── app/dashboard/@analytics/{segment}(0..)/layout.tsx ────────────────
+
+  a layout around the pages beneath
+
+── app/dashboard/@analytics/{segment}(0..)/page.tsx ──────────────────
+
+  the page

@@ -117,7 +117,7 @@ not a constraint. See [Recursive directories](#recursive-directories).
 
 Segments may follow `[...name]`. `backend/[...path]/handlers/no-fetch.ts` selects files with complete extension `.ts` in matching `backend/**/handlers/` directories, and captures only the segments the placeholder itself spanned — `backend/orders/handlers/create.ts` gives `path: ["orders"]`, not `["orders", "handlers"]`.
 
-`{name}` matches the text a `[name]` earlier in the same path already captured. It is a back-reference, not a placeholder: it captures nothing and introduces no name of its own. See [Back-references](#back-references).
+`{name}` matches the text a `[name]` earlier in the same path already captured. It is a back-reference, not a placeholder: it captures nothing and introduces no name of its own. See [Back-references](#back-references). Brackets introduce a name and braces never do: `{name}+` and `{name}(0..)`, where `[name]+` or `[name](0..)` is a recursive directory above them, are that contract used again, not a text. See [Leading back to the contract](#leading-back-to-the-contract).
 
 `{a,b}`, with a comma, matches exactly one of its alternatives, and an empty
 alternative makes that part of the name optional. See
@@ -893,7 +893,10 @@ path should show it.
 A mask, a list or a case style keeps its place inside the brackets and
 constrains each step separately: `[segment@kebab]+`, `[segment=k+]+`. A
 directory whose name the mask refuses is not a step, and what lies beneath it
-is `unexpected_path`.
+is `unexpected_path`. A layout whose steps include names the mask refuses,
+such as parameter directories `[address]` beside kebab-case ones, names them
+as a child that leads back; see
+[Naming the steps](#naming-the-steps).
 
 A `+` or a `(0..)` after a placeholder repeats the segment only in a segment
 of exactly this shape. Anywhere else it is literal text: `[name]x+` matches
@@ -915,12 +918,16 @@ subdirectory of the contract captures only the steps:
 `routes/markets/components/chart.ts` under `[segment]+/components/[name].ts`
 gives `segment: ["markets"]`. The array is empty only for a file the contract
 owns in the directory that holds a `(0..)` contract: `app/page.tsx` under
-`app/[segment](0..)/page.tsx` gives `segment: []`.
+`app/[segment](0..)/page.tsx` gives `segment: []`. Beneath a child that
+[leads back](#leading-back-to-the-contract) the array holds that child's name
+too.
 
 A back-reference to the array, `{segment}`, is `unbound_backreference`: an
-array has no one text to repeat. A [grouping](TYPES.MD#groups) cannot group by
-it, which is `module_invalid_export`; groups are already counted per
-directory.
+array has no one text to repeat. `{segment}+` and `{segment}(0..)` are a
+different thing, the contract again; see
+[Leading back to the contract](#leading-back-to-the-contract). A
+[grouping](TYPES.MD#groups) cannot group by the array, which is
+`module_invalid_export`; groups are already counted per directory.
 
 ### How steps are matched
 
@@ -957,7 +964,8 @@ A directory the steps reach is an **instance** of the contract when it is
 occupied, and is otherwise only a **path** directory.
 
 A directory is occupied when it holds a file the contract owns that is not
-reached through a further step, or when it is a
+reached through a further step or a
+[way back](#leading-back-to-the-contract), or when it is a
 [declared instance](INSTANCES.MD#declaring-an-instance-at-depth). A file in
 one of the contract's own subdirectories counts for the directory that
 subdirectory belongs to. A file inside a nested step counts for the nested
@@ -1076,12 +1084,14 @@ espalier/routes/
 
 Its reach is the instance's own files: those the contract owns in that
 directory and in the contract's own subdirectories, which `[...path]` spans.
-It does not reach through a further step, so a nested instance's files belong
-to the nested instance alone. This is the set of files that occupy the
+It does not reach through a further step or a
+[way back](#leading-back-to-the-contract), so a nested instance's files belong
+to the nested instance alone, and a level reached through a way back gets a
+run of its own. This is the set of files that occupy the
 directory, selected further by the constraint's extension or `targets`.
 
 - A per-file constraint runs once on each selected file. Its captures are
-  those of its path before `[name]+`, the instance's steps as the `[name]+`
+  those of its path before `[name]+`, the instance's array as the `[name]+`
   array, and the directories within the instance as the `[...name]` array:
   `routes/markets/btc/components/chart.ts` under
   `routes/[segment]+/[...path]/` gives `segment: ["markets", "btc"]` and
@@ -1105,7 +1115,9 @@ directory, selected further by the constraint's extension or `targets`.
 The path before `[name]+` is matched against the repository directory that
 holds the contract the file was owned through, so a constraint reaches only
 files whose walk went through a recursive directory standing where its
-`[name]+` does. Everything else about a constraint holds: it runs only on
+`[name]+` does. The constraint's `[name]+` holds the names the contract's own
+segment matched to its mask; a child a way back went through is in the array
+and is held to its own. Everything else about a constraint holds: it runs only on
 owned files, it requires nothing, and it takes no part in ownership.
 
 `[...name]` stands beneath the contract and never above it in the same path:
@@ -1114,19 +1126,152 @@ owned files, it requires nothing, and it takes no part in ownership.
 fixed place, and a constraint that skipped directories to reach it would have
 to find it by searching.
 
+### Leading back to the contract
+
+A child directory of the contract ends the recursion: beneath
+`[segment]+/components/` nothing is a step. A child that has contents of its
+own and holds levels of the contract again leads back with the contract's
+name in braces. A Next.js slot, `@analytics/`, has a `default.tsx` that no
+route has and holds routes; a route group, `(marketing)/`, is a directory of
+routes that is not a path segment:
+
+```text
+espalier/app/
+  [segment](0..)/
+    page.tsx.mjs              optional = true
+    layout.tsx.mjs            optional = true
+    @[slot]/
+      default.tsx.mjs         required in every slot
+      {segment}(0..)/
+        ESPALIER.mjs
+    ([group])/
+      {segment}(0..)/
+        ESPALIER.mjs
+    '['[param]']'/
+      {segment}(0..)/
+        ESPALIER.mjs
+    _[private]/
+      [file].ts.mjs           no way back: nothing beneath it is a route
+```
+
+`{name}+` says that the directories beneath the child are levels of the
+contract again. `{name}(0..)` says that the child is itself a level as well,
+by the rules of [The parent as a level](#the-parent-as-a-level): a slot keeps
+its own `default.tsx` and has the contract's `page.tsx` and `layout.tsx` too,
+and a module of the child with the name of one of the contract's leaves
+refines that leaf at the child's level.
+
+Brackets introduce a name; braces never do. `[segment]+` declares a contract
+and calls it `segment`; `{segment}+` is that contract, used again, as
+`{provider}` is a captured text used again. A way back introduces no name and
+no contract of its own, and the directories it spans join the one array.
+
+A way back:
+
+- names a recursive directory that encloses it, and stands in a child
+  directory of that contract, static or dynamic, at any depth beneath it. One
+  that names no enclosing recursive directory is `unbound_backreference`; one
+  standing directly in the contract, which already contains itself, is
+  `malformed_placeholder`.
+- takes `+` or `(0..)`, whichever the contract itself takes. Any other
+  repetition, or the other of the two, is `malformed_placeholder`.
+- is a whole segment with no mask, since the contract's own applies to every
+  step: `{segment@kebab}+` is `malformed_placeholder`.
+- is a directory holding a directory module and nothing else. Git does not
+  keep an empty directory, so the module is what makes the way back exist. It
+  may carry `description` and `guidance`, which generated guidance shows, and
+  `locked`; any other export is `malformed_node_description`. A rule module or
+  a directory inside a way back is `invalid_espalier_entry`.
+- does not count against the one recursive directory a path holds.
+
+After an ordinary capture the same spelling keeps its literal meaning:
+`[provider]/{provider}+/` names the directory `stripe+/` inside `stripe/`.
+
+Matching is as elsewhere beneath the contract. Beneath the child, a directory
+is tried against the child's own children first, and under `{name}(0..)`
+against the contract's beside them, by the order of [Ownership](#ownership);
+one that none of them claims is a step of the contract. The step competes as
+a dynamic sibling of the child's own directories, which are checked against it
+for ambiguity as the contract's children are. From there the walk is in the
+contract again, and may reach the child again at any depth. A child with no
+way back ends the recursion.
+
+The child is an ordinary directory of its own kind. A slot is instantiated by
+any governed file beneath it, as a dynamic directory is, whether or not the
+level it is in is occupied, so a slot that exists requires its `default.tsx`.
+It is declared at its real path by its own segment, `instanceOf = "@[slot]"`,
+and may be abstract, frozen or sealed; see
+[Declaring an instance at depth](INSTANCES.MD#declaring-an-instance-at-depth).
+Under `{name}(0..)` it is in addition a level of the contract when the
+contract's files occupy it. A file of the child's own, such as its
+`default.tsx`, counts for the level the child is in, as a file in any of the
+contract's own subdirectories does.
+
+**Captures.** The array holds every directory between the parent and the
+level, as written, the children the path went through included, so it always
+identifies one directory. A child's name joins the array when the path goes on
+through its way back, and not for the child's own files. A name bound more
+than once along a path, as `slot` is in `dashboard/@a/x/@b/`, has its nearest
+value.
+
+| Repository path | Owner | Captures |
+|---|---|---|
+| `app/dashboard/@a/default.tsx` | `@[slot]/default.tsx` | `segment: ["dashboard"]`, `slot: "a"` |
+| `app/dashboard/@a/page.tsx` | the contract's `page.tsx` | `segment: ["dashboard", "@a"]`, `slot: "a"` |
+| `app/dashboard/@a/x/page.tsx` | the contract's `page.tsx` | `segment: ["dashboard", "@a", "x"]`, `slot: "a"` |
+| `app/(shop)/cart/page.tsx` | the contract's `page.tsx` | `segment: ["(shop)", "cart"]`, `group: "shop"` |
+| `app/_lib/x/page.tsx` | none, `unexpected_path` | |
+
+A level reached through a way back is an instance like any other: it requires
+what the contract requires there when it is occupied, it gets its own run of a
+[constraint beneath the contract](#constraints-beneath-the-contract), and its
+array names it. A way back points only to an enclosing contract, so the rule
+tree stays a tree with loops to ancestors.
+
+### Naming the steps
+
+A mask or case style on the segment applies to every step, so
+`[segment@kebab]+` refuses a directory named `[address]`. A layout with
+parameter directories names them as a child that leads back, with its
+brackets quoted:
+
+```text
+espalier/routes/
+  [segment@kebab]+/
+    schema.ts.mjs
+    …
+    '['[param@camel]']'/
+      {segment}+/
+        ESPALIER.mjs
+```
+
+A step is then a kebab-case name, or a camel-case name in brackets followed by
+further steps, and nothing else. The two patterns share no name, so neither is
+ambiguous with the other. `routes/markets/[address]/candles/route.ts` is owned
+by `routes/[segment@kebab]+/route.ts`, with
+`segment: ["markets", "[address]", "candles"]` and `param: "address"`. The
+contract's mask holds the names its own segment matched, `markets` and
+`candles`; the parameter directory is held to its own. A parameter directory
+is an endpoint only under a contract that reaches its parent, whose way back
+is `{segment}(0..)`.
+
+An unmasked segment accepts every name, bracketed ones included, and needs
+none of this.
+
 ### What is not supported
 
 These forms are rejected when the espalier compiles:
 
-- A way back to the contract, `{name}+` or `{name}(0..)` naming a recursive
-  directory above it: `malformed_placeholder`.
+- A rule module inside a way back, refining the contract for the levels
+  reached through it, such as routes inside a slot: `invalid_espalier_entry`.
 - `abstract` on the directory module of a `[name](0..)` contract:
   `malformed_node_description`. How the parent, which has no directory of its
   own beside the contract, would be declared is not decided.
 - `abstract` beneath the contract's directory module: on a directory module
-  inside the contract, `malformed_node_description`, and on a rule module
-  inside it, `module_invalid_export`. It goes on the contract's own directory
-  module; see [Abstract contracts at depth](INSTANCES.MD#abstract-contracts-at-depth).
+  inside the contract, `malformed_node_description`, unless it is the
+  directory module of a child that leads back, and on a rule module inside it,
+  `module_invalid_export`. It goes on the contract's own directory module; see
+  [Abstract contracts at depth](INSTANCES.MD#abstract-contracts-at-depth).
 - A directory module inside the contract for a directory it declares nothing
   in: `invalid_instance`. A directory the contract reaches is described at its
   own path, beside the contract.
@@ -1179,7 +1324,11 @@ the directories the rule tree names inside it. Under `[name](0..)`, what is
 declared in the directory holding the contract is its own children, the
 contract among them, and the contract's: `app/notes.md` reaches `app`, where
 `page.tsx`, `layout.tsx` and `route.ts` are declared beside `[segment](0..)/`
-and `globals.css`.
+and `globals.css`. A child that [leads back](#leading-back-to-the-contract)
+is recognized as the child: `app/_lib/x/page.tsx` reaches
+`app/[segment](0..)/_[private]`, where `[file].ts` is declared, and a name in
+a slot that nothing owns reaches `app/[segment](0..)/@[slot]`, where the
+slot's own children are declared and, under `{name}(0..)`, the contract's.
 
 What is declared at a node is every child it has, files and directories together, sorted, with directories carrying a trailing `/`. The two kinds are not separated: an agent asking what may exist here wants the answer, and whether a given answer happens to be a directory is already visible in the name.
 

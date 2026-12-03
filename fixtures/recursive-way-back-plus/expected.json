@@ -1,0 +1,79 @@
+{
+  "exit": 1,
+  "issues": [
+    {
+      "path": "routes/shop/@side/route.ts",
+      "code": "unexpected_path",
+      "metadata": { "recognized": "routes/[segment]+/@[slot]", "captures": { "segment": ["shop"], "slot": "side" }, "declared": ["default.ts"] }
+    },
+    {
+      "path": "routes/shop/(marketing)/route.ts",
+      "code": "unexpected_path",
+      "metadata": { "recognized": "routes/[segment]+/(marketing)", "captures": { "segment": ["shop"] }, "declared": [] }
+    },
+    {
+      "path": "routes/shop/components/x/route.ts",
+      "code": "unexpected_path",
+      "metadata": { "recognized": "routes/[segment]+/components", "declared": ["[name].ts"] }
+    }
+  ],
+  "again": {
+    "delete": ["routes/shop/@side/route.ts", "routes/shop/(marketing)/route.ts", "routes/shop/components/x/route.ts", "routes/shop/@side/cart/route.ts"],
+    "exit": 1,
+    "issues": [
+      { "path": "routes/shop/@side/cart/route.ts", "code": "missing_required_file" }
+    ]
+  },
+  "explain": {
+    "routes/shop/@side/default.ts": {
+      "exit": 0,
+      "object": {
+        "rule": "routes/[segment]+/@[slot]/default.ts.mjs",
+        "captures": { "segment": ["shop"], "slot": "side" },
+        "recursive": { "contract": "routes/[segment]+/", "instance": "routes/shop/", "declaredBy": null }
+      }
+    },
+    "routes/shop/@side/cart/route.ts": {
+      "exit": 0,
+      "object": {
+        "rule": "routes/[segment]+/route.ts.mjs",
+        "captures": { "segment": ["shop", "@side", "cart"], "slot": "side" },
+        "recursive": { "contract": "routes/[segment]+/", "instance": "routes/shop/@side/cart/", "declaredBy": null }
+      }
+    },
+    "routes/shop/@side/cart/@deep/team/route.ts": {
+      "exit": 0,
+      "object": {
+        "captures": { "segment": ["shop", "@side", "cart", "@deep", "team"], "slot": "deep" },
+        "recursive": { "instance": "routes/shop/@side/cart/@deep/team/" }
+      }
+    },
+    "routes/shop/(marketing)/about/route.ts": {
+      "exit": 0,
+      "object": {
+        "rule": "routes/[segment]+/route.ts.mjs",
+        "captures": { "segment": ["shop", "(marketing)", "about"] },
+        "recursive": { "contract": "routes/[segment]+/", "instance": "routes/shop/(marketing)/about/", "declaredBy": null }
+      }
+    },
+    "routes/shop/@side/": {
+      "exit": 0,
+      "object": {
+        "prefix": "routes/shop/@side/",
+        "recursive": { "contract": "routes/[segment]+/", "instance": "routes/shop/", "declaredBy": null, "child": "routes/[segment]+/@[slot]/" }
+      }
+    }
+  },
+  "ownership": {
+    "routes/shop/(marketing)/about/route.ts": "routes/[segment]+/route.ts.mjs",
+    "routes/shop/(marketing)/route.ts": null,
+    "routes/shop/@side/cart/@deep/default.ts": "routes/[segment]+/@[slot]/default.ts.mjs",
+    "routes/shop/@side/cart/@deep/team/route.ts": "routes/[segment]+/route.ts.mjs",
+    "routes/shop/@side/cart/route.ts": "routes/[segment]+/route.ts.mjs",
+    "routes/shop/@side/default.ts": "routes/[segment]+/@[slot]/default.ts.mjs",
+    "routes/shop/@side/route.ts": null,
+    "routes/shop/components/chart.ts": "routes/[segment]+/components/[name].ts.mjs",
+    "routes/shop/components/x/route.ts": null,
+    "routes/shop/route.ts": "routes/[segment]+/route.ts.mjs"
+  }
+}

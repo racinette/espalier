@@ -109,7 +109,9 @@ a directory no declaration names is refused the same way, and the module to
 write has each bracketed directory on the way in quotes.
 
 A file whose group an abstract grouping has not declared is refused the same
-way, naming the module that declares the group.
+way, naming the module that declares the group. Once that module exists,
+every member of the group can be created. See
+[Abstract groupings](../../INSTANCES.MD#abstract-groupings).
 
 ## Beneath a recursive directory
 
@@ -157,9 +159,21 @@ help names its own directory, and says so:
 Directory:
   routes/ — a structurally declared directory
   the directory holding routes/[segment](0..)/, and its level of depth zero, created as an instance of it
-``` Once that module exists,
-every member of the group can be created. See
-[Abstract groupings](../../INSTANCES.MD#abstract-groupings).
+```
+
+Beneath a child that [leads back to the
+contract](../../MATCHING.MD#leading-back-to-the-contract) a file takes the
+array down to its level, the child's name included:
+`app/dashboard/@a/x/page.tsx` gives `segment: ["dashboard", "@a", "x"]` and
+`slot: "a"`, and a file of the child's own, `app/dashboard/@a/default.tsx`,
+gives `segment: ["dashboard"]`. Under `{name}(0..)` the child is a level of
+the contract too, and is created as one: what the child requires is written,
+`default.tsx` for a slot, and with it every file the contract requires at that
+level, which a `page.tsx` of the contract's that `--with` selects joins with
+`segment: ["dashboard", "@a"]`. Directory help says the target is a level of
+the contract, created as an instance of it. Under an abstract child, such as
+`@[slot]/` exporting `abstract = true`, a slot no declaration names is refused
+as `invalid_create_target`, naming the module to write at its real path.
 
 ## Creating a directory
 

@@ -313,6 +313,43 @@ app/
 For a name in the parent that nothing owns, what is declared there is the
 parent's children and the contract's.
 
+A child directory that [leads back to the
+contract](../../MATCHING.MD#leading-back-to-the-contract), such as a slot
+`app/dashboard/@a/` beneath `app/[segment](0..)/@[slot]/{segment}(0..)/`,
+adds `child` to `recursive`: the child's directory as authored, with a
+trailing slash. Under `{name}(0..)` the child is a level of the contract, and
+`instance` is the child itself when the contract's files occupy it, or null;
+under `{name}+` it is the level the child is in. A file the contract owns
+beneath the child is answered with the array down to its level, the child's
+name included, and its own `recursive` names that level:
+
+```json
+"recursive":{"contract":"app/[segment](0..)/","instance":"app/dashboard/@a/","declaredBy":null,"child":"app/[segment](0..)/@[slot]/"}
+```
+
+The child's prefix answer draws the child's own entries, the way back among
+them, and lists the contract's rules as well, reached through the way back as
+the rule tree writes it, such as `app/dashboard/@a/{segment}(0..)/page.tsx`.
+What the child requires it requires wherever it exists, so its own rules are
+required as authored. The human form names the child and the contract it leads
+back to:
+
+```text
+$ espalier explain app/dashboard/@a/
+
+app/dashboard/@a/
+
+  A directory of app/[segment](0..)/@[slot]/, which leads back to
+  app/[segment](0..)/: a level of it as well, and an instance of it, occupied by
+  the contract's files.
+```
+
+Under `{name}+` it reads `…, which leads back to routes/[segment]+/: each
+directory beneath it that it does not name is a level of the contract again.`,
+followed by the instance it lies in. A child declared at its real path, such
+as `app/dashboard/@analytics/ESPALIER.mjs` with `instanceOf = "@[slot]"`, has
+`instanceOf` naming the child it is an instance of.
+
 Every name beneath the contract could be one more step, so without a trailing
 slash a name the rule tree does not give is asked about as a directory only
 where the repository has one; otherwise it is a file, written or not. For a
@@ -420,7 +457,9 @@ Human maps, including `--concise`, render it as `instance of <contract>`. A
 static name whose quoted text holds a bracket, a brace or a quote carries
 `"literal":true`, rendered as `literal name`, and its `path` shows the name
 as the repository has it, without quotes; an abstract contract carries `"abstract":true`, rendered as
-📋; a locked node carries `"locked":true`, a frozen node `"frozen":true`, and
+📋; a [way back](../../MATCHING.MD#leading-back-to-the-contract), such as
+`{segment}(0..)/`, carries `"wayBack":true`, rendered as 🔙; a locked node
+carries `"locked":true`, a frozen node `"frozen":true`, and
 a node whose module seals its files `"sealed":true`. The JSON states each
 node's own state; a human map marks only where a state begins or ends, as a
 generated document does, 🔒 and 🔓, ❄️ and ☀️, 📪 and 📬, against the

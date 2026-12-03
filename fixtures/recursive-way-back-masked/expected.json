@@ -1,0 +1,54 @@
+{
+  "exit": 1,
+  "issues": [
+    {
+      "path": "routes/markets/[Address]/candles/route.ts",
+      "code": "unexpected_path",
+      "metadata": { "recognized": "routes/[segment@kebab]+", "captures": { "segment": ["markets"] } }
+    },
+    {
+      "path": "routes/markets/[address]/Candles/route.ts",
+      "code": "unexpected_path",
+      "metadata": { "recognized": "routes/[segment@kebab]+/'['[param@camel]']'", "captures": { "segment": ["markets"], "param": "address" } }
+    },
+    {
+      "path": "routes/markets/[address]/candles/",
+      "code": "endpoint",
+      "message": "[[\"routes/markets/[address]/candles/queries.ts\",{\"segment\":[\"markets\",\"[address]\",\"candles\"],\"path\":[]}],[\"routes/markets/[address]/candles/schema.ts\",{\"segment\":[\"markets\",\"[address]\",\"candles\"],\"path\":[]}]]"
+    },
+    {
+      "path": "routes/orders/",
+      "code": "endpoint",
+      "message": "[[\"routes/orders/queries.ts\",{\"segment\":[\"orders\"],\"path\":[]}],[\"routes/orders/schema.ts\",{\"segment\":[\"orders\"],\"path\":[]}]]"
+    }
+  ],
+  "explain": {
+    "routes/markets/[address]/candles/route.ts": {
+      "exit": 0,
+      "object": {
+        "rule": "routes/[segment@kebab]+/route.ts.mjs",
+        "captures": { "segment": ["markets", "[address]", "candles"], "param": "address" },
+        "recursive": { "contract": "routes/[segment@kebab]+/", "instance": "routes/markets/[address]/candles/", "declaredBy": null }
+      }
+    },
+    "routes/markets/[address]/": {
+      "exit": 0,
+      "object": {
+        "prefix": "routes/markets/[address]/",
+        "recursive": { "contract": "routes/[segment@kebab]+/", "instance": null, "declaredBy": null, "child": "routes/[segment@kebab]+/'['[param@camel]']'/" }
+      }
+    }
+  },
+  "ownership": {
+    "routes/markets/[Address]/candles/route.ts": null,
+    "routes/markets/[address]/Candles/route.ts": null,
+    "routes/markets/[address]/candles/present.ts": "routes/[segment@kebab]+/present.ts.mjs",
+    "routes/markets/[address]/candles/queries.ts": "routes/[segment@kebab]+/queries.ts.mjs",
+    "routes/markets/[address]/candles/route.ts": "routes/[segment@kebab]+/route.ts.mjs",
+    "routes/markets/[address]/candles/schema.ts": "routes/[segment@kebab]+/schema.ts.mjs",
+    "routes/orders/present.ts": "routes/[segment@kebab]+/present.ts.mjs",
+    "routes/orders/queries.ts": "routes/[segment@kebab]+/queries.ts.mjs",
+    "routes/orders/route.ts": "routes/[segment@kebab]+/route.ts.mjs",
+    "routes/orders/schema.ts": "routes/[segment@kebab]+/schema.ts.mjs"
+  }
+}

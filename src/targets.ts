@@ -8,7 +8,7 @@ import { matchGlob } from "./files.js";
 import { beneathContract, constraintCaptures, type CaptureValue, type Ownership } from "./match.js";
 
 /** Where a file stands for a constraint beneath a recursive contract: its owner's instance. */
-export type Owner = Pick<Ownership, "instance" | "holder">;
+export type Owner = Pick<Ownership, "instance" | "holder" | "steps">;
 
 /**
  * Only placeholders become wildcards; authored punctuation remains literal. A

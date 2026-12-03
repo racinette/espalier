@@ -1,0 +1,6 @@
+app/dashboard/@analytics/weekly/page.tsx the page
+
+  Owned by  app/[segment](0..)/page.tsx
+            segment = [dashboard, @analytics, weekly]
+            slot = "analytics"
+  Instance  app/dashboard/@analytics/weekly/

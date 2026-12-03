@@ -1,0 +1,47 @@
+{
+  "exit": 0,
+  "issues": [],
+  "explain": {
+    "app/dashboard/@analytics/": {
+      "exit": 0,
+      "human": "human/slot.txt",
+      "object": {
+        "prefix": "app/dashboard/@analytics/",
+        "instanceOf": "app/[segment](0..)/@[slot]/",
+        "recursive": { "contract": "app/[segment](0..)/", "instance": "app/dashboard/@analytics/", "declaredBy": null, "child": "app/[segment](0..)/@[slot]/" },
+        "map": [
+          { "path": "{segment}(0..)/", "wayBack": true, "description": "routes inside the slot" },
+          { "path": "default.tsx", "required": true }
+        ]
+      }
+    },
+    "app/dashboard/@analytics/weekly/page.tsx": {
+      "exit": 0,
+      "human": "human/through-slot.txt",
+      "object": {
+        "rule": "app/[segment](0..)/page.tsx.mjs",
+        "captures": { "segment": ["dashboard", "@analytics", "weekly"], "slot": "analytics" },
+        "recursive": { "contract": "app/[segment](0..)/", "instance": "app/dashboard/@analytics/weekly/", "declaredBy": null }
+      }
+    }
+  },
+  "build": {
+    "exit": 0,
+    "report": [
+      { "kind": "written", "path": "AGENTS.MD" },
+      { "kind": "written", "path": "app/AGENTS.MD" },
+      { "kind": "written", "path": "app/dashboard/@analytics/AGENTS.MD" }
+    ]
+  },
+  "ownership": {
+    "app/(shop)/cart/page.tsx": "app/[segment](0..)/page.tsx.mjs",
+    "app/_lib/format.ts": "app/[segment](0..)/_[private]/[file].ts.mjs",
+    "app/blog/[slug]/page.tsx": "app/[segment](0..)/page.tsx.mjs",
+    "app/dashboard/@analytics/default.tsx": "app/[segment](0..)/@[slot]/default.tsx.mjs",
+    "app/dashboard/@analytics/page.tsx": "app/[segment](0..)/page.tsx.mjs",
+    "app/dashboard/@analytics/weekly/page.tsx": "app/[segment](0..)/page.tsx.mjs",
+    "app/dashboard/page.tsx": "app/[segment](0..)/page.tsx.mjs",
+    "app/layout.tsx": "app/layout.tsx.mjs",
+    "app/page.tsx": "app/[segment](0..)/page.tsx.mjs"
+  }
+}

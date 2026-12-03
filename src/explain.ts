@@ -150,7 +150,8 @@ export async function explain(options: ExplainOptions, reporter: Reporter): Prom
     const level = found.node.levelOf === undefined ? null : recursiveStep(espalier, target, repository.visible);
     const instances = new Map<string, boolean>();
     const inInstance = (file: string): boolean => {
-      if (step === null) return true;
+      // What a child that leads back requires, it requires wherever it exists.
+      if (step === null || found.leading === true) return true;
       const directory = path.posix.dirname(file);
       let known = instances.get(directory);
       if (known === undefined) {
@@ -161,7 +162,22 @@ export async function explain(options: ExplainOptions, reporter: Reporter): Prom
     };
     const required = new Set(requiredUnder(found.node));
 
-    const rules: RuleAnswer[] = [...subtree(found.node)]
+    // Beneath a child that leads back the contract's rules apply again, so
+    // they are declared there too, through the way back as the rule tree
+    // writes it. docs/MATCHING.MD "Leading back to the contract".
+    const visits = [...subtree(found.node)];
+    const back = [{ node: found.node, at: "", shown: "" }, ...visits].flatMap((visit) => {
+      const way = visit.node.wayBack;
+      const contract = visit.node.leadsBack;
+      if (way === undefined || contract === undefined) return [];
+      const join = (base: string, name: string): string => base === "" ? name : `${base}/${name}`;
+      return [...subtree(contract)].map((inner) => ({
+        ...inner,
+        at: join(join(visit.at, way.display), inner.at),
+        shown: join(join(visit.shown, way.display), inner.shown),
+      }));
+    });
+    const rules: RuleAnswer[] = [...visits, ...back]
       .filter((visit) => visit.node.rule !== null)
       .map((visit) => ({
         path: `${prefix}${visit.shown}`,
@@ -191,7 +207,7 @@ export async function explain(options: ExplainOptions, reporter: Reporter): Prom
       prefix,
       description: doc?.description ?? null,
       body: doc?.body ?? "",
-      ...(doc?.instanceOf === undefined ? {} : { instanceOf: `${espalier.steps.get(found.path)?.contract ?? path.posix.normalize(path.posix.join(found.path, doc.instanceOf))}/` }),
+      ...(doc?.instanceOf === undefined ? {} : { instanceOf: `${((step) => step?.child ?? step?.contract)(espalier.steps.get(found.path)) ?? path.posix.normalize(path.posix.join(found.path, doc.instanceOf))}/` }),
       ...((step ?? level) === null ? {} : { recursive: (step ?? level)! }),
       ...lockAnswer(directoryLock(espalier.nodes, found.path)),
       ...frozenAnswer((({ frozen, by }) => ({ locked: frozen, by }))(directoryFreeze(espalier, target))),

@@ -84,7 +84,13 @@ an instance, that no declaration holds is refused as `guard_unknown_target`.
 Under `[segment](0..)` a file the contract owns directly in the directory that
 holds it, such as `routes/route.ts`, is guarded through a module of the parent
 at its name, which [refines the contract's](../../MATCHING.MD#the-parent-as-a-level)
-there.
+there. A child directory that [leads back to the
+contract](../../MATCHING.MD#leading-back-to-the-contract), such as the slot
+`app/dashboard/@a/`, is guarded the same way, through a directory module at
+its real path without `instanceOf`, and so is a level beneath it, such as
+`app/dashboard/@a/x/`; the module speaks for every file beneath that real
+directory. Another directory inside the slot, such as `app/dashboard/@a/_lib/`
+under `_[private]/`, lies inside the slot's undeclared level and is refused.
 The contract's rules and directory module are named as the rule tree writes
 them, such as `routes/[segment]+/route.ts`.
 

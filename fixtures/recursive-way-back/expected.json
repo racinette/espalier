@@ -1,0 +1,112 @@
+{
+  "exit": 1,
+  "issues": [
+    {
+      "path": "app/_lib/x/page.tsx",
+      "code": "unexpected_path",
+      "metadata": { "recognized": "app/[segment](0..)/_[private]", "captures": { "segment": [], "private": "lib" }, "declared": ["[file].ts"] }
+    },
+    { "path": "app/dashboard/@missing/default.tsx", "code": "missing_required_file" },
+    { "path": "app/(shop)/@side/default.tsx", "code": "missing_required_file" },
+    { "path": "app/", "code": "level", "message": "[[\"app/page.tsx\",{\"segment\":[],\"path\":[]}]]" },
+    { "path": "app/dashboard/", "code": "level", "message": "[]" },
+    { "path": "app/dashboard/@a/", "code": "level", "message": "[[\"app/dashboard/@a/page.tsx\",{\"segment\":[\"dashboard\",\"@a\"],\"path\":[]}]]" },
+    { "path": "app/dashboard/@a/x/", "code": "level", "message": "[[\"app/dashboard/@a/x/page.tsx\",{\"segment\":[\"dashboard\",\"@a\",\"x\"],\"path\":[]}]]" },
+    { "path": "app/dashboard/@a/x/@b/", "code": "level", "message": "[[\"app/dashboard/@a/x/@b/page.tsx\",{\"segment\":[\"dashboard\",\"@a\",\"x\",\"@b\"],\"path\":[]}]]" },
+    { "path": "app/dashboard/@missing/", "code": "level", "message": "[[\"app/dashboard/@missing/page.tsx\",{\"segment\":[\"dashboard\",\"@missing\"],\"path\":[]}]]" },
+    { "path": "app/(shop)/cart/", "code": "level", "message": "[[\"app/(shop)/cart/page.tsx\",{\"segment\":[\"(shop)\",\"cart\"],\"path\":[]}]]" },
+    { "path": "app/(shop)/@side/y/", "code": "level", "message": "[[\"app/(shop)/@side/y/page.tsx\",{\"segment\":[\"(shop)\",\"@side\",\"y\"],\"path\":[]}]]" },
+    { "path": "app/blog/[slug]/", "code": "level", "message": "[[\"app/blog/[slug]/page.tsx\",{\"segment\":[\"blog\",\"[slug]\"],\"path\":[]}]]" }
+  ],
+  "explain": {
+    "app/dashboard/@a/default.tsx": {
+      "exit": 0,
+      "object": {
+        "rule": "app/[segment](0..)/@[slot]/default.tsx.mjs",
+        "captures": { "segment": ["dashboard"], "slot": "a" },
+        "recursive": { "contract": "app/[segment](0..)/", "instance": "app/dashboard/", "declaredBy": null },
+        "constraints": []
+      }
+    },
+    "app/dashboard/@a/page.tsx": {
+      "exit": 0,
+      "object": {
+        "rule": "app/[segment](0..)/page.tsx.mjs",
+        "captures": { "segment": ["dashboard", "@a"], "slot": "a" },
+        "recursive": { "contract": "app/[segment](0..)/", "instance": "app/dashboard/@a/", "declaredBy": null, "child": "app/[segment](0..)/@[slot]/" }
+      }
+    },
+    "app/dashboard/@a/x/page.tsx": {
+      "exit": 0,
+      "object": {
+        "rule": "app/[segment](0..)/page.tsx.mjs",
+        "captures": { "segment": ["dashboard", "@a", "x"], "slot": "a" },
+        "recursive": { "contract": "app/[segment](0..)/", "instance": "app/dashboard/@a/x/", "declaredBy": null }
+      }
+    },
+    "app/(shop)/cart/page.tsx": {
+      "exit": 0,
+      "object": {
+        "rule": "app/[segment](0..)/page.tsx.mjs",
+        "captures": { "segment": ["(shop)", "cart"], "group": "shop" },
+        "recursive": { "contract": "app/[segment](0..)/", "instance": "app/(shop)/cart/", "declaredBy": null }
+      }
+    },
+    "app/_lib/x/page.tsx": {
+      "exit": 1,
+      "object": { "rule": null, "recognized": "app/[segment](0..)/_[private]", "declared": ["[file].ts"] }
+    },
+    "app/dashboard/@a/x/@b/page.tsx": {
+      "exit": 0,
+      "object": {
+        "rule": "app/[segment](0..)/page.tsx.mjs",
+        "captures": { "segment": ["dashboard", "@a", "x", "@b"], "slot": "b" },
+        "recursive": { "contract": "app/[segment](0..)/", "instance": "app/dashboard/@a/x/@b/", "declaredBy": null, "child": "app/[segment](0..)/@[slot]/" }
+      }
+    },
+    "app/dashboard/@a/x/@b/default.tsx": {
+      "exit": 0,
+      "object": {
+        "rule": "app/[segment](0..)/@[slot]/default.tsx.mjs",
+        "captures": { "segment": ["dashboard", "@a", "x"], "slot": "b" },
+        "recursive": { "contract": "app/[segment](0..)/", "instance": "app/dashboard/@a/x/", "declaredBy": null }
+      }
+    },
+    "app/blog/[slug]/page.tsx": {
+      "exit": 0,
+      "object": {
+        "rule": "app/[segment](0..)/page.tsx.mjs",
+        "captures": { "segment": ["blog", "[slug]"], "param": "slug" },
+        "recursive": { "contract": "app/[segment](0..)/", "instance": "app/blog/[slug]/", "declaredBy": null, "child": "app/[segment](0..)/'['[param]']'/" }
+      }
+    },
+    "app/dashboard/@a/": {
+      "exit": 0,
+      "object": {
+        "prefix": "app/dashboard/@a/",
+        "recursive": { "contract": "app/[segment](0..)/", "instance": "app/dashboard/@a/", "declaredBy": null, "child": "app/[segment](0..)/@[slot]/" }
+      }
+    },
+    "app/(shop)/": {
+      "exit": 0,
+      "object": {
+        "prefix": "app/(shop)/",
+        "recursive": { "contract": "app/[segment](0..)/", "instance": null, "declaredBy": null, "child": "app/[segment](0..)/([group])/" }
+      }
+    }
+  },
+  "ownership": {
+    "app/(shop)/@side/y/page.tsx": "app/[segment](0..)/page.tsx.mjs",
+    "app/(shop)/cart/page.tsx": "app/[segment](0..)/page.tsx.mjs",
+    "app/_lib/format.ts": "app/[segment](0..)/_[private]/[file].ts.mjs",
+    "app/_lib/x/page.tsx": null,
+    "app/blog/[slug]/page.tsx": "app/[segment](0..)/page.tsx.mjs",
+    "app/dashboard/@a/default.tsx": "app/[segment](0..)/@[slot]/default.tsx.mjs",
+    "app/dashboard/@a/page.tsx": "app/[segment](0..)/page.tsx.mjs",
+    "app/dashboard/@a/x/@b/default.tsx": "app/[segment](0..)/@[slot]/default.tsx.mjs",
+    "app/dashboard/@a/x/@b/page.tsx": "app/[segment](0..)/page.tsx.mjs",
+    "app/dashboard/@a/x/page.tsx": "app/[segment](0..)/page.tsx.mjs",
+    "app/dashboard/@missing/page.tsx": "app/[segment](0..)/page.tsx.mjs",
+    "app/page.tsx": "app/[segment](0..)/page.tsx.mjs"
+  }
+}

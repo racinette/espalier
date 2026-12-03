@@ -263,6 +263,7 @@ document uses, its headings' included:
 | 📋 | an abstract contract: every match must be declared in the espalier, and an undeclared one is reported |
 | ❗ | a named file or named directory instance that must exist |
 | 🔁 | a [recursive directory](../../MATCHING.MD#recursive-directories), which reaches any depth |
+| 🔙 | a [way back](../../MATCHING.MD#leading-back-to-the-contract), `{name}+` or `{name}(0..)`: the directory holding it leads back to the recursive directory it names |
 | `0+`, `1+`, `3+` | on any other pattern, the fewest matching names that must exist |
 
 **❗ marks what must exist, and its absence on a named file means it may be
@@ -290,6 +291,15 @@ contract, read as required in an instance. Where the map shows a
 `[segment](0..)/`, the legend adds that one written with `(0..)` reaches the
 directory that holds it too, which is a level of it as well as a directory of
 its own.
+
+**A way back carries 🔙 and no count.** It is drawn as the rule tree writes
+it, `{segment}(0..)/ 🔙`, among the entries of the child that holds it, with
+its directory module's `description`, so a reader sees that the contract's
+levels go on beneath a slot or a group. The legend says it once: beneath the
+directory that holds it, a directory none of that directory's own entries
+names is a level of the recursive pattern again. Where the map shows one
+written with `(0..)`, the legend adds that the directory holding it is a level
+of that pattern as well.
 
 **A lock, freeze or seal is marked where it begins and where it ends**, never
 on what merely continues it, which is how they apply: a module takes its
@@ -705,6 +715,27 @@ separately, and an instance nested in another is checked on its own.
 A per-file constraint reads "Each file with exactly `.ts` as its extension
 within an instance of `routes/[segment]+/` must follow this rule." Its
 `targets` are shown relative to the instance.
+
+A child directory that [leads back to the
+contract](../../MATCHING.MD#leading-back-to-the-contract) is drawn in the
+contract's map with its way back among its entries, marked 🔙; see
+[Marks](#marks). A way back whose directory module carries `guidance` gets a
+section of its own, headed by its rule-tree path, such as
+`` `[segment](0..)/@[slot]/{segment}(0..)/` ``. A child declared at its real
+path, such as `app/dashboard/@analytics/ESPALIER.mjs` with
+`instanceOf = "@[slot]"`, is drawn in the layout at that path, marked as an
+instance of the child, and listed in the child's section under "Concrete
+instances:", which the child then has. Its own document opens by naming the
+child and the document that states its guidance, and says that it leads back:
+
+```markdown
+An instance of `app/[segment](0..)/@[slot]/`.
+
+It leads back to `app/[segment](0..)/`: each directory inside it that the layout does not name is one more level of it.
+```
+
+A directory named there without `instanceOf`, which a guard writes, opens with
+"A directory of `app/[segment](0..)/@[slot]/`" in its place.
 
 ### Stated once
 

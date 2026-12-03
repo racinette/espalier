@@ -9,7 +9,10 @@
 // explain and build do with a contract that loops. Under `[name](0..)` they
 // also reach the parent as a level: the provisional order of its directory
 // statements, create and guard at depth zero, a contract at the project root,
-// and a named instance of a directory that holds one.
+// and a named instance of a directory that holds one. Ways back, `{name}+`
+// and `{name}(0..)`, reach what fixtures cannot see: which directory module
+// decides a freeze or seal beneath a slot, guard at a slot's real path, the
+// captures create passes a template, and explain's sentence for a slot.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -683,5 +686,171 @@ test("a named instance of a directory holding a (0..) contract refines the contr
     assert.deepEqual(chain("shop/cart/layout.tsx"), ["[app]/[segment](0..)/layout.tsx.mjs"]);
     const issues = await check({ cwd: root, jobs: 1 });
     assert.deepEqual(issues.filter((issue) => issue.path === "shop/layout.tsx").map((issue) => issue.code), ["contract", "app", "shop"]);
+  });
+});
+
+/**
+ * The Next.js tree of docs/MATCHING.MD "Leading back to the contract": a slot,
+ * a group and a parameter directory lead back to `[segment](0..)`, and a
+ * private directory does not.
+ */
+function nextApp(put: (name: string, contents?: string) => void): void {
+  put("espalier/app/[segment](0..)/ESPALIER.mjs", 'export const description = "a route segment";\n');
+  put("espalier/app/[segment](0..)/page.tsx.mjs", 'export const optional = true;\nexport const description = "the page";\n');
+  put("espalier/app/[segment](0..)/layout.tsx.mjs", 'export const optional = true;\nexport const description = "a layout";\n');
+  put("espalier/app/[segment](0..)/@[slot]/default.tsx.mjs", 'export const description = "the slot\'s fallback";\n');
+  put("espalier/app/[segment](0..)/@[slot]/{segment}(0..)/ESPALIER.mjs");
+  put("espalier/app/[segment](0..)/([group])/{segment}(0..)/ESPALIER.mjs");
+  put("espalier/app/[segment](0..)/'['[param]']'/{segment}(0..)/ESPALIER.mjs");
+  put("espalier/app/[segment](0..)/_[private]/[file].ts.mjs");
+}
+
+test("a braced name after an ordinary capture keeps its literal meaning", async () => {
+  await scratch(async (root, put) => {
+    put("espalier/clients/[provider]/{provider}+/ESPALIER.mjs", 'export const description = "a literal name";\n');
+    put("espalier/clients/[provider]/{provider}+/client.ts.mjs");
+    const { resolve } = await open(undefined, root);
+    const owner = resolve("clients/stripe/stripe+/client.ts");
+    assert.ok(isOwnership(owner));
+    assert.deepEqual(owner.captures, { provider: "stripe" });
+    assert.equal(isOwnership(resolve("clients/stripe/twilio+/client.ts")), false);
+  });
+});
+
+test("a child that leads back is frozen and sealed by its own directory module before the contract's", async () => {
+  await scratch(async (root, put) => {
+    nextApp(put);
+    put("espalier/app/[segment](0..)/ESPALIER.mjs", "export const sealed = true;\n");
+    put("espalier/app/[segment](0..)/@[slot]/ESPALIER.mjs", "export const frozen = true;\nexport const sealed = true;\n");
+    put("espalier/app/dashboard/@a/x/ESPALIER.mjs", "export const frozen = false;\nexport const sealed = false;\n");
+    for (const file of ["app/dashboard/page.tsx", "app/dashboard/@a/default.tsx", "app/dashboard/@a/page.tsx", "app/dashboard/@a/x/page.tsx", "app/dashboard/@a/y/page.tsx", "app/dashboard/@a/x/z/page.tsx"]) put(file);
+    const { espalier, resolve } = await open(undefined, root);
+    const frozen = (file: string) => {
+      const owner = resolve(file);
+      assert.ok(isOwnership(owner), file);
+      return fileFrozen(espalier, file, owner);
+    };
+    const seals = (file: string) => fileSeals(espalier, file, resolve(file)).map((seal) => `${seal.key} by ${seal.by}`);
+    const contract = "contract app/[segment](0..) by app/[segment](0..)/ESPALIER.mjs";
+    const slot = "directory app/dashboard/@a by app/[segment](0..)/@[slot]/ESPALIER.mjs";
+    // Outside the slot, only the contract's module speaks.
+    assert.deepEqual(frozen("app/dashboard/page.tsx"), { frozen: false, by: null });
+    assert.deepEqual(seals("app/dashboard/page.tsx"), [contract]);
+    // The slot's own file, a page at its level, and a level beneath it all lie in the slot.
+    for (const file of ["app/dashboard/@a/default.tsx", "app/dashboard/@a/page.tsx", "app/dashboard/@a/y/page.tsx"]) {
+      assert.deepEqual(frozen(file), { frozen: true, by: "app/[segment](0..)/@[slot]/ESPALIER.mjs" }, file);
+      assert.deepEqual(seals(file), [contract, slot], file);
+    }
+    // A level beneath the slot, named at its real path, reopens what it holds.
+    assert.deepEqual(frozen("app/dashboard/@a/x/page.tsx"), { frozen: false, by: "app/dashboard/@a/x/ESPALIER.mjs" });
+    assert.deepEqual(frozen("app/dashboard/@a/x/z/page.tsx"), { frozen: false, by: "app/dashboard/@a/x/ESPALIER.mjs" });
+    assert.deepEqual(seals("app/dashboard/@a/x/page.tsx"), []);
+    // The rule tree reads the same order for its marks.
+    assert.deepEqual(directoryFrozen(espalier.nodes, "app/dashboard/@a/x", espalier.steps), { locked: false, by: "app/dashboard/@a/x/ESPALIER.mjs" });
+    assert.deepEqual(directoryFrozen(espalier.nodes, "app/dashboard/@a", espalier.steps), { locked: true, by: "app/[segment](0..)/@[slot]/ESPALIER.mjs" });
+  });
+});
+
+test("guard opens a slot and a level beneath it at their real paths", async () => {
+  await scratch(async (root, put) => {
+    nextApp(put);
+    for (const file of ["app/dashboard/@a/default.tsx", "app/dashboard/@a/page.tsx", "app/dashboard/@a/x/page.tsx", "app/dashboard/page.tsx"]) put(file);
+    // A directory of the slot that does not lead back is the slot level's own, which is not declared.
+    const refused = run(root, ["guard", "--no-build", "--close", "app/", "--open", "app/dashboard/@a/x/", "--open", "app/dashboard/@a/_lib/"]);
+    assert.equal(refused.status, 2, refused.stdout + refused.stderr);
+    assert.match(refused.stdout + refused.stderr, /guard_unknown_target/);
+    assert.equal(existsSync(path.join(root, "espalier/app/dashboard")), false);
+    const guarded = run(root, ["guard", "--no-build", "--close", "app/", "--open", "app/dashboard/@a/x/", "--open", "app/dashboard/@a/"]);
+    assert.equal(guarded.status, 0, guarded.stdout + guarded.stderr);
+    for (const at of ["app/dashboard/@a", "app/dashboard/@a/x"]) {
+      const module = readFileSync(path.join(root, `espalier/${at}/ESPALIER.mjs`), "utf8");
+      assert.match(module, /export const frozen = false;/);
+      assert.doesNotMatch(module, /instanceOf/);
+    }
+    // Nothing for the level on the way, which stays a path directory.
+    assert.equal(existsSync(path.join(root, "espalier/app/dashboard/ESPALIER.mjs")), false);
+    const { espalier, resolve } = await open(undefined, root);
+    const frozen = (file: string) => {
+      const owner = resolve(file);
+      assert.ok(isOwnership(owner), file);
+      return fileFrozen(espalier, file, owner);
+    };
+    assert.deepEqual(frozen("app/dashboard/page.tsx"), { frozen: true, by: "app/ESPALIER.mjs" });
+    assert.deepEqual(frozen("app/dashboard/@a/page.tsx"), { frozen: false, by: "app/dashboard/@a/ESPALIER.mjs" });
+    assert.deepEqual(frozen("app/dashboard/@a/x/page.tsx"), { frozen: false, by: "app/dashboard/@a/x/ESPALIER.mjs" });
+    assert.equal(run(root, ["unguard", "--no-build"]).status, 0);
+    assert.equal(existsSync(path.join(root, "espalier/app/dashboard")), false);
+  });
+});
+
+test("create gives a file reached through a way back the array down to its level, and writes a slot whole", async () => {
+  await scratch(async (root, put) => {
+    nextApp(put);
+    const echo = `import { createTemplate } from ${JSON.stringify(api)};
+export const optional = true;
+export const template = createTemplate(({ captures }) => "// " + JSON.stringify(captures) + "\\n");
+`;
+    put("espalier/app/[segment](0..)/page.tsx.mjs", echo);
+    put("espalier/app/[segment](0..)/@[slot]/default.tsx.mjs", echo.replace("export const optional = true;\n", ""));
+    put("app/dashboard/page.tsx");
+    const created = run(root, ["create", "app/dashboard/@a/x/page.tsx"]);
+    assert.equal(created.status, 0, created.stdout + created.stderr);
+    assert.equal(readFileSync(path.join(root, "app/dashboard/@a/x/page.tsx"), "utf8"), '// {"segment":["dashboard","@a","x"],"slot":"a"}\n');
+    const level = run(root, ["create", "app/(shop)/page.tsx"]);
+    assert.equal(level.status, 0, level.stdout + level.stderr);
+    assert.equal(readFileSync(path.join(root, "app/(shop)/page.tsx"), "utf8"), '// {"segment":["(shop)"],"group":"shop"}\n');
+    // A slot is a level of the contract as well: it is created with its own
+    // required file, and the contract's optional ones may be chosen.
+    const help = run(root, ["create", "app/dashboard/@b/", "help"]);
+    assert.equal(help.status, 0, help.stdout + help.stderr);
+    assert.match(help.stdout, /\n {2}a level of app\/\[segment\]\(0\.\.\)\/, created as an instance of it\n/);
+    assert.match(help.stdout, /default\.tsx/);
+    const slot = run(root, ["create", "app/dashboard/@b/", "--with", "page.tsx"]);
+    assert.equal(slot.status, 0, slot.stdout + slot.stderr);
+    assert.equal(readFileSync(path.join(root, "app/dashboard/@b/default.tsx"), "utf8"), '// {"segment":["dashboard"],"slot":"b"}\n');
+    assert.equal(readFileSync(path.join(root, "app/dashboard/@b/page.tsx"), "utf8"), '// {"segment":["dashboard","@b"],"slot":"b"}\n');
+    // The page beneath @a made the slot exist, and a slot that exists needs its own file.
+    const missing = run(root, ["lint", "--format", "jsonl"]);
+    assert.equal(missing.status, 1);
+    assert.deepEqual(missing.stdout.trim().split("\n").map((line) => JSON.parse(line)).map((issue) => `${issue.code} ${issue.path}`), ["missing_required_file app/dashboard/@a/default.tsx"]);
+    assert.equal(run(root, ["create", "app/dashboard/@a/default.tsx"]).status, 0);
+    assert.equal(run(root, ["lint"]).status, 0);
+  });
+});
+
+test("explain says a child that leads back is a level of the contract, or leads to further levels", async () => {
+  await scratch(async (root, put) => {
+    nextApp(put);
+    put("espalier/routes/[segment]+/route.ts.mjs");
+    put("espalier/routes/[segment]+/@[slot]/{segment}+/ESPALIER.mjs");
+    put("app/dashboard/@a/page.tsx");
+    put("routes/shop/route.ts");
+    put("routes/shop/@side/cart/route.ts");
+    const human = (target: string): string => {
+      const result = run(root, ["explain", target]);
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      return result.stdout.replace(/\s+/g, " ");
+    };
+    assert.match(human("app/dashboard/@a/"), /A directory of app\/\[segment\]\(0\.\.\)\/@\[slot\]\/, which leads back to app\/\[segment\]\(0\.\.\)\/: a level of it as well, and an instance of it, occupied by the contract's files\./);
+    assert.match(human("app/dashboard/@b/"), /a level of it as well, which becomes an instance once it holds one of the contract's files\./);
+    assert.match(human("routes/shop/@side/"), /A directory of routes\/\[segment\]\+\/@\[slot\]\/, which leads back to routes\/\[segment\]\+\/: each directory beneath it that it does not name is a level of the contract again\. It lies in the instance routes\/shop\/\./);
+  });
+});
+
+test("create refuses a slot an abstract child has not declared, naming the module at its real path", async () => {
+  await scratch(async (root, put) => {
+    nextApp(put);
+    put("espalier/app/[segment](0..)/@[slot]/ESPALIER.mjs", "export const abstract = true;\n");
+    put("espalier/app/blog/'[slug]'/@team/ESPALIER.mjs", 'export const instanceOf = "@[slot]";\n');
+    for (const target of ["app/blog/[slug]/@new/", "app/blog/[slug]/@new/default.tsx"]) {
+      const refused = run(root, ["create", target]);
+      assert.equal(refused.status, 2, refused.stdout + refused.stderr);
+      assert.ok((refused.stdout + refused.stderr).includes("declare it in `espalier/app/blog/'[slug]'/@new/ESPALIER.mjs`"), refused.stdout + refused.stderr);
+    }
+    // A declared slot is created whole.
+    const created = run(root, ["create", "app/blog/[slug]/@team/"]);
+    assert.equal(created.status, 0, created.stdout + created.stderr);
+    assert.ok(existsSync(path.join(root, "app/blog/[slug]/@team/default.tsx")));
+    assert.equal(run(root, ["lint"]).status, 0);
   });
 });

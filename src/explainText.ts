@@ -306,6 +306,18 @@ function constraintBlocks(
  * what makes it one, or a path directory. docs/cli/explain/README.MD "A prefix".
  */
 function stepLine(step: RecursiveStep, prefix: string): string {
+  // One of the contract's children that leads back to it.
+  // docs/cli/explain/README.MD "Beneath a recursive directory".
+  if (step.child !== undefined) {
+    const lead = `A directory of ${step.child}, which leads back to ${step.contract}`;
+    if (step.contract.endsWith("(0..)/")) {
+      return step.instance === null
+        ? `${lead}: a level of it as well, which becomes an instance once it holds one of the contract's files.`
+        : `${lead}: a level of it as well, and an instance of it, occupied by the contract's files.`;
+    }
+    const where = step.instance === null ? "It lies in a path directory." : `It lies in the instance ${step.instance}.`;
+    return `${lead}: each directory beneath it that it does not name is a level of the contract again. ${where}`;
+  }
   if (step.parent !== undefined && step.parent === prefix) {
     return step.instance === null
       ? `The directory holding ${step.contract}, and its level of depth zero: it becomes an instance once it holds one of the contract's files, which then needs every file the contract requires.`

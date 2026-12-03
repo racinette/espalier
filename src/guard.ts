@@ -25,7 +25,7 @@ import {
 } from "./compile.js";
 import { fail, OperationalError } from "./errors.js";
 import { createdModule, guardedModules, markExports, type Protection, type Setting } from "./guardMarks.js";
-import { isDirectoryOwnership, isOwnership, resolve, resolveDirectory } from "./match.js";
+import { isDirectoryOwnership, isOwnership, leadsOn, resolve, resolveDirectory } from "./match.js";
 import type { Reporter } from "./output.js";
 import { quoteMask, quoteName } from "./pattern.js";
 import { open, type Repository } from "./repository.js";
@@ -179,9 +179,13 @@ function resolveTarget(repository: Repository, cwd: string, target: string): Slo
   // instance can restate it. docs/LOCKS.MD "Beneath a recursive directory".
   const through = resolveDirectory(espalier, wantsDirectory ? relative : parent(relative));
   if (isDirectoryOwnership(through) && through.instance !== undefined) {
-    const declared = espalier.steps.get(spell(through.instance))?.declared === true;
+    // A declared instance of the contract, not of one of its children.
+    const step = espalier.steps.get(spell(through.instance));
+    const declared = step?.declared === true && step.child === undefined;
     if (wantsDirectory) {
-      if (through.instance !== relative && !declared) {
+      // One of the contract's children that leads back is guarded at its
+      // real path, as a step is. docs/MATCHING.MD "Leading back to the contract".
+      if (through.instance !== relative && !declared && !leadsOn(through.node.through ?? through.node)) {
         unknown(`it lies inside ${through.instance}/, an undeclared instance of a recursive directory; guard ${through.instance}/, or declare it first`);
       }
       const module = `${asDirectory}/${NODE_DESCRIPTION}`;

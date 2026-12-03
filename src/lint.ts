@@ -9,7 +9,7 @@ import { startImplementations } from "./implementation.js";
 import { prepareAddons, snapshot, type Invocation, type Job } from "./execution.js";
 import { jobLimit, runJobs, type Jobs } from "./workers.js";
 import { admitConstraint, admissionGlobs, perInstance } from "./targets.js";
-import { beneathContract, isOwnership, requirements, structuralChecks, type CaptureValue, type UndeclaredDirectory } from "./match.js";
+import { beneathContract, isDirectoryOwnership, isOwnership, requirements, resolveDirectory, structuralChecks, type CaptureValue, type UndeclaredDirectory } from "./match.js";
 import type { Issue, Reporter } from "./output.js";
 import { eachChild } from "./nested.js";
 import { segmentName, unquote } from "./pattern.js";
@@ -119,7 +119,7 @@ async function lintOne(
   const owned: {
     path: string; rule: StructuralRule; captures: Record<string, CaptureValue>; undeclared?: UndeclaredDirectory[];
     /** Beneath a recursive contract: the instance the file is in, and the directory holding the contract. */
-    instance?: string; holder?: string;
+    instance?: string; holder?: string; steps?: string[];
   }[] = [];
   const allOwned: typeof owned = [];
 
@@ -131,7 +131,7 @@ async function lintOne(
       const file = {
         path: target, rule: found.rule, captures: found.captures,
         ...(found.undeclared === undefined ? {} : { undeclared: found.undeclared }),
-        ...(found.instance === undefined ? {} : { instance: found.instance, holder: found.holder! }),
+        ...(found.instance === undefined ? {} : { instance: found.instance, holder: found.holder!, ...(found.steps === undefined ? {} : { steps: found.steps }) }),
       };
       allOwned.push(file);
       if (inScope(target)) owned.push(file);
@@ -329,11 +329,13 @@ async function lintOne(
       if (instance !== null) instanceAggregate(constraints, instance.path);
     }
     for (const [at, step] of espalier.steps) {
-      if (!step.declared) continue;
+      // A declared instance of the contract, not of one of its children.
+      if (!step.declared || step.child !== undefined) continue;
       const real = at.split("/").map(unquote).join("/");
-      const holder = step.contract.split("/").slice(0, -1).map(unquote).join("/");
       if (!repository.visible.some((candidate) => candidate.startsWith(`${real}/`))) continue;
-      if (beneathContract(constraints[0]!, { instance: real, holder }) !== null) instanceAggregate(constraints, real);
+      const found = resolveDirectory(espalier, real);
+      if (!isDirectoryOwnership(found) || found.instance !== real) continue;
+      if (beneathContract(constraints[0]!, found) !== null) instanceAggregate(constraints, real);
     }
   }
 

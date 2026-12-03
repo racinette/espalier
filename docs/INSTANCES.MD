@@ -204,9 +204,64 @@ Every directory on the way must be a step of the contract, so each of these is
   `components/` beside `[segment]+/components/`, with a declaration beneath
   it: beneath that child nothing is a step. Inside a declared instance such a
   directory restates the child, as in any declared directory; inside a path
-  directory it is refused;
+  directory it is refused. A child that leads back is the exception, below;
 - a declaration or path directory inside a [named instance](#declaring-a-directory)
   of an enclosing contract, which is not supported yet.
+
+### Through a child that leads back
+
+A child directory of the contract that [leads back to
+it](MATCHING.MD#leading-back-to-the-contract), such as a slot `@[slot]/` with
+`{segment}(0..)` inside it, may be named on the way. The directory is written
+by its real name, and the walk takes it as the child:
+
+```text
+espalier/app/
+  [segment](0..)/
+    @[slot]/
+      default.tsx.mjs
+      {segment}(0..)/
+        ESPALIER.mjs
+  dashboard/
+    @analytics/
+      ESPALIER.mjs            instanceOf = "@[slot]"
+      settings/
+        ESPALIER.mjs          instanceOf = "[segment](0..)"
+```
+
+`dashboard/` is a path directory, `@analytics/` is matched to `@[slot]/`, so
+`slot` captures `"analytics"`, and `settings/` is a declared instance of the
+contract beneath it, with `segment: ["dashboard", "@analytics", "settings"]`.
+Beneath the child, a name none of the child's own directories takes, nor
+under `{name}(0..)` the contract's, is a step: a declared instance, a path
+directory or independent, as above.
+
+The child at its real path is one of two things:
+
+| It is | When | Meaning |
+|---|---|---|
+| a declared instance of the child | its directory module exports `instanceOf` naming the child by its own segment, such as `"@[slot]"` | required, as any declared directory is, with the child's required files; `optional = true` lets it be absent. It may restate the child's files, and under `{name}(0..)` the contract's leaves at its level, by the rules of a declared instance |
+| on the way | it has no `instanceOf` | transparent: what it names is the directories beneath it, and its directory module may carry `description`, `guidance`, `locked`, `frozen`, `sealed` and `fold` about that one directory |
+
+Each of these is `invalid_instance`:
+
+- `instanceOf` naming anything other than the child's own segment;
+- a structural rule module beneath the child at its real path that belongs to
+  no declaration there, which would restate the child without declaring it;
+- inside a declared instance of the contract, a static child that leads back
+  named with something beneath it, and beneath a child that refines or
+  restates one of the contract's at depth zero, a step: neither is supported;
+- a placeholder on the way, or a declaration inside a named instance, as for
+  any declaration at depth.
+
+`abstract = true` on the child's own directory module, such as
+`app/[segment](0..)/@[slot]/ESPALIER.mjs`, asks for every directory it matches
+to be declared at its real path. An undeclared one is `undeclared_instance`
+on the directory with a trailing slash, and `metadata.contract` is the child's
+directory, `app/[segment](0..)/@[slot]/`; the message names the module to
+write, with each bracketed directory on the way in quotes, such as
+`espalier/app/blog/'[slug]'/@x/ESPALIER.mjs`. A directory on the way that
+declares nothing is undeclared too.
 
 ### Abstract contracts at depth
 
@@ -223,8 +278,8 @@ in quotes: `espalier/routes/markets/'[address]'/trades/ESPALIER.mjs`.
 recursive contract as `invalid_create_target`, naming the same module.
 
 `abstract` goes on the contract's directory module. On a declared instance's
-or a path directory's module, or on a directory module inside the contract,
-it is `malformed_node_description`, and on a rule module inside the contract
+or a path directory's module, or on a directory module inside the contract
+other than a child's that leads back, it is `malformed_node_description`, and on a rule module inside the contract
 it is `module_invalid_export`. A contract reached through a placeholder, such as
 `[app]/routes/[segment]+/`, cannot be abstract, since a declaration needs a
 path without one: `malformed_node_description`. Nor can a contract that

@@ -214,9 +214,13 @@ function isDirectory(node: TrieNode): boolean {
   return (node.children.size > 0 || node.directory === true);
 }
 
-/** Directories first, then specificity; alphabetical choice among ready peers. */
+/**
+ * Directories first, then specificity; alphabetical choice among ready peers.
+ * A child that leads back to its contract shows the way back among its own,
+ * as the rule tree writes it. docs/cli/build/README.MD "The map".
+ */
 function ordered(node: TrieNode): TrieNode[] {
-  const remaining = [...node.children.values()].sort((left, right) => {
+  const remaining = [...node.children.values(), ...(node.wayBack === undefined ? [] : [node.wayBack])].sort((left, right) => {
     const kind = Number(!isDirectory(left)) - Number(!isDirectory(right));
     if (kind !== 0) return kind;
     // The specificity order the matcher uses. docs/cli/build/README.MD "Generation".
@@ -363,10 +367,20 @@ function instancesOf(parent: TrieNode, contract: TrieNode): TrieNode[] {
  */
 function declaredSteps(holder: TrieNode, contract: TrieNode, at = ""): string[] {
   return ordered(holder).flatMap((step) => {
-    if (step.stepOf !== contract) return [];
+    // A child that leads back, named at its real path, is on the way to more.
+    if (step.stepOf !== contract && step.through === undefined) return [];
     const here = under(at, step.display);
-    return [...(step.instanceOf === undefined ? [] : [here]), ...declaredSteps(step, contract, here)];
+    return [...(step.instanceOf === undefined || step.through !== undefined ? [] : [here]), ...declaredSteps(step, contract, here)];
   });
+}
+
+/**
+ * The declared instances of one of a recursive contract's children that
+ * leads back, by the rule-tree path of each, in path order.
+ * docs/MATCHING.MD "Leading back to the contract".
+ */
+function childInstances(espalier: Espalier, child: string): string[] {
+  return [...espalier.steps].filter(([, step]) => step.child === child && step.declared).map(([at]) => at).sort();
 }
 
 /** A dynamic node that documents its members: abstract, recursive, or with a declared instance beside it. */
@@ -429,7 +443,7 @@ export function plan(espalier: Espalier): Placement[] {
         // A dynamic directory is never a placement point, so its prose has
         // nowhere of its own to go.
         ensure(point, null).sections.push({ kind: "directory", at: path, doc });
-      } else if (isContract(node, child)) {
+      } else if (isContract(node, child) || childInstances(espalier, path).length > 0) {
         ensure(point, null).sections.push({ kind: "directory", at: path, doc: doc ?? { fold: false, description: null, body: "" } });
       }
 
@@ -490,6 +504,12 @@ export interface MapEntry {
   literal?: true;
   /** Every match must be a declared instance. */
   abstract?: true;
+  /**
+   * A way back, `{name}+` or `{name}(0..)`: the directory holding it leads
+   * back to the recursive directory it names. docs/MATCHING.MD "Leading back
+   * to the contract".
+   */
+  wayBack?: true;
   /** The node's module, or its directory's, is locked. docs/LOCKS.MD. */
   locked?: true;
   /** The files the node covers keep their content. docs/LOCKS.MD "Frozen files". */
@@ -564,12 +584,13 @@ function contractDirectory(espalier: Espalier, at: string): string {
   const parts: string[] = [];
   const authored: string[] = [];
   for (const part of at.split("/").filter(Boolean)) {
-    const next = [...node.children.values()].find((child) => child.display === part && child.rule === null);
+    const next = [...node.children.values()].find((child) => child.display === part && child.rule === null) ?? (node.wayBack?.display === part ? node.wayBack : undefined);
     if (!next) return at;
     authored.push(part);
-    // A declared instance at depth names its contract by segment, wherever it is.
-    const step = next.stepOf === undefined || next.instanceOf === undefined ? undefined : espalier.steps.get(authored.join("/"));
-    if (step !== undefined) parts.splice(0, parts.length, ...step.contract.split("/"));
+    // A declared instance at depth names its contract by segment, wherever it
+    // is, and a contract's child named at its real path is that child.
+    const step = (next.stepOf === undefined || next.instanceOf === undefined) && next.through === undefined ? undefined : espalier.steps.get(authored.join("/"));
+    if (step !== undefined) parts.splice(0, parts.length, ...(step.child ?? step.contract).split("/"));
     else parts.push(next.instanceOf === undefined ? next.display : next.instanceOf.replace(/^\.\.\//, ""));
     node = next;
   }
@@ -610,6 +631,7 @@ export function mapEntries(
     }
   };
   names(node, "", "", bindingsAt(espalier, at));
+  const wayBacks = new Set([node, ...[...subtree(node)].map((visit) => visit.node)].flatMap((each) => each.wayBack === undefined ? [] : [each.wayBack]));
 
   for (const visit of subtree(node)) {
     const absolute = under(at, visit.at);
@@ -632,6 +654,7 @@ export function mapEntries(
       ...(contract === undefined ? {} : { instanceOf: directory ? `${contract}/` : contract.replace(/\.mjs$/, "") }),
       ...(literalLooking(visit.node.segment) ? { literal: true } : {}),
       ...((directory ? visit.node.abstract === true : visit.node.rule?.module.abstract === true) ? { abstract: true } : {}),
+      ...(wayBacks.has(visit.node) ? { wayBack: true as const } : {}),
       ...((directory ? directoryLock(espalier.nodes, absolute).locked : visit.node.rule?.module.locked === true) ? { locked: true } : {}),
       ...(nodeFrozen(espalier, visit.node, absolute) ? { frozen: true } : {}),
       ...(nodeSealed(espalier, visit.node, absolute) ? { sealed: true } : {}),
@@ -682,7 +705,9 @@ function levelSpeakers(espalier: Espalier, directory: string): { real: string[];
   let found: { depth: number; contract: string[] } | null = node.levelOf === undefined ? null : { depth: 0, contract: [node.levelOf.display] };
   for (const [index, part] of parts.entries()) {
     const next = [...node.children.values()].find((child) => child.display === part && isDirectory(child));
-    if (next === undefined) return null;
+    // Only the parent refines at depth zero; beneath the contract, a step or a
+    // child named at its real path, the order is the contract's.
+    if (next === undefined || next.segment.repeat === true || next.stepOf !== undefined || next.through !== undefined) return null;
     if (found !== null) found.contract.push(next.refines?.display ?? next.display);
     else if (next.levelOf !== undefined) found = { depth: index + 1, contract: [...parts.slice(0, index + 1), next.levelOf.display] };
     node = next;
@@ -794,6 +819,7 @@ export function entryMarks(entry: MapEntry, closures: readonly string[] = []): s
     ...(entry.abstract === true ? ["📋"] : []),
     ...(!dynamic && entry.required === true ? ["❗"] : []),
     ...(recursive ? ["🔁"] : []),
+    ...(entry.wayBack === true ? ["🔙"] : []),
   ].join("");
   // A recursive directory's instances are counted at no level, so it has no count.
   const count = dynamic && !recursive ? `${(entry.minMatches ?? 0) > 1 ? entry.minMatches : entry.required === true ? 1 : 0}+` : "";
@@ -810,8 +836,8 @@ function suffixes(entry: MapEntry): string[] {
 
   // What the capture holds, not what the segment was: under
   // `[provider]-provider/`, `{provider}Impl.ts` is `stripeImpl.ts`, and "the
-  // same name as the directory" would be wrong.
-  for (const held of backrefNames(segment)) {
+  // same name as the directory" would be wrong. A way back repeats no text.
+  for (const held of entry.wayBack === true ? [] : backrefNames(segment)) {
     marks.push(`{${held}} repeats what [${held}] matched`);
   }
 
@@ -1303,10 +1329,13 @@ function displayPath(point: Placement, at: string): string {
 function nodeAt(point: Placement, at: string): TrieNode | null {
   let node = point.node;
   const relative = at === point.at ? "" : displayPath(point, at);
-  for (const part of relative.split("/").filter(Boolean)) {
-    node = node === null ? null : [...node.children.values()].find((child) => child.display === part) ?? null;
-  }
+  for (const part of relative.split("/").filter(Boolean)) node = node === null ? null : childNamed(node, part);
   return node;
+}
+
+/** A child by its authored name, a way back included. */
+function childNamed(node: TrieNode, part: string): TrieNode | null {
+  return [...node.children.values()].find((child) => child.display === part) ?? (node.wayBack?.display === part ? node.wayBack : null);
 }
 
 function parentOfSection(point: Placement, at: string): TrieNode | null {
@@ -1345,7 +1374,7 @@ function shownAt(espalier: Espalier, point: Placement, at: string): { text: stri
   let node = point.node;
   const relative = at === point.at ? "" : displayPath(point, at);
   for (const part of relative.split("/").filter(Boolean)) {
-    node = node === null ? null : [...node.children.values()].find((child) => child.display === part) ?? null;
+    node = node === null ? null : childNamed(node, part);
     if (node === null) return { text: relative, segments, captures };
     const segment = bindSegment(node.segment, captures);
     segments.push(segment);
@@ -1549,8 +1578,12 @@ function renderSections(espalier: Espalier, point: Placement, level: number, doc
       const node = nodeAt(point, section.at);
       const parent = parentOfSection(point, section.at);
       // A recursive contract's declared instances are listed by their path.
+      const prefix = section.at.includes("/") ? section.at.slice(0, section.at.lastIndexOf("/") + 1) : "";
+      // Each listed by its rule-tree path; a child that leads back has its
+      // instances where they are, at their real paths.
       const instances = node === null || parent === null ? []
-        : node.segment.repeat === true ? declaredSteps(parent, node) : instancesOf(parent, node).map((instance) => instance.display);
+        : node.segment.repeat === true ? declaredSteps(parent, node).map((instance) => `${prefix}${instance}`)
+        : [...instancesOf(parent, node).map((instance) => `${prefix}${instance.display}`), ...childInstances(espalier, section.at)];
       const abstract = node?.abstract === true;
       const recursive = node?.segment.repeat === true;
       const heading = section.doc.description === null ? "" : ` — ${section.doc.description}`;
@@ -1559,9 +1592,7 @@ function renderSections(espalier: Espalier, point: Placement, level: number, doc
       blocks.push(`${hashes} ${codeSpan(`${title.text}/`)}${lockMark(documents.shown, directoryClosures(espalier, section.at), directoryClosures(espalier, above(section.at)))}${heading}`);
       if (section.doc.body !== "") blocks.push(section.doc.body);
       if (instances.length > 0 || abstract || recursive) {
-        const prefix = section.at.includes("/") ? section.at.slice(0, section.at.lastIndexOf("/") + 1) : "";
-        const items = instances.map((instance) => {
-          const at = `${prefix}${instance}`;
+        const items = instances.map((at) => {
           const doc = espalier.nodes.get(at);
           const described = doc?.description == null ? "" : ` — ${doc.description}`;
           const shown = shownAt(espalier, point, at).text;
@@ -1793,6 +1824,12 @@ export function marksLegend(entries: readonly MapEntry[], root: Closures = OPEN,
       sentences.push(`One written with ${codeSpan("(0..)")} reaches the directory that holds it too: that directory is a level of it as well as a directory of its own, and the pattern's files may stand in it.`);
     }
   }
+  if (entries.some((entry) => entry.wayBack === true)) {
+    sentences.push(`🔙 marks a way back: beneath the directory that holds it, a directory none of that directory's own entries names is a level of the recursive pattern it names again, at any depth.`);
+    if (entries.some((entry) => entry.wayBack === true && entry.path.endsWith("(0..)/"))) {
+      sentences.push(`One written with ${codeSpan("(0..)")} makes the directory that holds it a level of that pattern as well, so the pattern's files may stand in it beside its own.`);
+    }
+  }
   if (entries.some((entry) => entry.segment.dynamic && entry.segment.repeat !== true)) {
     sentences.push(`A count after a pattern, such as ${codeSpan("0+")} or ${codeSpan("1+")}, is the fewest matching names that must exist.`);
   }
@@ -1815,7 +1852,17 @@ function directoryProse(espalier: Espalier, point: Placement, documents: Documen
   if (doc === null) return [];
   const blocks: string[] = [];
   const step = espalier.steps.get(point.at);
-  if (doc.instanceOf !== undefined || step !== undefined) {
+  if (step?.child !== undefined) {
+    // One of a contract's children that leads back, at its real path.
+    // docs/cli/build/README.MD "Recursive directories".
+    const guided = (espalier.nodes.get(step.child)?.body.trim() ?? "") !== "" || contractRules(espalier, step.child);
+    const child = codeSpan(`${step.child}/`);
+    const where = guided ? renderedIn(documents, step.child) : null;
+    blocks.push(step.declared
+      ? pointer(`An instance of ${child}`, documents, step.child, guided)
+      : `A directory of ${child}${where === null ? "" : `, whose guidance is in ${where}`}.`);
+    blocks.push(`It leads back to ${codeSpan(`${step.contract}/`)}: each directory inside it that the layout does not name is one more level of it.`);
+  } else if (doc.instanceOf !== undefined || step !== undefined) {
     const contract = step?.contract ?? path.posix.normalize(path.posix.join(point.at, doc.instanceOf!));
     const guided = (espalier.nodes.get(contract)?.body.trim() ?? "") !== "" || contractRules(espalier, contract);
     const shown = codeSpan(`${contract}/`);

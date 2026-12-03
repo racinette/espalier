@@ -192,10 +192,14 @@ anything do directory modules speak, in this order:
 
 1. statements about real directories, deepest first: the directories inside
    the declared instance that holds the file, then the declared instances and
-   path directories on the file's real path;
+   path directories on the file's real path, and the contract's children
+   named there at their real paths, such as `app/dashboard/@a/`;
 2. the contract's statements: the contract's own directories that hold the
    file, such as `[segment]+/components/`, deepest first, then the contract's
-   directory module;
+   directory module. A child that [leads back](MATCHING.MD#leading-back-to-the-contract)
+   is one of them, so `@[slot]/ESPALIER.mjs` speaks for every file beneath a
+   slot, the levels reached through its way back included, before the
+   contract's module does;
 3. directory modules above the contract, in the order of
    [Frozen files](#frozen-files).
 
@@ -229,15 +233,16 @@ each.
 | Sealed | Its members |
 |---|---|
 | the contract's directory module | one collection: every file beneath every directory the contract reaches, owned or not, path directories included; the files directly in the directory holding a `[segment]+` contract are not among them, and under `[segment](0..)` only the files the contract owns there are, never the parent's own (provisional) |
-| one of the contract's own directories, such as `[segment]+/components/` | one collection for each real directory it matches |
+| one of the contract's own directories, such as `[segment]+/components/` or a child that leads back, `[segment](0..)/@[slot]/` | one collection for each real directory it matches, everything beneath it included, levels reached through its way back too |
 | a rule of the contract | the files it owns in all instances, so no instance is added or removed |
 | a declared instance or a path directory | every file beneath that repository directory, nested instances included, as one collection named by its real path |
 
 `sealed = false` and `frozen = false` on a deeper declared instance or path
 directory reopen it inside a sealed or frozen one above, and a directory below
-that may close again. `lint --base` judges a change by this order as it stood
-at the base. Generated guidance marks the rule tree's directories by the same
-order.
+that may close again. A way back's own directory module states none of
+these; it carries `description`, `guidance` and `locked` only. `lint --base`
+judges a change by this order as it stood at the base. Generated guidance
+marks the rule tree's directories by the same order.
 
 ## Frozen and sealed together
 
