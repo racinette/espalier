@@ -15,8 +15,8 @@ the design keeps a link to it, so the two never say the same thing twice.
     design/
     ├─ QUOTING.MD ❗    quoted literals: what the migration to them leaves open
     │
-    └─ RECURSION.MD ❗  recursive directories: a structural contract at any
-                        depth
+    └─ RECURSION.MD ❗  recursive directories: why they have this shape, and
+                        what is not built
 
 ❗ marks a named file or directory that must exist; one without it may be absent.
 
@@ -26,13 +26,12 @@ Quoting is built and specified in `docs/MATCHING.MD`, and only linked from
 here. This document keeps what the migration from `literalName` and from
 names with apostrophes does not settle, listed under **Open**.
 
-## `RECURSION.MD` — recursive directories: a structural contract at any depth
+## `RECURSION.MD` — recursive directories: why they have this shape, and what is not built
 
-The `[name]+` segment, what makes a directory an instance of it, and how
-instances, abstract contracts, locks, freezes and seals apply at any depth,
-with the reason for each choice. What is left out of the first version is
-listed under **Deferred**, and what is undecided under **Open**, not left
-implicit in the text.
+Recursive directories are built and specified in `docs/`, and only linked
+from here. This document keeps the reason for each choice, the combinations
+that are refused for now, what is left out under **Deferred**, and what is
+undecided under **Open**.
 
 ## Other repository paths
 
