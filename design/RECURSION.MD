@@ -176,9 +176,11 @@ its own.
 - A static module in the parent with the name of one of the contract's
   leaves refines that leaf at depth zero, as a declared instance's file does.
   The contract's check runs, then the parent's. The parent's module may add
-  guidance and may make an optional leaf required, so `app/layout.tsx.mjs`
-  makes the root layout mandatory while the contract leaves it optional
-  elsewhere. It cannot make a required leaf optional.
+  guidance and may make an optional leaf required. It cannot make a required
+  leaf optional.
+- A refining module demands its file only when the parent is an instance, as
+  everything at a level is demanded only then. `routes/route.ts.mjs`, written
+  to give the root handler guidance, does not make a root endpoint exist.
 - Any other module in the parent is the parent's alone, such as
   `app/globals.css.mjs`. A deeper level cannot add files; the parent can,
   because it is also an ordinary directory.
@@ -188,8 +190,29 @@ its own.
 - A dynamic leaf or directory of the parent and one of the contract compete in
   the parent as siblings, and are checked for ambiguity as siblings are.
 
-`explain` reports the contract's rule as the owner and the parent's module in
-the inherited chain, so a finding names the module that produced it.
+`explain` reports the parent's refining module as the owner and the contract's
+rule in the inherited chain, as it does for a declared instance's file, so a
+finding names the module that produced it.
+
+**Declaring the parent.** The parent's own directory module declares it an
+instance by naming the contract it holds:
+
+```js
+// espalier/app/ESPALIER.mjs
+export const instanceOf = "[segment](0..)";
+```
+
+The class is the subdirectory and the instance is the directory around it,
+which is what depth zero means. The parent is then a declared instance: it
+must exist and be complete, so the contract's required files and the parent's
+refinements are required there. `app/layout.tsx.mjs` beside that declaration
+makes the root layout mandatory. `optional = true` lets the parent be absent,
+and nothing else. Under an abstract contract an occupied parent without the
+declaration is `undeclared_instance`.
+
+A freeze or seal on the contract's directory module reaches the files the
+contract owns in the parent, refined or not, and never the parent's own. For
+those files the contract's module speaks before the parent's.
 
 Instances nest. An instance found inside another does not inherit from it: both
 are instances of the one contract, and the outer one is not a base.
@@ -266,7 +289,8 @@ Rules:
 - It names a recursive segment that encloses it, and stands in a child
   directory of that contract, static or dynamic, at any depth beneath it. It
   cannot stand directly in the contract, which already contains itself.
-- It takes `+` or `(0..)`, whichever the contract itself takes.
+- It takes `+` or `(0..)`, whatever the contract takes. Its repetition says
+  whether the child is a level; the contract's says whether the parent is.
 - It is a whole segment, with no mask: the contract's own applies.
 - Its directory holds a directory module and nothing else. Git does not keep
   an empty directory, so the module is what makes the declaration exist; it
@@ -554,6 +578,7 @@ reaching its parent, where the layout is required:
 
 ```text
 espalier/app/
+  ESPALIER.mjs                instanceOf = "[segment](0..)": the root is a level
   layout.tsx.mjs              refines the contract's: required at the root
   globals.css.mjs             the parent's own
   [segment](0..)/
@@ -608,10 +633,6 @@ directory statements to LOCKS.MD.
 
 ## Open
 
-- How the parent is declared under an abstract contract that matches zero
-  segments, since it has no directory of its own beside the contract.
-- Whether a seal on such a contract's directory module covers the parent's
-  own files or only the contract's files there.
 - Whether the layout in generated guidance lists declared instances as a tree
   or as flat paths once there are many.
 - Whether a contract can refuse path directories, for a layout in which every
