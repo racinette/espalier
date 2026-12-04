@@ -40,11 +40,13 @@
 - 🔙 where the contract named in braces starts again: in the directory that holds it, a directory the layout does not name is a level of that contract. Written with `(0..)`, that directory is itself a level as well, so the contract's files may stand in it beside its own.
 - A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
 
-In `'['[param]']'`, text between single quotes is part of the name as written, brackets and braces included; the quotes themselves are not. `espalier help matching` has the full grammar.
+`'['[param]']'` is a directory named with real brackets, such as `[slug]`: quoted text is part of the name, the quotes are not. `espalier help matching` has the full grammar.
 
 ## `[segment](0..)/` — a route segment
 
 One segment of the URL.
+
+Reference implementation: app/blog/[slug]/
 
 ### Adding new instances
 
@@ -62,6 +64,10 @@ A `@[slot]/` directory needs no declaration. Declaring one gives it its own guid
 ## `[segment](0..)/@[slot]/{segment}(0..)/` — routes inside the slot
 
 A slot holds routes of its own, matched beside the page of the segment that holds it.
+
+## `[segment](0..)/page.tsx` — the page
+
+Reference implementation: app/blog/[slug]/page.tsx
 
 ## `layout.tsx` — the root layout
 

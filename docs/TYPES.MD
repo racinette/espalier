@@ -162,6 +162,34 @@ no conforming file exists yet, omit `referenceImplementation` and use
 `template` to create the first one. It may become the reference after it exists
 and passes lint.
 
+A [directory module](#directory-modules) of a placeholder directory exports
+one too, naming one repository directory it matches, with or without a
+trailing slash:
+
+```js
+// espalier/app/[segment](0..)/ESPALIER.mjs
+export const referenceImplementation = "app/blog/[slug]/";
+```
+
+The directory must exist and be governed, holding at least one governed file.
+For a [recursive directory](MATCHING.MD#recursive-directories) it must be an
+[instance](MATCHING.MD#instances-are-occupied-directories) of that contract:
+occupied by a file the contract owns, or declared, reached directly or through
+a [way back](MATCHING.MD#leading-back-to-the-contract). Under `[name](0..)`
+the directory holding the contract counts when it is an instance. A path
+directory, or one of the contract's own subdirectories, is not an instance.
+For an ordinary placeholder directory, such as `clients/[provider]/`, it must
+be a directory that directory matches, or a named instance declared of it. A
+reference that fails any of these is `invalid_reference_implementation`, and
+the message says which. On a static directory's module, which names one
+directory already, or on a way back's, `referenceImplementation` is
+`malformed_node_description`. Generated guidance prints it in the
+directory's section as `Reference implementation: app/blog/[slug]/`, always
+with a trailing slash, and `explain` shows it for a prefix the directory
+module describes. A file a recursive contract's rule owns at any depth, such
+as `app/blog/[slug]/page.tsx`, is that rule's reference implementation as
+any owned file is.
+
 ### `template`
 
 A structural rule may export a file-creation template:
@@ -554,6 +582,7 @@ file. Its exports are:
 | `locked` | inherited | lock this directory and, until a deeper module says otherwise, everything declared below it; see [LOCKS.MD](LOCKS.MD) |
 | `frozen` | inherited | existing files beneath this directory keep their content, until a deeper module says otherwise; a declared instance directory follows its contract's; see [LOCKS.MD](LOCKS.MD#frozen-files) |
 | `sealed` | absent | `true`: no file joins or leaves this directory, at any depth, nor, on a contract, any directory it matches; `false`: take this subtree out of the sealed directories above it; see [LOCKS.MD](LOCKS.MD#sealed-collections), and for a recursive directory, which is one collection, [Beneath a recursive directory](LOCKS.MD#beneath-a-recursive-directory) |
+| `referenceImplementation` | absent | on a placeholder directory, one repository directory it matches, and on a recursive directory one instance of it; see [`referenceImplementation`](#referenceimplementation) |
 
 The directory module of a [way back](MATCHING.MD#leading-back-to-the-contract),
 `{name}+` or `{name}(0..)`, is what makes the way back exist, and exports

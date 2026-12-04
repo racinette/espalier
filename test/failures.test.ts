@@ -623,6 +623,119 @@ export async function lint() {}
     },
     files: { "src/reference.ts": "export {};\n" },
   },
+  // A directory module's reference implementation. docs/TYPES.MD "referenceImplementation".
+  {
+    what: "a directory module's reference implementation that is not a string",
+    code: "malformed_node_description",
+    espalier: {
+      "routes/[segment]+/ESPALIER.mjs": "export const referenceImplementation = true;\n",
+      "routes/[segment]+/route.ts.mjs": INERT,
+    },
+    message: /`referenceImplementation` must be a nonempty string/,
+  },
+  {
+    what: "a reference implementation on a static directory's module",
+    code: "malformed_node_description",
+    espalier: {
+      "routes/ESPALIER.mjs": 'export const referenceImplementation = "routes/orders/";\n',
+      "routes/[segment]+/route.ts.mjs": INERT,
+    },
+    files: { "routes/orders/route.ts": "export {};\n" },
+    message: /routes\/ is a static directory/,
+  },
+  {
+    what: "a reference implementation on a way back's module",
+    code: "malformed_node_description",
+    espalier: {
+      "app/[segment](0..)/page.tsx.mjs": INERT,
+      "app/[segment](0..)/@[slot]/default.tsx.mjs": INERT,
+      "app/[segment](0..)/@[slot]/{segment}(0..)/ESPALIER.mjs": 'export const referenceImplementation = "app/@a/";\n',
+    },
+    files: { "app/@a/default.tsx": "export {};\n" },
+    message: /`referenceImplementation` belongs on the directory that holds it/,
+  },
+  {
+    what: "a recursive contract's reference implementation that does not exist",
+    code: "invalid_reference_implementation",
+    espalier: {
+      "routes/[segment]+/ESPALIER.mjs": 'export const referenceImplementation = "routes/missing/";\n',
+      "routes/[segment]+/route.ts.mjs": INERT,
+    },
+    files: { "routes/orders/route.ts": "export {};\n" },
+    message: /"routes\/missing\/" does not exist/,
+  },
+  {
+    what: "a recursive contract's reference implementation that is a file",
+    code: "invalid_reference_implementation",
+    espalier: {
+      "routes/[segment]+/ESPALIER.mjs": 'export const referenceImplementation = "routes/orders/route.ts";\n',
+      "routes/[segment]+/route.ts.mjs": INERT,
+    },
+    files: { "routes/orders/route.ts": "export {};\n" },
+    message: /is not a directory/,
+  },
+  {
+    what: "a recursive contract's reference implementation excluded from governance",
+    code: "invalid_reference_implementation",
+    espalier: {
+      "routes/[segment]+/ESPALIER.mjs": 'export const referenceImplementation = "routes/orders";\n',
+      "routes/[segment]+/route.ts.mjs": INERT,
+    },
+    files: { ".espalierignore": "routes/orders/\n", "routes/orders/route.ts": "export {};\n", "routes/users/route.ts": "export {};\n" },
+    message: /is not a governed directory/,
+  },
+  {
+    what: "a recursive contract's reference implementation the contract does not reach",
+    code: "invalid_reference_implementation",
+    espalier: {
+      "routes/[segment]+/ESPALIER.mjs": 'export const referenceImplementation = "routes/";\n',
+      "routes/[segment]+/route.ts.mjs": INERT,
+    },
+    files: { "routes/orders/route.ts": "export {};\n" },
+    message: /is not a directory this contract reaches/,
+  },
+  {
+    what: "a recursive contract's reference implementation that is a path directory",
+    code: "invalid_reference_implementation",
+    espalier: {
+      "routes/[segment]+/ESPALIER.mjs": 'export const referenceImplementation = "routes/orders/";\n',
+      "routes/[segment]+/route.ts.mjs": INERT,
+    },
+    files: { "routes/orders/history/route.ts": "export {};\n" },
+    message: /is not an instance of this contract: no file the contract owns occupies it/,
+  },
+  {
+    what: "a recursive contract's reference implementation inside an instance",
+    code: "invalid_reference_implementation",
+    espalier: {
+      "routes/[segment]+/ESPALIER.mjs": 'export const referenceImplementation = "routes/orders/components/";\n',
+      "routes/[segment]+/route.ts.mjs": INERT,
+      "routes/[segment]+/components/[name].ts.mjs": INERT,
+    },
+    files: { "routes/orders/route.ts": "export {};\n", "routes/orders/components/chart.ts": "export {};\n" },
+    message: /it lies in the instance routes\/orders\//,
+  },
+  {
+    what: "the parent of a (0..) contract as its reference implementation when it is not an instance",
+    code: "invalid_reference_implementation",
+    espalier: {
+      "app/[segment](0..)/ESPALIER.mjs": 'export const referenceImplementation = "app/";\n',
+      "app/[segment](0..)/page.tsx.mjs": INERT,
+    },
+    files: { "app/blog/page.tsx": "export {};\n" },
+    message: /is not an instance of this contract/,
+  },
+  {
+    what: "a placeholder directory's reference implementation that it does not match",
+    code: "invalid_reference_implementation",
+    espalier: {
+      "clients/[provider]/ESPALIER.mjs": 'export const referenceImplementation = "clients/stripe/sdk/";\n',
+      "clients/[provider]/client.ts.mjs": INERT,
+      "clients/[provider]/[module]/index.ts.mjs": INERT,
+    },
+    files: { "clients/stripe/client.ts": "export {};\n", "clients/stripe/sdk/index.ts": "export {};\n" },
+    message: /is not a directory this rule matches/,
+  },
   {
     what: "an `optional` that is not a boolean",
     code: "module_invalid_export",

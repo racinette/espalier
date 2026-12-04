@@ -277,6 +277,13 @@ routes/markets/                          an area of endpoints, not one itself
   file the contract requires.
 ```
 
+When an instance there would require nothing, because the contract requires
+no file, `recursive` adds `requiresNothing: true`, and the human form says so
+in place of what an instance needs: "…, and becomes an instance once it holds
+one of the contract's files; none of them is required." For the directory
+holding a `(0..)` contract, and a child leading back with `{name}(0..)`, the
+modules of that level refining the contract's count too.
+
 The human form of an instance reads `An instance of routes/[segment]+/,
 declared in …` or `…, occupied by the contract's files.`, and of one of the
 contract's own subdirectories `Inside the instance routes/markets/btc/ of
@@ -316,7 +323,8 @@ app/
 ```
 
 A declared parent reads `…: an instance of it, declared in app/ESPALIER.mjs,
-which needs every file the contract requires.`
+which needs every file the contract requires.`, or with `requiresNothing`
+`…, declared in app/ESPALIER.mjs; none of the contract's files is required.`
 
 For a name in the parent that nothing owns, what is declared there is the
 parent's children and the contract's.
@@ -438,7 +446,7 @@ to run inside that checkout:
 ### A prefix
 
 ```json
-{"kind":"explanation","espalier":null,"prefix":"components/","description":"shared UI components","body":"Everything rendered by more than one screen lives here.\n\nA component used by exactly one screen belongs beside that screen instead.","captures":{},"rules":[{"path":"components/buttons/[button].tsx","pattern":"components/buttons/[button].tsx","rule":"components/buttons/[button].tsx.mjs","description":"a button component","guidance":"Default-export a single component named after the file.","referenceImplementation":"components/buttons/SubmitButton.tsx","required":false},{"path":"components/layouts/[layout].tsx","pattern":"components/layouts/[layout].tsx","rule":"components/layouts/[layout].tsx.mjs","description":"a layout component","guidance":"Accept children and no other required prop.","referenceImplementation":null,"required":false}],"map":[{"path":"buttons/","description":null,"required":null},{"path":"buttons/[button].tsx","description":"a button component","required":null},{"path":"layouts/","description":null,"required":null},{"path":"layouts/[layout].tsx","description":"a layout component","required":null}],"closedSet":"Every path under components/ must fit the project layout or a documented repository-specific purpose.","governed":[],"constraints":[{"name":"no-as-any","rule":"[...path]/no-as-any.{ts,tsx}.mjs","patterns":["**/*.ts","**/*.tsx"],"description":"applies to TypeScript files throughout the project","guidance":"Never write as any. Narrow the type instead.","referenceImplementation":null}]}
+{"kind":"explanation","espalier":null,"prefix":"components/","description":"shared UI components","body":"Everything rendered by more than one screen lives here.\n\nA component used by exactly one screen belongs beside that screen instead.","referenceImplementation":null,"captures":{},"rules":[{"path":"components/buttons/[button].tsx","pattern":"components/buttons/[button].tsx","rule":"components/buttons/[button].tsx.mjs","description":"a button component","guidance":"Default-export a single component named after the file.","referenceImplementation":"components/buttons/SubmitButton.tsx","required":false},{"path":"components/layouts/[layout].tsx","pattern":"components/layouts/[layout].tsx","rule":"components/layouts/[layout].tsx.mjs","description":"a layout component","guidance":"Accept children and no other required prop.","referenceImplementation":null,"required":false}],"map":[{"path":"buttons/","description":null,"required":null},{"path":"buttons/[button].tsx","description":"a button component","required":null},{"path":"layouts/","description":null,"required":null},{"path":"layouts/[layout].tsx","description":"a layout component","required":null}],"closedSet":"Every path under components/ must fit the project layout or a documented repository-specific purpose.","governed":[],"constraints":[{"name":"no-as-any","rule":"[...path]/no-as-any.{ts,tsx}.mjs","patterns":["**/*.ts","**/*.tsx"],"description":"applies to TypeScript files throughout the project","guidance":"Never write as any. Narrow the type instead.","referenceImplementation":null}]}
 ```
 
 `rules` is every structural rule in the subtree, in the same order `build`
@@ -447,7 +455,11 @@ reachable without inventing dynamic directory instances. It is false for
 optional named files, collections that may be empty, and declarations beneath
 uninstantiated dynamic directories. For a required dynamic leaf, the requirement is a minimum number of owned
 matches rather than a literal filename. `description` and
-`body` come from the directory's `ESPALIER.mjs`. For a named instance
+`body` come from the directory's `ESPALIER.mjs`, and so does
+`referenceImplementation`, a directory a placeholder directory matches, or
+null; see [TYPES.MD](../../TYPES.MD#referenceimplementation). The human form
+prints it after the body as `Reference implementation`, as for a file, and
+does so with `--concise` too. For a named instance
 directory, `instanceOf` names the contract, such as `[group]/`, and
 `captures` holds the instance's bindings. `body` is the instance's own
 guidance only. Human output names the contract in both forms. A rule entry
@@ -465,7 +477,10 @@ contract name without a module suffix and with a trailing `/` for directories.
 Human maps, including `--concise`, render it as `instance of <contract>`. A
 static name whose quoted text holds a bracket, a brace or a quote carries
 `"literal":true`, rendered as `literal name`, and its `path` shows the name
-as the repository has it, without quotes; an abstract contract carries `"abstract":true`, rendered as
+as the repository has it, without quotes; a pattern with quoted text beside a
+placeholder carries `example`, a real name it matches taken from a
+`referenceImplementation` whose path passes through it, when one does, which
+the legend's quoting sentence names as `build` does; an abstract contract carries `"abstract":true`, rendered as
 📋; a [way back](../../MATCHING.MD#leading-back-to-the-contract), such as
 `{segment}(0..)/`, carries `"wayBack":true`, rendered as 🔙; a locked node
 carries `"locked":true`, a frozen node `"frozen":true`, and

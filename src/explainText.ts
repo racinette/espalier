@@ -6,7 +6,8 @@
 // the other does not get.
 
 import type { CaptureValue, RecursiveStep } from "./match.js";
-import { drawMap, marksLegend, maskLegend, type MapEntry, readInside } from "./render.js";
+import type { Segment } from "./pattern.js";
+import { drawMap, marksLegend, maskLegend, type MapEntry, type QuotedName, readInside } from "./render.js";
 
 /** Descriptions align here, on every line that has one. */
 const COLUMN = 41;
@@ -70,6 +71,13 @@ export interface RuleAnswer {
   required: boolean;
 }
 
+/**
+ * Where a directory stands beneath a recursive contract, as `explain` reports
+ * it: with `requiresNothing` when the contract requires no file in an
+ * instance, so nothing says an instance needs its files.
+ */
+export type RecursiveAnswer = RecursiveStep & { requiresNothing?: true };
+
 export interface PrefixAnswer {
   kind: "explanation";
   prefix: string;
@@ -80,7 +88,9 @@ export interface PrefixAnswer {
   /** For a named instance directory, its contract, e.g. \`[group]/\`; its guidance is the contract's to state. */
   instanceOf?: string;
   /** Beneath a recursive contract: the contract, and whether this is an instance or a path directory. */
-  recursive?: RecursiveStep;
+  recursive?: RecursiveAnswer;
+  /** The directory module's reference implementation, a directory its directory matches. docs/TYPES.MD. */
+  referenceImplementation: string | null;
   /** The directory is locked, and which module's export decided it. docs/LOCKS.MD. */
   locked?: true;
   lockedBy?: string;
@@ -121,7 +131,7 @@ export interface OwnedAnswer {
   /** The espalier that answered, or null for the one the command loaded. */
   espalier?: string | null;
   /** Beneath a recursive contract: the contract, the instance the file occupies, and what declares it. */
-  recursive?: RecursiveStep;
+  recursive?: RecursiveAnswer;
   rule: string;
   pattern: string;
   captures: Record<string, CaptureValue>;
@@ -305,7 +315,9 @@ function constraintBlocks(
  * Whether a directory beneath a recursive contract is an instance of it, and
  * what makes it one, or a path directory. docs/cli/explain/README.MD "A prefix".
  */
-function stepLine(step: RecursiveStep, prefix: string): string {
+function stepLine(step: RecursiveAnswer, prefix: string): string {
+  // A contract that requires no file gives an instance nothing to complete.
+  const needs = step.requiresNothing === true ? "; none of them is required" : ", which then needs every file the contract requires";
   // One of the contract's children that leads back to it.
   // docs/cli/explain/README.MD "Beneath a recursive directory".
   if (step.child !== undefined) {
@@ -320,16 +332,16 @@ function stepLine(step: RecursiveStep, prefix: string): string {
   }
   if (step.parent !== undefined && step.parent === prefix) {
     return step.instance === null
-      ? `The directory holding ${step.contract}, and its level of depth zero: it becomes an instance once it holds one of the contract's files, which then needs every file the contract requires.`
+      ? `The directory holding ${step.contract}, and its level of depth zero: it becomes an instance once it holds one of the contract's files${needs}.`
       : step.declaredBy !== null
-        ? `The directory holding ${step.contract}, and its level of depth zero: an instance of it, declared in ${step.declaredBy}, which needs every file the contract requires.`
+        ? `The directory holding ${step.contract}, and its level of depth zero: an instance of it, declared in ${step.declaredBy}${step.requiresNothing === true ? "; none of the contract's files is required" : ", which needs every file the contract requires"}.`
         : `The directory holding ${step.contract}, and its level of depth zero: an instance of it, occupied by the contract's files.`;
   }
   if (step.parent !== undefined && step.instance === null) {
     return `Inside ${step.parent || "./"}, the level of depth zero of ${step.contract}, which becomes an instance once it holds one of the contract's files.`;
   }
   if (step.instance === null) {
-    return `A path directory of ${step.contract}: it requires nothing, and becomes an instance once it holds one of the contract's files, which then needs every file the contract requires.`;
+    return `A path directory of ${step.contract}: it requires nothing, and becomes an instance once it holds one of the contract's files${needs}.`;
   }
   const own = step.instance === prefix;
   const why = step.declaredBy !== null ? `declared in ${step.declaredBy}` : "occupied by the contract's files";
@@ -358,6 +370,7 @@ export function renderExplanation(answer: Explanation, concise = false): string 
     const protectedBy = labelled(protections(answer)).lines;
     if (protectedBy.length > 0) blocks.push(protectedBy.join("\n"));
     if (!concise && answer.body !== "") blocks.push(answer.body);
+    blocks.push(...body("", answer.referenceImplementation));
     if (concise && Object.keys(answer.captures).length > 0) {
       blocks.push(["  Captures:", ...describeCaptures(answer.captures, "    ")].join("\n"));
     }
@@ -373,7 +386,12 @@ export function renderExplanation(answer: Explanation, concise = false): string 
           ...drawMap(answer.map, WIDTH + 2 - 4, root).map((line) => `    ${line}`.trimEnd()),
         ].join("\n"),
       );
-      for (const legend of [marksLegend(answer.map, root), maskLegend(answer.map.map((entry) => entry.segment))]) {
+      const map = answer.map;
+      const quoted = (segment: Segment): QuotedName | undefined => {
+        const entry = map.find((each) => each.segment === segment);
+        return entry === undefined ? undefined : { directory: entry.path.endsWith("/"), example: entry.example ?? null };
+      };
+      for (const legend of [marksLegend(answer.map, root), maskLegend(answer.map.map((entry) => entry.segment), quoted)]) {
         // A legend that is a list wraps item by item, each under its own text.
         if (legend !== null) blocks.push(legend.split("\n").map((line) => line.startsWith("- ") ? `  - ${wrap(line.slice(2), "    ").trimStart()}` : wrap(line)).join("\n"));
       }

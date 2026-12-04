@@ -15,7 +15,10 @@
 // module decides a freeze or seal beneath a slot, guard at a slot's real path,
 // the captures create passes a template, explain's sentence for a slot under
 // either repetition, and a way back whose repetition differs from its
-// contract's.
+// contract's. A contract's reference implementation is one of its instances,
+// however it is one, and an ordinary placeholder directory's a directory it
+// matches; explain and create say nothing is required of an instance when the
+// contract requires no file.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -165,6 +168,68 @@ test("a constraint beneath the contract reaches no file owned beside it, and its
     // A reference outside every instance is not covered by the rule.
     put("espalier/routes/[segment]+/[...path]/typed.ts.mjs", 'export const referenceImplementation = "routes/admin/index.ts";\n');
     await assert.rejects(check({ cwd: root, jobs: 1 }), { code: "invalid_reference_implementation" });
+  });
+});
+
+test("a recursive contract's reference implementation is one of its instances, however it is one", async () => {
+  await scratch(async (root, put) => {
+    put("espalier/app/[segment](0..)/page.tsx.mjs", "export const optional = true;\n");
+    put("espalier/app/[segment](0..)/@[slot]/default.tsx.mjs");
+    put("espalier/app/[segment](0..)/@[slot]/{segment}(0..)/ESPALIER.mjs");
+    put("espalier/app/docs/ESPALIER.mjs", 'export const instanceOf = "[segment](0..)";\n');
+    put("app/page.tsx");
+    put("app/blog/page.tsx");
+    put("app/blog/@side/default.tsx");
+    put("app/blog/@side/page.tsx");
+    put("app/docs/notes/page.tsx");
+    const reference = (value: string): void => put("espalier/app/[segment](0..)/ESPALIER.mjs", `export const referenceImplementation = ${JSON.stringify(value)};\n`);
+    // Occupied, without and with its trailing slash; the parent, occupied;
+    // a level reached through a way back; one declared, which holds only a
+    // deeper instance.
+    for (const value of ["app/blog", "app/blog/", "app/", "app/blog/@side/", "app/docs/"]) {
+      reference(value);
+      await open(undefined, root);
+    }
+    // A leaf rule beneath the contract names a file it owns at depth.
+    put("espalier/app/[segment](0..)/page.tsx.mjs", 'export const optional = true;\nexport const referenceImplementation = "app/blog/@side/page.tsx";\n');
+    await open(undefined, root);
+    put("espalier/app/[segment](0..)/page.tsx.mjs", 'export const optional = true;\nexport const referenceImplementation = "app/blog/@side/default.tsx";\n');
+    await assert.rejects(open(undefined, root), { code: "invalid_reference_implementation" });
+  });
+});
+
+test("an ordinary placeholder directory's reference implementation is a directory it matches, or a named instance of it", async () => {
+  await scratch(async (root, put) => {
+    put("espalier/clients/[provider]/client.ts.mjs");
+    put("espalier/clients/stripe/ESPALIER.mjs", 'export const instanceOf = "../[provider]";\n');
+    put("clients/adyen/client.ts");
+    put("clients/stripe/client.ts");
+    for (const value of ["clients/adyen/", "clients/stripe"]) {
+      put("espalier/clients/[provider]/ESPALIER.mjs", `export const referenceImplementation = ${JSON.stringify(value)};\n`);
+      await open(undefined, root);
+    }
+    const built = run(root, ["build"]);
+    assert.equal(built.status, 0, built.stdout + built.stderr);
+    assert.match(readFileSync(path.join(root, "clients/AGENTS.MD"), "utf8"), /## `\[provider\]\/`[^\n]*\n\nReference implementation: clients\/stripe\/\n/);
+    const explained = run(root, ["explain", "clients/adyen/"]);
+    assert.match(explained.stdout, /\n  Reference implementation\n    clients\/stripe\/\n/);
+  });
+});
+
+test("explain and create say an instance needs nothing when the contract requires no file", async () => {
+  await scratch(async (root, put) => {
+    put("espalier/routes/[segment]+/route.ts.mjs", "export const optional = true;\n");
+    put("routes/orders/history/route.ts");
+    const explained = run(root, ["explain", "routes/orders/"]);
+    assert.match(explained.stdout, /becomes an\s+instance once it holds one of the contract's files; none of them is required\./);
+    assert.doesNotMatch(explained.stdout, /every\s+file the contract requires/);
+    const help = run(root, ["create", "routes/orders/route.ts", "help"]);
+    assert.match(help.stdout, /in routes\/orders\/, which this file makes an instance of routes\/\[segment\]\+\/;\n  none of the contract's files is required\n/);
+    assert.doesNotMatch(help.stdout, /every file the contract requires/);
+    // A required leaf brings the sentences back.
+    put("espalier/routes/[segment]+/route.ts.mjs");
+    assert.match(run(root, ["explain", "routes/orders/"]).stdout, /which then needs every\s+file the contract requires/);
+    assert.match(run(root, ["create", "routes/orders/route.ts", "help"]).stdout, /an instance needs every file the contract requires/);
   });
 });
 
@@ -782,7 +847,8 @@ test("a contract at the project root makes the root its level of depth zero", as
     assert.deepEqual(seen("together"), ['. ["page.md"]', 'guide/ ["guide/page.md"]']);
     const explained = run(root, ["explain", "page.md", "--format", "jsonl"]);
     assert.equal(explained.status, 0, explained.stdout + explained.stderr);
-    assert.deepEqual(JSON.parse(explained.stdout).recursive, { contract: "[segment](0..)/", instance: "", declaredBy: null, parent: "" });
+    // Its one leaf is optional, so an instance requires nothing.
+    assert.deepEqual(JSON.parse(explained.stdout).recursive, { contract: "[segment](0..)/", instance: "", declaredBy: null, parent: "", requiresNothing: true });
   });
 });
 

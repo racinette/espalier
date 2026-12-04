@@ -1,0 +1,46 @@
+{
+  "exit": 1,
+  "issues": [
+    {
+      "path": "docs/drafts/",
+      "code": "undeclared_instance",
+      "message": "this directory matches the abstract contract `docs/[chapter]+/` and is not declared; declare it in `espalier/docs/drafts/ESPALIER.mjs`, or see `espalier help instances`",
+      "metadata": { "contract": "docs/[chapter]+/" }
+    }
+  ],
+  "ownership": {
+    "docs/drafts/index.md": "docs/[chapter]+/index.md.mjs",
+    "docs/guide/index.md": "docs/[chapter]+/index.md.mjs",
+    "docs/reference/api/endpoints.svg": "docs/[chapter]+/[figure].svg.mjs"
+  },
+  "explain": {
+    "docs/reference/": {
+      "exit": 0,
+      "human": "human/path-directory.txt",
+      "object": {
+        "prefix": "docs/reference/",
+        "recursive": { "contract": "docs/[chapter]+/", "instance": null, "declaredBy": null, "requiresNothing": true }
+      }
+    },
+    "docs/guide/": {
+      "exit": 0,
+      "object": {
+        "prefix": "docs/guide/",
+        "recursive": { "contract": "docs/[chapter]+/", "instance": "docs/guide/", "declaredBy": "docs/guide/ESPALIER.mjs", "requiresNothing": true },
+        "rules": [
+          { "rule": "docs/[chapter]+/index.md.mjs", "required": false },
+          { "rule": "docs/[chapter]+/[figure].svg.mjs", "required": false }
+        ]
+      }
+    }
+  },
+  "build": {
+    "exit": 0,
+    "report": [
+      { "kind": "written", "path": "AGENTS.MD" },
+      { "kind": "written", "path": "docs/AGENTS.MD" },
+      { "kind": "written", "path": "docs/guide/AGENTS.MD" },
+      { "kind": "written", "path": "docs/reference/api/AGENTS.MD" }
+    ]
+  }
+}

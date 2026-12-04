@@ -138,6 +138,9 @@ Owned by:
   `espalier create routes/orders/history/` writes them together
 ```
 
+When the contract requires no file, there is nothing to write together, and
+the last two lines read `  none of the contract's files is required` instead.
+
 Directory help names the contract's directory as the structural directory,
 and says the target is created as an instance of it, or is a declared one:
 

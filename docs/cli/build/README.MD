@@ -185,9 +185,16 @@ In `[num=0000]`, the text after `=` is a mask: each character matches one charac
 The legend is stated once per document, not once per section. A document
 with no masked or listed name says nothing about masks, and a
 [quoted name](../../MATCHING.MD#literal-names) such as `'[lang=a+]'.tsx` is a
-name, not a mask. A pattern shown with quotes, such as `'['[param@camel]']'/`,
-adds one sentence saying that text between quotes is part of the name as
-written. A name with an empty
+name, not a mask. A pattern shown with quotes beside a placeholder, such as
+`'['[param]']'/`, adds one sentence that says first what it is and then the
+rule: "`'['[param]']'` is a directory named with real brackets, such as
+`[slug]`: quoted text is part of the name, the quotes are not." It says "file"
+for a leaf, and names the characters the quotes make real: brackets, braces,
+parentheses, a plus sign or an apostrophe. The example is a real name the
+pattern matches, taken only from a `referenceImplementation` whose path passes
+through it, the contract's or any rule's beneath it; with none, the sentence
+has no "such as" clause. No name is made up, and the repository is not read
+for one. The map keeps the pattern as written. A name with an empty
 [alternative](../../MATCHING.MD#alternatives), such as `{,.[role=a+]}`, adds
 one sentence saying the empty one makes that part optional, and each
 [case style](../../MATCHING.MD#case-styles) a document shows adds one sentence
@@ -518,7 +525,14 @@ A directory below the placement point may have prose too — a dynamic directory
 ## `[provider]/` — one directory per upstream provider
 
 <the rendered ESPALIER.mjs guidance>
+
+Reference implementation: src/clients/stripe/
 ```
+
+A directory module's `referenceImplementation`, one directory the placeholder
+directory matches, takes the same line, always with a trailing slash, and
+gives the directory a section even when it has no guidance. See
+[`referenceImplementation`](../../TYPES.MD#referenceimplementation).
 
 Sections appear in map order, so the map doubles as a table of contents, and a
 directory's section precedes the sections of everything inside it. The heading
@@ -676,6 +690,11 @@ Concrete instances:
 
 A directory at any depth beneath `routes/` that the layout does not name is one more `[segment]+/` level. It needs no declaration. One that holds any of the contract's files is an instance and needs every file the contract requires, so add them together: `espalier create <directory>/` writes them. Declaring an instance gives it its own guidance; see `espalier help instances`.
 ```
+
+A contract whose directory module exports a
+[`referenceImplementation`](../../TYPES.MD#referenceimplementation), one of
+its instances, has it after its guidance, before the list:
+"Reference implementation: routes/orders/history/".
 
 For a contract that reaches its parent, `[segment](0..)/`, the closing
 sub-section opens by naming the parent as a level: "`app/` is a

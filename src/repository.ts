@@ -2,22 +2,27 @@
 // and the set of files espalier can see.
 
 import { startImplementations } from "./implementation.js";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { findChildren } from "./children.js";
 import {
   compile,
+  NODE_DESCRIPTION,
   type Constraint,
   type Espalier,
   type StructuralRule,
+  type TrieNode,
 } from "./compile.js";
 import { IGNORE_FILENAME, loadConfig, type Config } from "./config.js";
 import { fail } from "./errors.js";
 import { collectCandidates, isGenerated } from "./files.js";
 import { compileIgnore, excludedBy, ignores, type IgnoreRule } from "./ignore.js";
 import {
+  isDirectoryOwnership,
   isOwnership,
+  recursiveStep,
   resolve,
+  resolveDirectory,
   unconditionallyRequired,
   type Ownership,
   type Recognition,
@@ -57,6 +62,7 @@ function validateReferenceImplementations(
   root: string,
   espalier: Espalier,
   visible: Set<string>,
+  ungoverned: (filePath: string, asDirectory?: boolean) => string | null,
 ): void {
   const rules = new Map<string, ReferenceRule>();
 
@@ -125,6 +131,70 @@ function validateReferenceImplementations(
       );
     }
   }
+
+  for (const [at, doc] of espalier.nodes) {
+    if (doc.referenceImplementation !== undefined) {
+      validateDirectoryReference(root, espalier, at, doc.source ?? NODE_DESCRIPTION, doc.referenceImplementation, visible, ungoverned);
+    }
+  }
+}
+
+/** The rule-tree directory at an authored path, if the trie has one. */
+function directoryNode(espalier: Espalier, at: string): TrieNode | null {
+  let node: TrieNode | undefined = espalier.root;
+  for (const part of at.split("/").filter(Boolean)) {
+    node = [...node.children.values()].find((child) => child.display === part && (child.children.size > 0 || child.directory === true));
+    if (node === undefined) return null;
+  }
+  return node;
+}
+
+/**
+ * A placeholder directory's reference implementation is one repository
+ * directory it matches: for a recursive contract, an instance of it, reached
+ * directly or through a way back, the parent of a `(0..)` contract included
+ * when it is one. `compile` has refused it on a static directory and a way
+ * back. docs/TYPES.MD "referenceImplementation".
+ */
+function validateDirectoryReference(
+  root: string,
+  espalier: Espalier,
+  at: string,
+  source: string,
+  reference: string,
+  visible: Set<string>,
+  ungoverned: (filePath: string, asDirectory?: boolean) => string | null,
+): void {
+  const modulePath = at === "" ? source : `${at}/${source}`;
+  const refuse = (problem: string): never => fail(
+    "invalid_reference_implementation",
+    `${modulePath}: reference implementation "${reference}" ${problem}`,
+  );
+  // Shown with one trailing slash; the project root is "./".
+  const directory = reference === "./" ? "" : reference.slice(0, -1);
+  const stats = statSync(path.join(root, directory), { throwIfNoEntry: false });
+  if (stats === undefined) refuse("does not exist");
+  if (!stats!.isDirectory()) refuse("is not a directory; a directory module's reference implementation is one directory its directory matches");
+  const inside = directory === "" ? "" : `${directory}/`;
+  if ((directory !== "" && ungoverned(directory, true) !== null) || ![...visible].some((file) => file.startsWith(inside))) {
+    refuse("is not a governed directory");
+  }
+
+  const node = directoryNode(espalier, at);
+  if (node?.segment.repeat === true) {
+    const step = recursiveStep(espalier, directory, [...visible]);
+    if (step === null || step.contract !== `${at}/`) refuse("is not a directory this contract reaches");
+    if (step!.instance === null) refuse("is not an instance of this contract: no file the contract owns occupies it, and nothing declares it one");
+    if (step!.instance !== inside) refuse(`is not an instance of this contract: it lies in the instance ${step!.instance || "./"}`);
+    return;
+  }
+
+  // An ordinary placeholder directory: the directory it matches, or a named
+  // instance declared of it.
+  const found = node === null ? null : resolveDirectory(espalier, directory);
+  const matched = found !== null && isDirectoryOwnership(found) && (found.path === at
+    || espalier.modules.get(`${found.path}/${espalier.nodes.get(found.path)?.source ?? NODE_DESCRIPTION}`)?.contract === `${at}/${NODE_DESCRIPTION}`);
+  if (!matched) refuse("is not a directory this rule matches");
 }
 
 /**
@@ -246,7 +316,7 @@ export async function openConfig(config: Config): Promise<Repository> {
   for (const candidate of candidates) {
     if (ungoverned(candidate) === null) visible.push(candidate);
   }
-  validateReferenceImplementations(config.root, espalier, new Set(visible));
+  validateReferenceImplementations(config.root, espalier, new Set(visible), ungoverned);
 
   // Ignoring is not declaring. A path both required and ignored is a
   // configuration that asks for both and gets neither.

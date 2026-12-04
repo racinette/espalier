@@ -1,0 +1,47 @@
+app/blog/                                a route segment
+
+  A path directory of app/[segment](0..)/: it requires nothing, and becomes an
+  instance once it holds one of the contract's files; none of them is required.
+
+  Reference implementation
+    app/blog/[slug]/
+
+  Captures:
+    segment = [blog]
+
+  Declared here:
+    ├─ '['[param]']'/ 0+      a dynamic segment
+    │  │
+    │  └─ {segment}(0..)/ 🔙  routes for one value
+    │
+    ├─ ([group])/ 0+          a route group
+    │  │
+    │  └─ {segment}(0..)/ 🔙  routes inside the group
+    │
+    ├─ @[slot]/ 0+            a parallel route
+    │  │
+    │  ├─ {segment}(0..)/ 🔙  routes inside the slot
+    │  │
+    │  └─ default.tsx         what the slot shows when no route in it matches
+    │
+    ├─ _[private]/ 0+
+    │  │
+    │  └─ [file].ts 0+        a module private to its segment
+    │
+    ├─ layout.tsx             a layout around the pages beneath
+    │
+    └─ page.tsx               the page
+
+  - 🔙 where the contract named in braces starts again: in the directory that
+    holds it, a directory the layout does not name is a level of that contract.
+    Written with `(0..)`, that directory is itself a level as well, so the
+    contract's files may stand in it beside its own.
+  - A count after a pattern, such as `0+` or `1+`, is the fewest matching names
+    that must exist.
+
+  `'['[param]']'` is a directory named with real brackets, such as `[slug]`:
+  quoted text is part of the name, the quotes are not. `espalier help matching`
+  has the full grammar.
+
+  Every path under app/blog/ must fit the project layout or a documented
+  repository-specific purpose.

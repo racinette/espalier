@@ -7,8 +7,8 @@
 
 import path from "node:path";
 import { fail } from "./errors.js";
-import type { ConstraintAnswer, DeclaredGroupAnswer, RuleAnswer } from "./explainText.js";
-import { declaredGroup, directoryLock, rootGrouping, type GroupInstance, type Grouping, type Lock, type StructuralRule } from "./compile.js";
+import type { ConstraintAnswer, DeclaredGroupAnswer, RecursiveAnswer, RuleAnswer } from "./explainText.js";
+import { declaredGroup, directoryLock, rootGrouping, type Espalier, type GroupInstance, type Grouping, type Lock, type StructuralRule } from "./compile.js";
 import {
   isDirectoryOwnership,
   directoryFreeze,
@@ -21,9 +21,10 @@ import {
   recursiveStep,
   resolveDirectory,
   type Recognition,
+  type RecursiveStep,
 } from "./match.js";
 import type { Reporter } from "./output.js";
-import { closedSet, constraintGroups, mapEntries, requiredUnder, subtree, type MapEntry } from "./render.js";
+import { closedSet, constraintGroups, instanceRequiresAnything, mapEntries, requiredUnder, subtree, type MapEntry } from "./render.js";
 import { delegated } from "./nested.js";
 import { open } from "./repository.js";
 import type { CaptureValue } from "./pattern.js";
@@ -217,8 +218,9 @@ export async function explain(options: ExplainOptions, reporter: Reporter): Prom
       prefix,
       description: doc?.description ?? null,
       body: doc?.body ?? "",
+      referenceImplementation: doc?.referenceImplementation ?? null,
       ...(doc?.instanceOf === undefined ? {} : { instanceOf: `${((step) => step?.child ?? step?.contract)(espalier.steps.get(found.path)) ?? path.posix.normalize(path.posix.join(found.path, doc.instanceOf))}/` }),
-      ...((step ?? level) === null ? {} : { recursive: (step ?? level)! }),
+      ...((step ?? level) === null ? {} : { recursive: recursiveAnswer(espalier, (step ?? level)!) }),
       ...lockAnswer(directoryLock(espalier.nodes, found.path)),
       ...frozenAnswer((({ frozen, by }) => ({ locked: frozen, by }))(directoryFreeze(espalier, target))),
       ...sealedAnswer(directorySeals(espalier, prefix)),
@@ -325,7 +327,7 @@ export async function explain(options: ExplainOptions, reporter: Reporter): Prom
     kind: "explanation",
     espalier: null,
     path: target,
-    ...(step === null ? {} : { recursive: step }),
+    ...(step === null ? {} : { recursive: recursiveAnswer(espalier, step) }),
     ...(owner.rule.inherited?.length ? { inherited: structuralChecks(owner.rule, target, owner.captures).slice(0, -1).map(({ rule, captures }) => ({
       rule: rule.modulePath, pattern: rule.pattern, captures, guidance: rule.module.guidance.trim(), description: rule.module.description,
     })) } : {}),
@@ -344,6 +346,11 @@ export async function explain(options: ExplainOptions, reporter: Reporter): Prom
   });
 
   return 0;
+}
+
+/** Where a directory stands beneath a recursive contract, saying when the contract requires no file. */
+function recursiveAnswer(espalier: Espalier, step: RecursiveStep): RecursiveAnswer {
+  return instanceRequiresAnything(espalier, step) ? step : { ...step, requiresNothing: true };
 }
 
 /**

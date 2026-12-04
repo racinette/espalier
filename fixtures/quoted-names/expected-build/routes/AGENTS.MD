@@ -14,11 +14,13 @@
 
 ❗ marks a named file or directory that must exist; one without it may be absent. A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
 
-`[param@camel]` accepts a camelCase name: letters and digits starting with a lowercase letter. In `'['[param@camel]']'`, text between single quotes is part of the name as written, brackets and braces included; the quotes themselves are not. `espalier help matching` has the full grammar.
+`[param@camel]` accepts a camelCase name: letters and digits starting with a lowercase letter. `'['[param@camel]']'` is a directory named with real brackets, such as `[post]`: quoted text is part of the name, the quotes are not. `espalier help matching` has the full grammar.
 
 ## `'['[param@camel]']'/` — a parameter route, a camel-case name in brackets
 
 Declared as routes/'['[param@camel]']'.
+
+Reference implementation: routes/[post]/
 
 ## Other repository paths
 

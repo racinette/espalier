@@ -23,6 +23,35 @@
         "captures": { "segment": ["dashboard", "@analytics", "weekly"], "slot": "analytics" },
         "recursive": { "contract": "app/[segment](0..)/", "instance": "app/dashboard/@analytics/weekly/", "declaredBy": null }
       }
+    },
+    "app/blog/": {
+      "exit": 0,
+      "conciseHuman": "human/path-directory-concise.txt",
+      "object": {
+        "prefix": "app/blog/",
+        "referenceImplementation": "app/blog/[slug]/",
+        "recursive": { "contract": "app/[segment](0..)/", "instance": null, "declaredBy": null, "requiresNothing": true },
+        "map": [
+          { "path": "'['[param]']'/", "example": "[slug]" },
+          {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
+        ]
+      }
+    },
+    "app/blog/[slug]/": {
+      "exit": 0,
+      "object": {
+        "prefix": "app/blog/[slug]/",
+        "referenceImplementation": null,
+        "recursive": { "contract": "app/[segment](0..)/", "instance": "app/blog/[slug]/", "declaredBy": null, "child": "app/[segment](0..)/'['[param]']'/", "level": true, "requiresNothing": true }
+      }
+    },
+    "app/blog/[slug]/page.tsx": {
+      "exit": 0,
+      "object": {
+        "rule": "app/[segment](0..)/page.tsx.mjs",
+        "referenceImplementation": "app/blog/[slug]/page.tsx",
+        "recursive": { "contract": "app/[segment](0..)/", "instance": "app/blog/[slug]/", "declaredBy": null }
+      }
     }
   },
   "build": {

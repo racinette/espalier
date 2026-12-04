@@ -457,6 +457,12 @@ export interface NodeDoc {
    * false takes this subtree out of the seals above. docs/LOCKS.MD "Sealed collections".
    */
   sealed?: boolean;
+  /**
+   * One repository directory this placeholder directory matches, with a
+   * trailing slash: for a recursive contract, an instance of it. Validated
+   * when the repository opens. docs/TYPES.MD "referenceImplementation".
+   */
+  referenceImplementation?: string;
 }
 
 /**
@@ -1293,6 +1299,7 @@ export async function compile(root: string, espalierRoot: string, skip: string[]
 
   const ways = planWayBacks(trie, nodes);
   checkRecursiveDirectories(trie, nodes, ways);
+  checkDirectoryReferences(nodes, ways);
   const levels = planLevels(trie, nodes);
   const { steps, independents } = planSteps(trie, nodes, entries, ways, levels);
   for (const [at, step] of steps) {
@@ -1442,6 +1449,12 @@ export async function renderRuleText(value: unknown, context: RuleGuidanceContex
   return result;
 }
 
+/** A directory module's reference implementation, a directory, shown with one trailing slash. */
+function directoryReference(value: string): string {
+  const trimmed = value.replace(/\/+$/, "");
+  return trimmed === "" || trimmed === "." ? "./" : `${trimmed}/`;
+}
+
 async function readDirectoryModule(
   absolute: string, source: string,
 ): Promise<NodeDoc> {
@@ -1471,7 +1484,11 @@ async function readDirectoryModule(
       fail("malformed_node_description", `${source}: ${key} must be a string or function`);
     }
   }
+  if (module.referenceImplementation !== undefined && (typeof module.referenceImplementation !== "string" || module.referenceImplementation === "")) {
+    fail("malformed_node_description", `${source}: \`referenceImplementation\` must be a nonempty string, the path of one directory`);
+  }
   return {
+    ...(typeof module.referenceImplementation === "string" ? { referenceImplementation: directoryReference(module.referenceImplementation) } : {}),
     description: typeof module.description === "string" ? module.description : null,
     fold: module.fold === true, body: typeof module.guidance === "string" ? module.guidance.trim() : "",
     instanceOf: module.instanceOf as string | undefined, optional: module.optional === true,
@@ -1790,7 +1807,8 @@ function planWayBacks(root: TrieNode, docs: Map<string, NodeDoc>): Set<string> {
       fail("invalid_espalier_entry", `${module}: is inside the way back ${parts.slice(0, index + 1).join("/")}/, whose directory holds a directory module and nothing else`);
     }
     const said = doc.instanceOf !== undefined ? "instanceOf" : doc.optional === true ? "optional" : doc.abstract === true ? "abstract"
-      : doc.frozenExport !== undefined ? "frozen" : doc.sealed !== undefined ? "sealed" : doc.fold ? "fold" : null;
+      : doc.frozenExport !== undefined ? "frozen" : doc.sealed !== undefined ? "sealed" : doc.fold ? "fold"
+      : doc.referenceImplementation !== undefined ? "referenceImplementation" : null;
     if (said !== null) {
       fail("malformed_node_description", `${module}: a way back's directory module carries \`description\`, \`guidance\` and \`locked\`; \`${said}\` belongs on the directory that holds it`);
     }
@@ -1820,6 +1838,22 @@ function planWayBacks(root: TrieNode, docs: Map<string, NodeDoc>): Set<string> {
     ways.add(at);
   }
   return ways;
+}
+
+/**
+ * A directory module's `referenceImplementation` names one directory its
+ * directory matches, so only a placeholder directory's module, recursive or
+ * not, may export one. A way back's is refused by `planWayBacks`.
+ * docs/TYPES.MD "referenceImplementation".
+ */
+function checkDirectoryReferences(docs: Map<string, NodeDoc>, ways: ReadonlySet<string>): void {
+  for (const [at, doc] of docs) {
+    if (doc.referenceImplementation === undefined || ways.has(at)) continue;
+    const part = at === "" ? null : at.slice(at.lastIndexOf("/") + 1);
+    const module = at === "" ? doc.source ?? NODE_DESCRIPTION : `${at}/${doc.source ?? NODE_DESCRIPTION}`;
+    if (part !== null && quoteMask(part).includes("[") && parseSegment(part, module).dynamic) continue;
+    fail("malformed_node_description", `${module}: ${at === "" ? "the project root" : `${at}/`} is a static directory, and \`referenceImplementation\` on a directory module names one directory that a placeholder directory, such as [name]/ or [name]+/, matches; a static directory's reference implementation is a file, on a rule module beneath it`);
+  }
 }
 
 /**

@@ -482,6 +482,16 @@ export function resolve(espalier: Espalier, filePath: string): Ownership | Recog
   };
 }
 
+/**
+ * The rule-tree nodes a path's names reached, each with the name it matched,
+ * or null when a name matched nothing. With `file`, the last name is a file.
+ */
+export function namesAlong(espalier: Espalier, filePath: string, file: boolean): Array<{ node: TrieNode; name: string }> | null {
+  const found = walk(espalier.root, filePath.split("/").filter(Boolean), {}, file);
+  if (!found.complete) return null;
+  return found.trail.map((entry) => ({ node: entry.node, name: entry.real.slice(entry.real.lastIndexOf("/") + 1) }));
+}
+
 export function isOwnership(result: Ownership | Recognition): result is Ownership {
   return "rule" in result;
 }

@@ -23,6 +23,7 @@ import {
   type Recognition,
   type RequiredFile,
 } from "./match.js";
+import { instanceRequiresAnything } from "./render.js";
 import { delegated } from "./nested.js";
 import type { Reporter } from "./output.js";
 import { open, type Repository } from "./repository.js";
@@ -705,8 +706,9 @@ export async function create(options: CreateOptions, reporter: Reporter): Promis
 
 /**
  * What a file beneath a recursive directory makes of its directory: an
- * instance that needs every file the contract requires. docs/cli/create/README.MD
- * "Beneath a recursive directory".
+ * instance that needs every file the contract requires, or, when the contract
+ * requires none, only an instance. docs/cli/create/README.MD "Beneath a
+ * recursive directory".
  */
 function fileInstance(repository: Repository, instance: string): string[] {
   const step = recursiveStep(repository.espalier, instance, repository.visible);
@@ -715,6 +717,12 @@ function fileInstance(repository: Repository, instance: string): string[] {
   const at = instance === "" ? "./" : `${instance}/`;
   if (step.instance !== null) {
     return [`  in ${at}, an instance of ${step.contract}${step.declaredBy === null ? "" : `, declared in ${repository.config.espalierRoot}/${step.declaredBy}`}`];
+  }
+  if (!instanceRequiresAnything(repository.espalier, step)) {
+    return [
+      `  in ${at}, which this file makes an instance of ${step.contract};`,
+      "  none of the contract's files is required",
+    ];
   }
   return [
     `  in ${at}, which this file makes an instance of ${step.contract};`,

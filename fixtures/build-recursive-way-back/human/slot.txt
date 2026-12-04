@@ -39,3 +39,6 @@ Charts only; no forms.
 ── app/dashboard/@analytics/{segment}(0..)/page.tsx ──────────────────
 
   the page
+
+  Reference implementation
+    app/blog/[slug]/page.tsx

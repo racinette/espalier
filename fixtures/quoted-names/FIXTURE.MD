@@ -22,3 +22,9 @@ Pins that quotes beside a placeholder make a pattern with literal brackets:
 `routes/'[...'[rest@camel]']'/` is a structural directory, not a recursive
 placeholder, capturing `path` from `[...path]`. The map shows both as
 authored, and the legend explains quotes once.
+
+`routes/'['[param@camel]']'/` exports `referenceImplementation =
+"routes/[post]"`, a directory it matches, written without its trailing slash:
+its section prints "Reference implementation: routes/[post]/", and the
+legend's quoting note says the pattern is a directory named with real
+brackets, such as `[post]`.

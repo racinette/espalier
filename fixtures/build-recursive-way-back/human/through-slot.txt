@@ -4,3 +4,6 @@ app/dashboard/@analytics/weekly/page.tsx the page
             segment = [dashboard, @analytics, weekly]
             slot = "analytics"
   Instance  app/dashboard/@analytics/weekly/
+
+  Reference implementation
+    app/blog/[slug]/page.tsx

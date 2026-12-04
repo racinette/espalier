@@ -446,7 +446,8 @@ marked `literal name`: `[slug]/ ❗` with `(literal name, instance of [route]/)`
 Without the mark, a bracketed name on the map is a placeholder. A name with a
 quoted part beside a placeholder is shown as authored, `'['[param@camel]']'/`,
 since the quotes are what tell its literal brackets from its placeholder, and
-the legend of a document that shows one explains quotes once.
+the legend of a document that shows one explains quotes once, with a real
+name it matches when a `referenceImplementation` passes through it.
 
 `targets`, `context.files()`, `.espalierignore`, `skip` and every ignore file
 keep their own syntax. They are globs and gitignore patterns, where a bracket
@@ -975,6 +976,10 @@ instance of its own.
 Only owned files occupy a directory. A stray `routes/markets/notes.md` is one
 `unexpected_path`, and `markets/` stays a path directory. A path directory
 owns no file and requires nothing.
+
+The contract's directory module may name one instance as its
+[`referenceImplementation`](TYPES.MD#referenceimplementation), such as
+`"routes/orders/history/"`; a path directory is refused.
 
 A step may be named in the rule tree at its own path: a declared instance,
 such as `espalier/routes/markets/'[address]'/candles/ESPALIER.mjs` exporting

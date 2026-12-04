@@ -10,6 +10,7 @@ import path from "node:path";
 import { PROVENANCE } from "./files.js";
 import { CASE_STYLES, bindSegment, literalLooking, optionalCaptureNames, segmentName, specificity, matchSegment, unquote, type CaptureValue, type CaseStyle, backrefNames, isStrictSubset, type Part, type Segment } from "./pattern.js";
 import { admissionGlobs, perInstance } from "./targets.js";
+import { isDirectoryOwnership, levelView, namesAlong, resolveDirectory, type RecursiveStep } from "./match.js";
 
 const WORKFLOW = `## Working with Espalier
 
@@ -318,6 +319,40 @@ function requiresAnything(node: TrieNode): boolean {
     || (!child.segment.dynamic && isDirectory(child) && requiresAnything(child)));
 }
 
+/** The rule-tree directory at an authored path, such as `routes/[segment]+/`. */
+function authoredDirectory(espalier: Espalier, at: string): TrieNode | null {
+  let node: TrieNode | undefined = espalier.root;
+  for (const part of at.split("/").filter(Boolean)) {
+    node = [...node.children.values()].find((child) => child.display === part && isDirectory(child));
+    if (node === undefined) return null;
+  }
+  return node;
+}
+
+/**
+ * Whether the instance a directory beneath a recursive contract is, or would
+ * be, must hold anything: what the contract requires there, and at a level of
+ * a contract that reaches it, the parent of a `(0..)` contract or a child
+ * leading back with `{name}(0..)`, with that level's refinements in place.
+ * True when it cannot tell, so a caller says no less than before. Shared by
+ * `explain` and `create`, which say what an instance needs.
+ * docs/MATCHING.MD "What an instance requires", "The parent as a level".
+ */
+export function instanceRequiresAnything(espalier: Espalier, step: RecursiveStep): boolean {
+  let level: TrieNode | null | undefined;
+  if (step.parent !== undefined) {
+    const found = resolveDirectory(espalier, step.parent.replace(/\/$/, ""));
+    level = isDirectoryOwnership(found) ? levelView(found.node) : null;
+  } else if (step.level === true && step.child !== undefined) {
+    const child = authoredDirectory(espalier, step.child);
+    level = child === null ? null : levelView(child);
+  } else {
+    const contract = authoredDirectory(espalier, step.contract);
+    level = contract?.segment.repeat === true ? contract : null;
+  }
+  return level === null || level === undefined || requiresAnything(level);
+}
+
 /**
  * The longest static prefix of a constraint's directory path, as the
  * repository holds it, or with `authored` as the rule tree writes it.
@@ -453,7 +488,7 @@ export function plan(espalier: Espalier): Placement[] {
 
       if (onSpine) {
         ensure(path, child);
-      } else if (doc !== null && doc.body !== "") {
+      } else if (doc !== null && (doc.body !== "" || doc.referenceImplementation !== undefined)) {
         // A dynamic directory is never a placement point, so its prose has
         // nowhere of its own to go.
         ensure(point, null).sections.push({ kind: "directory", at: path, doc });
@@ -516,6 +551,12 @@ export interface MapEntry {
   instanceOf?: string;
   /** A static name whose brackets, braces or quotes are text, shown without its quotes. */
   literal?: true;
+  /**
+   * For a pattern shown with quotes beside a placeholder, a real name it
+   * matches, taken from a reference implementation that passes through it.
+   * docs/cli/build/README.MD "The map".
+   */
+  example?: string;
   /** Every match must be a declared instance. */
   abstract?: true;
   /**
@@ -674,6 +715,7 @@ export function mapEntries(
       ...(visit.node.segment.dynamic && (visit.node.rule?.module.minMatches ?? 0) > 1 ? { minMatches: visit.node.rule!.module.minMatches } : {}),
       ...(contract === undefined ? {} : { instanceOf: directory ? `${contract}/` : contract.replace(/\.mjs$/, "") }),
       ...(literalLooking(visit.node.segment) ? { literal: true } : {}),
+      ...((example) => example === undefined ? {} : { example })(quotedExamples(espalier).get(visit.node.segment)),
       ...((directory ? visit.node.abstract === true : visit.node.rule?.module.abstract === true) ? { abstract: true } : {}),
       ...(wayBacks.has(visit.node) ? { wayBack: true as const } : {}),
       ...((directory ? directoryLock(espalier.nodes, absolute).locked : visit.node.rule?.module.locked === true) ? { locked: true } : {}),
@@ -1660,6 +1702,8 @@ function renderSections(espalier: Espalier, point: Placement, level: number, doc
       documents.shown.names.push(...title.segments);
       blocks.push(`${hashes} ${codeSpan(`${title.text}/`)}${lockMark(documents.shown, directoryClosures(espalier, section.at), directoryClosures(espalier, above(section.at)))}${heading}`);
       if (section.doc.body !== "") blocks.push(section.doc.body);
+      // One directory the contract matches, in the line a rule's reference takes.
+      if (section.doc.referenceImplementation !== undefined) blocks.push(`Reference implementation: ${section.doc.referenceImplementation}`);
       if (instances.length > 0 || abstract || recursive) {
         const items = instances.map((at) => {
           const doc = espalier.nodes.get(at);
@@ -1795,7 +1839,7 @@ function heading(name: string | null, at: string): string[] {
  * reason. docs/MATCHING.MD "Masks" and "Case styles";
  * docs/cli/build/README.MD "The map".
  */
-export function maskLegend(names: readonly Segment[]): string | null {
+export function maskLegend(names: readonly Segment[], about: (segment: Segment) => QuotedName | undefined = () => undefined): string | null {
   const symbols = new Set<string>();
   const repeats = new Set<"many" | "exact" | "range">();
   const styles = new Map<CaseStyle, string>();
@@ -1826,10 +1870,10 @@ export function maskLegend(names: readonly Segment[]): string | null {
   };
   // A pattern keeps its quotes on the map, since they are what tells its
   // literal brackets from its placeholders. docs/MATCHING.MD "Literal names".
-  let quoted: string | null = null;
+  let quoted: Segment | null = null;
   for (const name of names) {
     for (const part of name.parts) visit(part);
-    if (name.name === undefined && name.source.includes("'")) quoted ??= name.source;
+    if (name.name === undefined && name.source.includes("'")) quoted ??= name;
   }
 
   const meanings: [string, string][] = [
@@ -1871,11 +1915,97 @@ export function maskLegend(names: readonly Segment[]): string | null {
     sentences.push(`${codeSpan(optional)} matches one of its comma-separated alternatives, and the empty one makes that part of the name optional.`);
   }
   if (quoted !== null) {
-    sentences.push(`In ${codeSpan(quoted)}, text between single quotes is part of the name as written, brackets and braces included; the quotes themselves are not.`);
+    // What the name is first, then the rule. The example is a real name from
+    // a reference implementation, never one made up. docs/MATCHING.MD
+    // "Literal names".
+    const { directory, example } = about(quoted) ?? { directory: quoted.fileStem === undefined, example: null };
+    const such = example === null ? "" : `, such as ${codeSpan(example)}`;
+    sentences.push(`${codeSpan(quoted.source)} is a ${directory ? "directory" : "file"} named with ${quotedText(quoted.source)}${such}: quoted text is part of the name, the quotes are not.`);
   }
   if (sentences.length === 0) return null;
   sentences.push(`${codeSpan("espalier help matching")} has the full grammar.`);
   return sentences.join(" ");
+}
+
+/** What the quoting note says of a name shown with quotes beside a placeholder. */
+export interface QuotedName {
+  directory: boolean;
+  /** A real name it matches, from a reference implementation, or null. */
+  example: string | null;
+}
+
+/**
+ * The characters a name's quotes make real, as the quoting note names them:
+ * `real brackets`, `a real plus sign`, or `quoted text` when they are none of
+ * the grammar's.
+ */
+function quotedText(source: string): string {
+  const counts = new Map<string, number>();
+  let inside = false;
+  for (let index = 0; index < source.length; index += 1) {
+    const char = source[index]!;
+    if (char === "'") {
+      // Inside quotes, `''` is one quote character.
+      if (inside && source[index + 1] === "'") {
+        counts.set("'", (counts.get("'") ?? 0) + 1);
+        index += 1;
+      } else {
+        inside = !inside;
+      }
+      continue;
+    }
+    if (inside) counts.set(char, (counts.get(char) ?? 0) + 1);
+  }
+  const kinds: [string, string, string][] = [
+    ["[]", "bracket", "brackets"],
+    ["{}", "brace", "braces"],
+    ["()", "parenthesis", "parentheses"],
+    ["+", "plus sign", "plus signs"],
+    ["'", "apostrophe", "apostrophes"],
+  ];
+  const named = kinds.flatMap(([chars, one, many]) => {
+    const count = [...chars].reduce((sum, char) => sum + (counts.get(char) ?? 0), 0);
+    return count === 0 ? [] : [count === 1 ? `a ${one}` : many];
+  });
+  if (named.length === 0) return "quoted text";
+  const [first, ...rest] = named;
+  return listing([first!.startsWith("a ") ? `a real ${first!.slice(2)}` : `real ${first}`, ...rest]);
+}
+
+const examples = new WeakMap<Espalier, Map<Segment, string>>();
+
+/**
+ * A real name for each pattern shown with quotes, taken from a reference
+ * implementation whose path passes through it: a rule's, a constraint's or a
+ * directory module's, in module order. Nothing else is read for one; a
+ * pattern no reference passes through has no example.
+ */
+export function quotedExamples(espalier: Espalier): Map<Segment, string> {
+  const cached = examples.get(espalier);
+  if (cached !== undefined) return cached;
+  const references: { module: string; path: string; file: boolean }[] = [];
+  for (const visit of subtree(espalier.root)) {
+    const reference = visit.node.rule?.module.referenceImplementation;
+    if (reference != null) references.push({ module: visit.node.rule!.modulePath, path: reference, file: true });
+  }
+  for (const constraint of espalier.constraints) {
+    if (constraint.module.referenceImplementation !== null) references.push({ module: constraint.modulePath, path: constraint.module.referenceImplementation, file: true });
+  }
+  for (const [at, doc] of espalier.nodes) {
+    if (doc.referenceImplementation !== undefined) references.push({ module: at, path: doc.referenceImplementation, file: false });
+  }
+  references.sort((left, right) => (left.module < right.module ? -1 : left.module > right.module ? 1 : 0));
+  const found = new Map<Segment, string>();
+  for (const reference of references) {
+    for (const { node, name } of namesAlong(espalier, reference.path, reference.file) ?? []) {
+      // A name the rule tree writes at its real path stands for the pattern it is.
+      for (const each of [node, node.through, node.refines]) {
+        if (each?.segment.dynamic === true && each.segment.source.includes("'") && !found.has(each.segment)) found.set(each.segment, name);
+      }
+    }
+  }
+  examples.set(espalier, found);
+  return found;
 }
 
 /**
@@ -2040,7 +2170,11 @@ ${architectureGuidance(espalier)}`);
   for (const mark of changeMarks(directoryClosures(espalier, point.at), OPEN)) documents.shown.marks.add(mark);
   const legends = [
     marksLegend(entries, directoryClosures(espalier, point.at), documents.shown.marks),
-    maskLegend([...entries.map((entry) => entry.segment), ...documents.shown.names]),
+    maskLegend([...entries.map((entry) => entry.segment), ...documents.shown.names], (segment) => {
+      const entry = entries.find((each) => each.segment === segment);
+      const example = entry?.example ?? quotedExamples(espalier).get(segment) ?? null;
+      return { directory: entry === undefined ? segment.fileStem === undefined : entry.path.endsWith("/"), example };
+    }),
   ].filter((legend): legend is string => legend !== null);
   blocks.splice(legendAt, 0, ...legends);
   return blocks;

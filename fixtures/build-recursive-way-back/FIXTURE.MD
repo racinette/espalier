@@ -13,3 +13,14 @@ back to the contract.
 of the contract too, occupied by the page in it; a page beneath the slot
 captures the slot in the array, `segment: ["dashboard", "@analytics",
 "weekly"]`.
+
+The contract's directory module exports `referenceImplementation =
+"app/blog/[slug]/"`, an instance reached through the way back under
+`'['[param]']'/`, and its section prints it as "Reference implementation:
+app/blog/[slug]/" (TYPES.MD "referenceImplementation"). The page rule names
+`app/blog/[slug]/page.tsx`, a file the contract owns at depth, and gets a
+section for it. The legend's quoting note takes `[slug]` from those paths as
+its example of a name `'['[param]']'` matches. `explain app/blog/` shows the
+contract's reference implementation, says of that path directory that none
+of the contract's files is required, and carries the example on the map
+entry for `'['[param]']'/`.
