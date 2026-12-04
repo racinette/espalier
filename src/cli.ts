@@ -48,7 +48,8 @@ const USAGE = `espalier <command> [options]
   init only:
   --root <dir>          espalier source directory (default: espalier)
   -l, --lang <name>     write a shipped ignore list; repeat for a polyglot repo
-  -i, --ignore-file     a file holding ignore patterns (default: .gitignore)
+  -i, --ignore-file <path>
+                        a file holding ignore patterns (default: .gitignore)
   --no-ignore-file      write ignoreFiles: [] rather than naming a file
   --no-common-ignore    write no common ignore entries either
   --ignore-all          put every top-level path out of scope
