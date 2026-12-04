@@ -244,6 +244,35 @@ instance: it wins over plain placeholder siblings and is compared only with
 other such names. The order is literal, `{provider}.ts`,
 `[step]_{feature}.sql`, then `[name].ts`.
 
+A directory contract that holds at any depth takes a repetition after its
+brackets: `routes/[segment]+/` for one or more levels, and
+`app/[segment](0..)/` when the directory that holds it is a level too. Every
+directory beneath it that the tree does not name is one more level. A level
+that holds one of the contract's files is an instance and needs every file
+the contract requires; one that holds none is only a path to deeper levels
+and requires nothing. The capture is the list of segments. Use it where the
+nesting is itself the architecture, such as a tree of routes; use a
+`[...name]` constraint where files at any depth share only a check.
+
+A child directory of the contract leads back to it through a directory named
+with braces, `{segment}+/` or `{segment}(0..)/`, which holds only an
+`ESPALIER.mjs`:
+
+```text
+app/[segment](0..)/page.tsx.mjs
+app/[segment](0..)/'['[param]']'/{segment}(0..)/ESPALIER.mjs
+```
+
+`app/blog/[slug]/page.tsx` is then a page, and segments continue beneath
+`[slug]/`. A static directory beside the contract is a path to deeper levels
+unless it holds structural rule files of its own. Its `ESPALIER.mjs` declares
+it an instance by naming the contract's segment alone, as
+`instanceOf = "[segment]+"`; the directory that holds a `(0..)` contract does
+the same with `instanceOf = "[segment](0..)"`. A `[...name]` constraint
+written beneath the contract checks the files of one instance at a time.
+`espalier help matching` has the grammar and `espalier help instances` the
+declarations.
+
 A dynamic rule can state an obligation over several of its files at once by
 exporting `groups`. Each grouping names the captures whose shared values
 identify a group, and may describe what one group is, state the guidance for
@@ -393,6 +422,18 @@ owns. A directory claimed by a more specific sibling follows that sibling's
 guidance instead, unless it explicitly specializes the shared contract through
 `instanceOf`. A specialization retains the shared obligations and adds local
 domain guidance.
+
+`referenceImplementation` names one real file that gets the rule right, as a
+repository-relative path such as `"components/buttons/SubmitButton.tsx"`.
+Reach for it before writing longer prose: a reader follows an example more
+reliably than a description. Espalier checks that the file exists and that
+this rule owns it or this constraint covers it, so it is linted like any
+other file and cannot drift. A placeholder directory's `ESPALIER.mjs` may
+export one that names a directory its contract matches, such as
+`"app/blog/[slug]/"`; beneath a recursive contract that directory must be an
+instance. Generated guidance and `explain` print the path, and a quoted name
+in the layout takes its example from it. Give the path and never paste source
+into `guidance` as the example.
 
 A structural rule file can also export a `template` for `espalier create`.
 For a file that would otherwise be required, `optional = true` allows it to
