@@ -7,7 +7,7 @@ instance of the contract beneath it by the contract's,
 `app/dashboard/@analytics/settings/ESPALIER.mjs` with
 `instanceOf = "[segment](0..)"`, which restates `page.tsx` and makes it
 required. `@analytics` on the way is matched to the slot, so the settings page
-captures `slot: "analytics"`, and `dashboard/` is a path directory.
+captures `slot: "analytics"`, and `dashboard/` is a named level.
 
 `@[slot]` is abstract: `app/blog/[slug]/@x/` is `undeclared_instance`, with
 the module to write in quotes. `@team` is declared optional; once a file is

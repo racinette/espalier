@@ -104,7 +104,7 @@ const effective = new WeakMap<TrieNode, ReadonlyMap<string, TrieNode>>();
 
 /**
  * The node whose children a directory of a recursive contract has beside its
- * own: for a path directory, the contract it is a step of; for one of the
+ * own: for a named level, the contract it is a step of; for one of the
  * contract's children named at its real path, that child; for a directory
  * refining one of the contract's at depth zero, the directory it refines; for
  * a level of a contract that reaches it, `[name](0..)` or `{name}(0..)`, that
@@ -152,7 +152,7 @@ export function leadsOn(node: TrieNode): boolean {
 const views = new WeakMap<TrieNode, TrieNode>();
 
 /**
- * A node as a prefix answer sees it: a path directory, or a directory
+ * A node as a prefix answer sees it: a named level, or a directory
  * refining one of a contract's at depth zero, with its effective children. A
  * level keeps its own children, the contract among them, as the rule tree
  * writes it; any other node is itself.
@@ -241,7 +241,7 @@ function selectChild(
 ): { node: TrieNode; captures: Record<string, string> } | null {
   const usable = (child: TrieNode): boolean =>
     directory ? child.children.size > 0 || child.directory === true : child.rule !== null;
-  // A declared instance or path directory is a step too, and continues the
+  // A declared instance or named level is a step too, and continues the
   // contract; beneath a child that leads back, a name none of its own
   // children claims is a step of the contract again.
   const loop = node.segment.repeat === true ? node : node.stepOf ?? node.leadsBack;
@@ -293,8 +293,8 @@ interface Walk {
   /**
    * The directory a recursive contract's last level matched, that contract,
    * and the node the level is: the contract itself, a declared instance or
-   * path directory the rule tree names, the directory holding a `(0..)`
-   * contract, or a child that leads back with `{name}(0..)`.
+   * named level, the directory holding a `(0..)` contract, or a child that
+   * leads back with `{name}(0..)`.
    */
   instance?: {
     path: string; holder: string; contract: TrieNode; node: TrieNode; captures: Record<string, CaptureValue>;
@@ -380,7 +380,7 @@ function walk(start: TrieNode, names: string[], initial: Record<string, CaptureV
       stepped.push(name);
       captures[capture] = names.slice(from, index + 1);
       if (next.node.stepOf !== undefined || !continuing) {
-        // A declared instance or path directory is where the rule tree names
+        // A declared instance or named level is where the rule tree names
         // it, and the first step is the contract's own segment.
         walked.push(next.node.display);
         ends.push(index + 1);
@@ -519,7 +519,7 @@ export function resolveDirectory(
 /**
  * The directory under a recursive contract, as authored, that a repository
  * directory inside one of its instances is, however the walk reached the
- * instance: directly, through a path directory, a declared instance, or a way
+ * instance: directly, through a named level, a declared instance, or a way
  * back. Null for a step, a directory outside every instance, or one the
  * espalier does not recognize.
  */
@@ -672,8 +672,8 @@ export function requirements(
    * children too. Elsewhere a node's own children are what it requires.
    */
   /**
-   * What a node requires: its own children, and where it is a path
-   * directory, or within an instance at depth zero, the effective ones. A
+   * What a node requires: its own children, and where it is a named level,
+   * or within an instance at depth zero, the effective ones. A
    * child that leads back requires its own children and, for one named at
    * its real path, the child's; the contract's at its level only where that
    * level is an instance, which the contract's own branch decides.
@@ -694,7 +694,7 @@ export function requirements(
   ): void => {
     const children = childrenOf(parent, level);
     for (const [key, child] of children) {
-      // A declared instance or path directory of a recursive contract, and
+      // A declared instance or named level of a recursive contract, and
       // one of its children named at its real path, are reached through the
       // contract, below.
       if (child.stepOf !== undefined || child.through !== undefined) continue;
@@ -1065,8 +1065,8 @@ const directoryModule = (at: string): string => at === "" ? NODE_DESCRIPTION : `
  * Outside a recursive contract a level is one directory, and its contract
  * equivalents. Beneath one, a statement about one real directory comes before
  * the contract's statement about all of them, each its own level: a declared
- * instance's own directories, then the declared instances and path
- * directories on the way, deepest first; then the contract's directories,
+ * instance's own directories, then the declared instances and named levels
+ * on the way, deepest first; then the contract's directories,
  * its own module last, whose seal is one collection for everything it
  * reaches; then the directories above the contract. docs/LOCKS.MD "Beneath a
  * recursive directory".

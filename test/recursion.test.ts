@@ -222,13 +222,13 @@ test("a placeholder directory beneath a recursive contract takes a reference it 
     put("espalier/app/[segment](0..)/_[private]/[file].ts.mjs");
     put("espalier/app/[segment](0..)/@[slot]/default.tsx.mjs");
     put("espalier/app/[segment](0..)/@[slot]/{segment}(0..)/ESPALIER.mjs");
-    put("espalier/app/blog/ESPALIER.mjs", 'export const description = "a path directory";\n');
+    put("espalier/app/blog/ESPALIER.mjs", 'export const description = "a named level";\n');
     put("espalier/app/docs/ESPALIER.mjs", 'export const instanceOf = "[segment](0..)";\n');
     put("app/page.tsx");
     put("app/dashboard/@side/default.tsx");
     for (const at of ["app/_lib", "app/blog/_lib", "app/docs/_lib", "app/dashboard/@side/_lib"]) put(`${at}/format.ts`);
     const reference = (value: string): void => put("espalier/app/[segment](0..)/_[private]/ESPALIER.mjs", `export const referenceImplementation = ${JSON.stringify(value)};\n`);
-    // Directly, at depth zero; through a path directory; in a declared
+    // Directly, at depth zero; through a named level; in a declared
     // instance; through a way back.
     for (const value of ["app/_lib/", "app/blog/_lib/", "app/docs/_lib/", "app/dashboard/@side/_lib/"]) {
       reference(value);
@@ -414,7 +414,7 @@ test("guard refuses a file in an undeclared directory at depth, and guards one i
 
 /**
  * The endpoint contract with statements about freezing at three depths: the
- * contract's directory module, a path directory, and a declared instance
+ * contract's directory module, a named level, and a declared instance
  * inside it.
  */
 function frozenEndpoints(put: (name: string, contents?: string) => void): void {
@@ -444,7 +444,7 @@ test("beneath a recursive contract every real directory speaks before the contra
     // The interleaved order would ask the contract's module before markets/,
     // which is one directory up from the step: the contract would freeze it.
     assert.deepEqual(frozen("routes/markets/btc/route.ts"), { frozen: false, by: "routes/markets/ESPALIER.mjs" });
-    // A declaration below the path directory closes it again.
+    // A declaration below the named level closes it again.
     assert.deepEqual(frozen("routes/markets/[address]/candles/route.ts"), { frozen: true, by: "routes/markets/'[address]'/candles/ESPALIER.mjs" });
     assert.deepEqual(frozen("routes/index.ts"), { frozen: false, by: null });
     // Generated guidance reads the same order from the rule tree.
@@ -487,7 +487,7 @@ test("a seal on the contract's module is one collection for everything it reache
     assert.deepEqual(seals("routes/orders/route.ts"), [contract, rule]);
     // Every file beneath a directory the contract reaches, owned or not.
     assert.deepEqual(seals("routes/orders/notes.md"), [contract]);
-    // A path directory reopens what it holds, and one below it closes again,
+    // A named level reopens what it holds, and one below it closes again,
     // as one collection named by its real path.
     assert.deepEqual(seals("routes/markets/notes.md"), []);
     assert.deepEqual(seals("routes/markets/btc/schema.ts"), []);
@@ -979,7 +979,7 @@ test("guard opens a slot and a level beneath it at their real paths", async () =
       assert.match(module, /export const frozen = false;/);
       assert.doesNotMatch(module, /instanceOf/);
     }
-    // Nothing for the level on the way, which stays a path directory.
+    // Nothing for the level on the way, a named level with no module of its own.
     assert.equal(existsSync(path.join(root, "espalier/app/dashboard/ESPALIER.mjs")), false);
     const { espalier, resolve } = await open(undefined, root);
     const frozen = (file: string) => {

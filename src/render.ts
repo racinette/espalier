@@ -2100,12 +2100,14 @@ function directoryProse(espalier: Espalier, point: Placement, documents: Documen
     const contract = step?.contract ?? path.posix.normalize(path.posix.join(point.at, doc.instanceOf!));
     const guided = (espalier.nodes.get(contract)?.body.trim() ?? "") !== "" || contractRules(espalier, contract);
     const shown = codeSpan(`${contract}/`);
-    // A path directory is not an instance, so the contract's guidance is
-    // where it is stated rather than something that applies here.
+    // A named level is a path directory until the contract's files occupy
+    // it, so the contract's guidance is where it is stated rather than
+    // something that applies here. The rule tree, not the repository, decides
+    // this document.
     // docs/cli/build/README.MD "Recursive directories".
     const where = guided ? renderedIn(documents, contract) : null;
     blocks.push(step?.declared === false
-      ? `A path directory of ${shown}${where === null ? "" : `, whose guidance is in ${where}`}. None of the contract's files is required in it until it holds one, which makes it an instance.`
+      ? `A named level of ${shown}${where === null ? "" : `, whose guidance is in ${where}`}. None of the contract's files is required in it until it holds one, which makes it an instance.`
       : pointer(`An instance of ${shown}`, documents, contract, guided));
     // A recursive contract reaches every directory inside a step of it that
     // the layout does not name. docs/INSTANCES.MD "Directories on the way".

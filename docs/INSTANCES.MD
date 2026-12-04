@@ -171,30 +171,33 @@ one of three things, decided by what the rule tree holds beneath it:
 |---|---|---|
 | a declared instance | its directory module exports `instanceOf` | above |
 | independent | it has no `instanceOf`, and a structural rule module beneath it belongs to no declared instance | a static directory that owns its subtree and wins its name from the contract |
-| a path directory | it has no `instanceOf`, and every structural rule module beneath it belongs to a declared instance | a step of the contract: the contract still owns the repository directory |
+| a named level | it has no `instanceOf`, and every structural rule module beneath it belongs to a declared instance | a step of the contract: the contract still owns the repository directory |
 
 Only structural rule modules decide this, since only they own files. A
-constraint beneath a path directory, such as
-`routes/markets/[...path]/no-fetch.ts.mjs`, leaves it a path directory, and
-runs on the files the contract owns there. A directory that would be both
-independent and path, because it holds a structural rule module of its own
-beside a declared instance, is `invalid_instance`: it would shadow the
+constraint beneath a named level, such as
+`routes/markets/[...path]/no-fetch.ts.mjs`, leaves it a named level, and runs
+on the files the contract owns there. A directory that would be both
+independent and a named level, because it holds a structural rule module of
+its own beside a declared instance, is `invalid_instance`: it would shadow the
 contract its child names.
 
-A path directory needs no module. It may have a directory module without
-`instanceOf`, which states things about that one repository directory:
-`description` and `guidance`, and `locked`, `frozen`, `sealed` and `fold`.
-Such a module declares no membership. The directory is not required, it is an
-instance only when the contract's files occupy it, and under an abstract
-contract an occupied one is still undeclared. `optional` or `abstract` on it
-is `malformed_node_description`. Its document, when it has one, opens by
-naming it a path directory of the contract and the document that states the
+A **named level** is a level of the contract that the rule tree names
+without declaring it an instance: it is a
+[path directory](MATCHING.MD#instances-are-occupied-directories) until the
+contract's files occupy it, and an undeclared instance after. It needs no
+module. It may have a directory module without `instanceOf`, which states
+things about that one repository directory: `description` and `guidance`, and
+`locked`, `frozen`, `sealed` and `fold`. Such a module declares no
+membership. The directory is not required, and under an abstract contract an
+occupied one is still undeclared. `optional` or `abstract` on it is
+`malformed_node_description`. Its document, when it has one, opens by calling
+it a named level of the contract and naming the document that states the
 contract's guidance.
 
 Every directory on the way must be a step of the contract, so each of these is
 `invalid_instance`:
 
-- a placeholder on the way to a declaration or a path directory, such as
+- a placeholder on the way to a declaration or a named level, such as
   `markets/[address]/candles/`: a bracketed name there is either a literal that
   lacks its quotes or a declaration for a family of directories, which is not
   supported;
@@ -203,9 +206,9 @@ Every directory on the way must be a step of the contract, so each of these is
 - a name one of the contract's own child directories takes, such as
   `components/` beside `[segment]+/components/`, with a declaration beneath
   it: beneath that child nothing is a step. Inside a declared instance such a
-  directory restates the child, as in any declared directory; inside a path
-  directory it is refused. A child that leads back is the exception, below;
-- a declaration or path directory inside a [named instance](#declaring-a-directory)
+  directory restates the child, as in any declared directory; inside a named
+  level it is refused. A child that leads back is the exception, below;
+- a declaration or named level inside a [named instance](#declaring-a-directory)
   of an enclosing contract, which is not supported yet.
 
 ### Through a child that leads back
@@ -229,12 +232,12 @@ espalier/app/
         ESPALIER.mjs          instanceOf = "[segment](0..)"
 ```
 
-`dashboard/` is a path directory, `@analytics/` is matched to `@[slot]/`, so
+`dashboard/` is a named level, `@analytics/` is matched to `@[slot]/`, so
 `slot` captures `"analytics"`, and `settings/` is a declared instance of the
 contract beneath it, with `segment: ["dashboard", "@analytics", "settings"]`.
 Beneath the child, a name none of the child's own directories takes, nor
-under `{name}(0..)` the contract's, is a step: a declared instance, a path
-directory or independent, as above.
+under `{name}(0..)` the contract's, is a step: a declared instance, a named
+level or independent, as above.
 
 The child at its real path is one of two things:
 
@@ -270,15 +273,16 @@ instance to be declared. An occupied directory with no declaration is
 reported by `espalier lint` as `undeclared_instance`, on the directory with a
 trailing slash, and `metadata.contract` is the contract's directory with a
 trailing slash. Its files are still owned and the contract's checks still run
-on them. A path directory is not an instance and needs no declaration. The
-message names the module to write, with each bracketed directory on the way
-in quotes: `espalier/routes/markets/'[address]'/trades/ESPALIER.mjs`.
+on them. A path directory, a named level or not, is not an instance and
+needs no declaration. The message names the module to write, with each
+bracketed directory on the way in quotes:
+`espalier/routes/markets/'[address]'/trades/ESPALIER.mjs`.
 
 `espalier create` refuses a path in an undeclared directory of an abstract
 recursive contract as `invalid_create_target`, naming the same module.
 
 `abstract` goes on the contract's directory module. On a declared instance's
-or a path directory's module, or on a directory module inside the contract
+or a named level's module, or on a directory module inside the contract
 other than a child's that leads back, it is `malformed_node_description`, and on a rule module inside the contract
 it is `module_invalid_export`. A contract reached through a placeholder, such as
 `[app]/routes/[segment]+/`, cannot be abstract, since a declaration needs a

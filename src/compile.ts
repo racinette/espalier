@@ -55,13 +55,13 @@ export function isRecursiveReference(reference: string): boolean {
 /**
  * A static directory the rule tree names beside a recursive contract, or
  * beneath one of its declarations, that is a step of the contract: a declared
- * instance or a path directory. Keyed by its rule-tree path.
+ * instance or a named level. Keyed by its rule-tree path.
  * docs/INSTANCES.MD "Declaring an instance at depth".
  */
 export interface StepDirectory {
   /** The contract's directory as authored, e.g. `routes/[segment]+`. */
   contract: string;
-  /** Declared with `instanceOf`; otherwise a path directory. */
+  /** Declared with `instanceOf`; otherwise a named level. */
   declared: boolean;
   /**
    * Not a step: one of the contract's child directories that leads back to
@@ -223,7 +223,7 @@ export function contractDirectories(nodes: ReadonlyMap<string, NodeDoc>, at: str
  * holding the contract, whose levels speak after them; null for any other
  * directory. Statements about one real directory come before the contract's
  * statement about all of them: a declared instance's own directories, then
- * declared instances and path directories on the way, deepest first; then the
+ * declared instances and named levels on the way, deepest first; then the
  * contract's directories, its own last. docs/LOCKS.MD "Beneath a recursive
  * directory".
  */
@@ -370,13 +370,15 @@ export interface TrieNode {
   abstract?: boolean;
   /**
    * The recursive contract this static directory is a step of: a declared
-   * instance, which also has `instanceOf`, or a path directory.
+   * instance, which also has `instanceOf`, or a named level.
    * docs/INSTANCES.MD "Declaring an instance at depth".
    */
   stepOf?: TrieNode;
   /**
-   * A path directory: its children are only the steps the rule tree names
-   * inside it, and the walk offers the contract's children beside them.
+   * A named level, docs/INSTANCES.MD "Directories on the way"; the field
+   * keeps the term's earlier name. Its children are only the steps the rule
+   * tree names inside it, and the walk offers the contract's children beside
+   * them.
    */
   pathDirectory?: true;
   /**
@@ -492,7 +494,7 @@ export interface Espalier {
    * declared at its parent.
    */
   nodes: Map<string, NodeDoc>;
-  /** Every declared instance and path directory of a recursive contract, by rule-tree path. */
+  /** Every declared instance and named level of a recursive contract, by rule-tree path. */
   steps: Map<string, StepDirectory>;
 }
 
@@ -1942,9 +1944,9 @@ function planLevels(root: TrieNode, docs: Map<string, NodeDoc>): Map<string, str
  * The static directories a recursive contract's rule tree names beside the
  * contract or beneath one of its declarations, classified by what the rule
  * tree holds beneath each: a declared instance, which exports `instanceOf`;
- * independent, with a structural rule module of its own; or a path
- * directory, every structural rule module beneath which belongs to a declared
- * instance. Declared instances and path directories become steps of the
+ * independent, with a structural rule module of its own; or a named level,
+ * every structural rule module beneath which belongs to a declared instance.
+ * Declared instances and named levels become steps of the
  * contract: static nodes the walk treats as one more step. A name one of the
  * contract's child directories takes, where that child leads back to the
  * contract or holds one that does, names the child at its real path: a node
@@ -2175,7 +2177,7 @@ function planSteps(root: TrieNode, docs: Map<string, NodeDoc>, entries: string[]
         if (!declared && doc?.instanceOf !== undefined) return;
       } else {
         if (segment.dynamic || segment.resolved) {
-          if (mode === "path") fail("invalid_instance", `${module}: ${at}/ is inside a path directory, which declares nothing of its own; only a declared instance refines ${contractAt}/`);
+          if (mode === "path") fail("invalid_instance", `${module}: ${at}/ is inside a named level, which declares nothing of its own; only a declared instance refines ${contractAt}/`);
           return;
         }
         const step = within === "through" ? scope!.node.leadsBack ?? null : contract;
@@ -2186,7 +2188,7 @@ function planSteps(root: TrieNode, docs: Map<string, NodeDoc>, entries: string[]
             child(at, name, segment, holder, claimed, claimedAt, mode === "declared");
             return;
           }
-          if (mode === "path") fail("invalid_instance", `${at}/: ${claimedAt}/ owns this name at every step, so a path directory cannot describe it; declare the directory that holds it`);
+          if (mode === "path") fail("invalid_instance", `${at}/: ${claimedAt}/ owns this name at every step, so a named level cannot describe it; declare the directory that holds it`);
           const deeper = declarations.has(at) ? at : declaresBeneath(at);
           if (deeper !== undefined) fail("invalid_instance", `${moduleOf(deeper)}: ${claimedAt}/ owns ${at}/, and nothing beneath it is a step of ${contractAt}`);
           if (leadsOn(claimed)) onlyRestates(at, claimed, claimedAt);
@@ -2234,7 +2236,7 @@ function planSteps(root: TrieNode, docs: Map<string, NodeDoc>, entries: string[]
         fail("invalid_instance", `${shown}: "${real}" is not a name ${contract.display} admits, so ${at}/ is not one of its steps`);
       }
       if (doc?.abstract === true) {
-        fail("malformed_node_description", `${module}: \`abstract\` goes on the contract's directory module, ${moduleOf(contractAt)}, not on a ${declared ? "declared instance" : "path directory"}`);
+        fail("malformed_node_description", `${module}: \`abstract\` goes on the contract's directory module, ${moduleOf(contractAt)}, not on a ${declared ? "declared instance" : "named level"}`);
       }
 
       const key = trieKey(segment);

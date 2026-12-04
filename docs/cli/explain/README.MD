@@ -374,7 +374,7 @@ Every name beneath the contract could be one more step, so without a trailing
 slash a name the rule tree does not give is asked about as a directory only
 where the repository has one; otherwise it is a file, written or not. For a
 file the walk does not recognize there, the deepest recognized node is the
-contract at the last step reached, or a path directory or declared instance
+contract at the last step reached, or a named level or declared instance
 the rule tree names at its own path; see
 [MATCHING.MD](../../MATCHING.MD#the-deepest-recognized-node).
 

@@ -743,7 +743,7 @@ declared instance has no list.
 
 A [declared instance](../../INSTANCES.MD#declaring-an-instance-at-depth) gets
 a document at its repository path, and so does a
-[path directory](../../INSTANCES.MD#directories-on-the-way) whose directory
+[named level](../../INSTANCES.MD#directories-on-the-way) whose directory
 module gives it one. Each opens by naming the contract and the document that
 states its guidance, and says what lies inside it:
 
@@ -754,7 +754,7 @@ Each directory inside it that the layout does not name is one more level of `rou
 ```
 
 ```markdown
-A path directory of `routes/[segment]+/`, whose guidance is in `../AGENTS.MD`. None of the contract's files is required in it until it holds one, which makes it an instance.
+A named level of `routes/[segment]+/`, whose guidance is in `../AGENTS.MD`. None of the contract's files is required in it until it holds one, which makes it an instance.
 ```
 
 Folding decides placement as for any other document. A

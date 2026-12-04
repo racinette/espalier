@@ -7,7 +7,7 @@ that runs beside the contract's. `referrals/hops/` is declared inside it and
 inherits nothing from it: its `present.ts` stays optional and only the
 contract's check runs on its `route.ts`. `archive/` is declared optional and
 absent. `markets/` has a directory module with a description and nothing
-structural beneath it, so it is a path directory: `markets/btc/` is an
+structural beneath it, so it is a named level: `markets/btc/` is an
 instance of the contract, and the constraint beneath `markets/` selects
 among the files the contract owns there. `health/` holds a structural rule
 module of its own, so it is independent: it owns its subtree, and the

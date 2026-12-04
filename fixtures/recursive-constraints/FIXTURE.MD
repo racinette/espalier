@@ -2,7 +2,7 @@
 
 Pins MATCHING.MD "Constraints beneath the contract". Three constraints check
 `routes/[segment]+/`, which has a static `components/` child; `markets/` is a
-path directory with a module of its own, and `referrals/` a declared instance.
+named level with a module of its own, and `referrals/` a declared instance.
 
 - `endpoint`, an aggregate beneath the contract, runs once per instance with
   that instance's own files: `markets/btc/` gets its `components/chart.ts`

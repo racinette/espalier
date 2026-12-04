@@ -15,7 +15,7 @@ contract and keeps declarations of its own:
   Deeper, `routes/orders/components/table.ts` answers to the contract alone.
 - `routes/[doc].md.mjs` is the parent's own: it shares no name with the
   contract's `[helper].ts`, so the two are accepted as siblings.
-- `referrals/` is a declared instance and `markets/` a path directory, as
+- `referrals/` is a declared instance and `markets/` a named level, as
   under `[segment]+`.
 
 The aggregate beneath the contract runs once for each instance: `routes/`,

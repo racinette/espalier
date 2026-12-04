@@ -984,7 +984,7 @@ The contract's directory module may name one instance as its
 
 A step may be named in the rule tree at its own path: a declared instance,
 such as `espalier/routes/markets/'[address]'/candles/ESPALIER.mjs` exporting
-`instanceOf = "[segment]+"`, and the path directories on the way to one. The
+`instanceOf = "[segment]+"`, and the named levels on the way to one. The
 walk takes such a directory by its static name, and it is still a step: its
 name joins the capture, the contract's children are matched inside it, and a
 further step may follow. A static directory beside the contract that holds a
@@ -1056,7 +1056,7 @@ too, and keeps declarations of its own.
   nothing is a step, as beneath the contract's.
 - Any other module in the parent is the parent's alone, such as
   `app/globals.css.mjs`. A static directory beside the contract is a declared
-  instance, a path directory or independent, as under `[name]+`; see
+  instance, a named level or independent, as under `[name]+`; see
   [Directories on the way](INSTANCES.MD#directories-on-the-way).
 - A dynamic leaf or directory of the parent and one of the contract's compete
   in the parent as siblings, and are checked for ambiguity as siblings are: an
@@ -1335,7 +1335,7 @@ node. `routes/markets/notes.md` under `routes/[segment]+/` reaches the
 contract at its last step, so the deepest recognized node is
 `routes/[segment]+`, with `segment` captured as `["markets"]`, and what is
 declared there is the contract's children. A step the rule tree names, a
-declared instance or a path directory, is recognized at its own path: with
+declared instance or a named level, is recognized at its own path: with
 `espalier/routes/markets/` in the rule tree, the deepest recognized node is
 `routes/markets`, and what is declared there is the contract's children and
 the directories the rule tree names inside it. Under `[name](0..)`, what is

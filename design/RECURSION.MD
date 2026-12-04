@@ -79,7 +79,7 @@ declaration at depth meeting a way back, and none has been needed:
   leads back;
 - a directory module inside a child for one of the contract's own
   directories, such as `@[slot]/components/`;
-- a declaration or path directory inside a named instance of an enclosing
+- a declaration or named level inside a named instance of an enclosing
   contract, or with a placeholder anywhere on the way;
 - `abstract` on a rule or a directory inside the contract, as opposed to on
   the contract's own module.

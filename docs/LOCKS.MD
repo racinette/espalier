@@ -172,12 +172,13 @@ constraint owns no files and rejects `sealed`.
 ## Beneath a recursive directory
 
 A [recursive directory](MATCHING.MD#recursive-directories) is one contract at
-any depth, and its [declared instances and path
-directories](INSTANCES.MD#declaring-an-instance-at-depth) are named at their
-own paths in the rule tree.
+any depth, and its
+[declared instances](INSTANCES.MD#declaring-an-instance-at-depth) and
+[named levels](INSTANCES.MD#directories-on-the-way) are written at their own
+paths in the rule tree.
 
 Locks follow the rule tree, so a declaration at any depth takes its lock from
-the nearest enclosing directory module in the rule tree: a path directory's
+the nearest enclosing directory module in the rule tree: a named level's
 module, then the module of the directory holding the contract. The contract's
 directory module is a sibling of those and encloses none of them. Locking the
 contract fixes its files, checks and `abstract`, and leaves members free to be
@@ -192,7 +193,7 @@ anything do directory modules speak, in this order:
 
 1. statements about real directories, deepest first: the directories inside
    the declared instance that holds the file, then the declared instances and
-   path directories on the file's real path, and the contract's children
+   named levels on the file's real path, and the contract's children
    named there at their real paths, such as `app/dashboard/@a/`;
 2. the contract's statements: the contract's own directories that hold the
    file, such as `[segment]+/components/`, deepest first, then the contract's
@@ -235,10 +236,10 @@ each.
 | the contract's directory module | one collection: every file beneath every directory the contract reaches, owned or not, path directories included; the files directly in the directory holding a `[segment]+` contract are not among them, and under `[segment](0..)` only the files the contract owns there are, never the parent's own |
 | one of the contract's own directories, such as `[segment]+/components/` or a child that leads back, `[segment](0..)/@[slot]/` | one collection for each real directory it matches, everything beneath it included, levels reached through its way back too |
 | a rule of the contract | the files it owns in all instances, so no instance is added or removed |
-| a declared instance or a path directory | every file beneath that repository directory, nested instances included, as one collection named by its real path |
+| a declared instance or a named level | every file beneath that repository directory, nested instances included, as one collection named by its real path |
 
-`sealed = false` and `frozen = false` on a deeper declared instance or path
-directory reopen it inside a sealed or frozen one above, and a directory below
+`sealed = false` and `frozen = false` on a deeper declared instance or named
+level reopen it inside a sealed or frozen one above, and a directory below
 that may close again. A way back's own directory module states none of
 these; it carries `description`, `guidance` and `locked` only. `lint --base`
 judges a change by this order as it stood at the base. Generated guidance

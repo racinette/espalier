@@ -193,7 +193,7 @@ function validateDirectoryReference(
 
   // An ordinary placeholder directory: the directory it matches, or a named
   // instance declared of it. Beneath a recursive contract the walk may reach
-  // the directory through a path directory, a declared instance or a way back,
+  // the directory through a named level, a declared instance or a way back,
   // where it is written otherwise; it is then the contract's directory it is
   // equivalent to.
   const found = node === null ? null : resolveDirectory(espalier, directory);
