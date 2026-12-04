@@ -19,7 +19,7 @@ espalier lint [paths...]
   --out <dest>          stdout, stderr, or a file path (default: stdout)
   --rule <module>       run one rule module only
   --config <path>       use this config file instead of discovering one
-  --no-guidance        omit guidance bodies from output
+  --no-guidance         omit guidance bodies from output
   --jobs <n|auto>       maximum workers (default: lint.jobs, otherwise auto)
   --base <rev>          check locks, frozen files and seals against a git revision
 ```

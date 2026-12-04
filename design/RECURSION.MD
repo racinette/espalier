@@ -70,7 +70,7 @@ the parent is.
 
 ## Refused for now
 
-These combinations compile to an error with a message of their own. Each is a
+These combinations compile to an error. Most are a
 declaration at depth meeting a way back, and none has been needed:
 
 - a static child that leads back, named with something beneath it inside a

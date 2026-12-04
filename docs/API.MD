@@ -105,6 +105,7 @@ test("the repository conforms", async () => {
 | `paths` | every visible file | limit the run to a subtree |
 | `rule` | every rule | run one rule module only, by espalier-relative path |
 | `jobs` | each project's `lint.jobs`, otherwise `"auto"` | positive safe integer worker limit, or automatic sizing; an explicit value overrides nested projects too |
+| `base` | none | a git revision to check the change against, as `lint --base` does; see [LOCKS.MD](LOCKS.MD#checking-against-a-base-revision) |
 
 The package exports `Jobs` and `PrepareContext` types for worker limits and
 addon preparation:

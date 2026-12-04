@@ -25,9 +25,9 @@ espalier init [--config <path>] [--root <dir>] [--lang <name>]...
                        is then yours alone
   --ignore-all         also write an ignore entry for every top-level path,
                        putting the existing tree out of scope
-  --config <path>    write the config here instead of ./espalier.config.yaml
-  --format <fmt>     human or jsonl (default: human)
-  --out <dest>       stdout, stderr, or a file path (default: stdout)
+  --config <path>      write the config here instead of ./espalier.config.yaml
+  --format <fmt>       human or jsonl (default: human)
+  --out <dest>         stdout, stderr, or a file path (default: stdout)
 ```
 
 `init` refuses to overwrite an existing configuration. Exit `2`, and nothing is written.

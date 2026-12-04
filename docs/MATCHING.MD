@@ -328,7 +328,7 @@ Patterns use `/` as separator on every platform, match case-sensitively even on 
 
 ### Captures
 
-`[name]` produces a string. `[...name]` produces an array of segments, possibly empty. `[name]+` produces a nonempty array of the directories its steps matched. A path with no placeholders produces an empty object. A placeholder inside an alternative the name did not take is absent from the captures, not an empty string: no value and an empty value are different facts.
+`[name]` produces a string. `[...name]` produces an array of segments, possibly empty. `[name]+` produces a nonempty array of the directories its steps matched. `[name](0..)` produces the same array, empty in the directory that holds the contract. A path with no placeholders produces an empty object. A placeholder inside an alternative the name did not take is absent from the captures, not an empty string: no value and an empty value are different facts.
 
 Matching `clients/stripe/stripe.ts` against `clients/[provider]/[implementation].ts`:
 
@@ -853,7 +853,8 @@ Use a static leaf when a particular file is mandatory, and a dynamic leaf with
 `minMatches = 1` when a collection must be nonempty.
 
 A [recursive directory](#recursive-directories) is instantiated differently:
-only the files its contract owns make a directory one of its instances.
+only the files its contract owns, or a declaration, make a directory one of
+its instances.
 
 ## Recursive directories
 

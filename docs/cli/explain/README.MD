@@ -247,7 +247,7 @@ instance, or null when none does. The human form prints it as `Instance`:
 ```text
 $ espalier explain routes/markets/[address]/candles/route.ts
 
-routes/markets/[address]/candles/route.ts  the route
+routes/markets/[address]/candles/route.ts  the handler
 
   Owned by  routes/[segment]+/route.ts
             segment = [markets, [address], candles]
@@ -263,14 +263,15 @@ directory is an instance or a path directory. It is an instance when it is
 declared, or when a file the contract owns occupies it, and `instance` is then
 the directory itself; for one of the contract's own subdirectories, such as
 `routes/markets/btc/components/`, it is the step that subdirectory is in. For a
-path directory `instance` is null, and nothing is required there: every rule's
-`required` is false, and the map marks none of the contract's files ❗, since
-they are required only in an instance:
+path directory `instance` is null, and nothing is required there: its own
+files of the contract have `required` false and no ❗ in the map, since they
+are required only in an instance, while a declared instance beneath it keeps
+its own:
 
 ```text
 $ espalier explain routes/markets/
 
-routes/markets/                          an area of endpoints, not one itself
+routes/markets/                          market endpoints
 
   A path directory of routes/[segment]+/: it requires nothing, and becomes an
   instance once it holds one of the contract's files, which then needs every

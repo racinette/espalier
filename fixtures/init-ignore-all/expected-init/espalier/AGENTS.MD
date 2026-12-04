@@ -259,12 +259,12 @@ with braces, `{segment}+/` or `{segment}(0..)/`, which holds only an
 `ESPALIER.mjs`:
 
 ```text
-app/[segment](0..)/page.tsx.mjs
-app/[segment](0..)/'['[param]']'/{segment}(0..)/ESPALIER.mjs
+app/[segment@kebab](0..)/page.tsx.mjs
+app/[segment@kebab](0..)/'['[param]']'/{segment}(0..)/ESPALIER.mjs
 ```
 
-`app/blog/[slug]/page.tsx` is then a page, and segments continue beneath
-`[slug]/`. A static directory beside the contract is a path to deeper levels
+`app/blog/[slug]/page.tsx` is then a page, and levels continue beneath
+`[slug]/`. A static directory beside the contract is still one of its levels
 unless it holds structural rule files of its own. Its `ESPALIER.mjs` declares
 it an instance by naming the contract's segment alone, as
 `instanceOf = "[segment]+"`; the directory that holds a `(0..)` contract does
@@ -430,7 +430,7 @@ reliably than a description. Espalier checks that the file exists and that
 this rule owns it or this constraint covers it, so it is linted like any
 other file and cannot drift. A placeholder directory's `ESPALIER.mjs` may
 export one that names a directory its contract matches, such as
-`"app/blog/[slug]/"`; beneath a recursive contract that directory must be an
+`"app/blog/[slug]/"`; for a recursive contract that directory must be an
 instance. Generated guidance and `explain` print the path, and a quoted name
 in the layout takes its example from it. Give the path and never paste source
 into `guidance` as the example.
