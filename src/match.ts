@@ -516,6 +516,19 @@ export function resolveDirectory(
   };
 }
 
+/**
+ * The directory under a recursive contract, as authored, that a repository
+ * directory inside one of its instances is, however the walk reached the
+ * instance: directly, through a path directory, a declared instance, or a way
+ * back. Null for a step, a directory outside every instance, or one the
+ * espalier does not recognize.
+ */
+export function contractEquivalent(espalier: Espalier, directoryPath: string): string | null {
+  const found = walk(espalier.root, directoryPath.split("/").filter(Boolean), {}, false);
+  if (!found.complete) return null;
+  return found.trail.at(-1)?.equivalent ?? null;
+}
+
 /** Where a repository directory stands beneath a recursive contract. */
 export interface RecursiveStep {
   /** The contract's directory as authored, with a trailing slash, e.g. `routes/[segment]+/`. */

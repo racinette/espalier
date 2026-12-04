@@ -50,7 +50,7 @@ Reference implementation: app/blog/[slug]/
 
 ### Adding new instances
 
-`app/` is a `[segment](0..)/` level itself, and a directory at any depth beneath `app/` that the layout does not name is one more. It needs no declaration. One that holds any of the contract's files is an instance; none of them is required. Declaring an instance gives it its own guidance; see `espalier help instances`.
+`app/` is a `[segment](0..)/` level itself, and a directory at any depth beneath `app/` that the layout does not name is one more. It needs no declaration. One that holds any of the contract's files is an instance; the contract requires none of them. Declaring an instance gives it its own guidance; see `espalier help instances`.
 
 ## `[segment](0..)/@[slot]/` — a parallel route
 

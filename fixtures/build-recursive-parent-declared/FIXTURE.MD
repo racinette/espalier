@@ -1,7 +1,7 @@
 # A Next.js `app/` directory declared a level of its contract
 
-Pins INSTANCES.MD "Declaring the parent" with the worked example of
-design/RECURSION.MD: `app/ESPALIER.mjs` exports
+Pins INSTANCES.MD "Declaring the parent" with the example of MATCHING.MD
+"The parent as a level": `app/ESPALIER.mjs` exports
 `instanceOf = "[segment](0..)"`, so `app/` is a declared instance of the
 contract at depth zero. It must exist and be complete, so `app/layout.tsx`,
 which `app/layout.tsx.mjs` makes required at the root, is required although

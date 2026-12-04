@@ -138,7 +138,7 @@ function quoted(pattern: string): string {
 function render(name: string, espalierRoot: string, ignoreFiles: string[]): string {
   // The directory's own name, which is a guess an author can see and correct
   // rather than one buried in the tool. Without it every document `build`
-  // writes would open with no heading. docs/cli/init/README.MD "`name`".
+  // writes would open with no heading. docs/CONFIG.MD "`name`".
   const lines = [
     `name: ${quoted(name)}`,
     "",

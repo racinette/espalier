@@ -1,7 +1,7 @@
 app/blog/                                a route segment
 
-  A path directory of app/[segment](0..)/: it requires nothing, and becomes an
-  instance once it holds one of the contract's files; none of them is required.
+  A path directory of app/[segment](0..)/: it becomes an instance once it holds
+  one of the contract's files; none of them is required.
 
   Reference implementation
     app/blog/[slug]/

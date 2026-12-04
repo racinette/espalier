@@ -1,6 +1,6 @@
 # A masked contract with a parameter directory
 
-Pins MATCHING.MD "Naming the steps" with the example of design/RECURSION.MD:
+Pins MATCHING.MD "Naming the steps" with that section's example:
 `[segment@kebab]+` refuses a directory named `[address]`, so parameter
 directories are a child that leads back, `'['[param@camel]']'/{segment}(0..)`.
 A step is then a kebab-case name or a camel-case name in brackets.

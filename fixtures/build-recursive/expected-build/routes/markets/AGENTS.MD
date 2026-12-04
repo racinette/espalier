@@ -2,7 +2,7 @@
 
 # shop — `routes/markets/`
 
-A path directory of `routes/[segment]+/`, whose guidance is in `../AGENTS.MD`. It requires nothing, and is an instance only where it holds the contract's files.
+A path directory of `routes/[segment]+/`, whose guidance is in `../AGENTS.MD`. None of the contract's files is required in it until it holds one, which makes it an instance.
 
 Each directory inside it that the layout does not name is one more level of `routes/[segment]+/`, an instance where it holds the contract's files.
 

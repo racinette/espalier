@@ -976,7 +976,7 @@ instance of its own.
 
 Only owned files occupy a directory. A stray `routes/markets/notes.md` is one
 `unexpected_path`, and `markets/` stays a path directory. A path directory
-owns no file and requires nothing.
+owns no file, and none of the contract's files is required in it.
 
 The contract's directory module may name one instance as its
 [`referenceImplementation`](TYPES.MD#referenceimplementation), such as

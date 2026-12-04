@@ -1,7 +1,7 @@
 # A Next.js `app/` directory: a contract that reaches its parent
 
-Pins MATCHING.MD "The parent as a level" with the worked example of
-design/RECURSION.MD, build/README.MD "Recursive directories" and
+Pins MATCHING.MD "The parent as a level" with the `app/` tree of its example,
+less the declaration, build/README.MD "Recursive directories" and
 explain/README.MD "Beneath a recursive directory".
 
 `app/[segment](0..)/` has three optional leaves. `app/` is its level of depth

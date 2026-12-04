@@ -263,8 +263,8 @@ directory is an instance or a path directory. It is an instance when it is
 declared, or when a file the contract owns occupies it, and `instance` is then
 the directory itself; for one of the contract's own subdirectories, such as
 `routes/markets/btc/components/`, it is the step that subdirectory is in. For a
-path directory `instance` is null, and nothing is required there: its own
-files of the contract have `required` false and no ❗ in the map, since they
+path directory `instance` is null, and none of the contract's files is
+required there: they have `required` false and no ❗ in the map, since they
 are required only in an instance, while a declared instance beneath it keeps
 its own:
 
@@ -273,17 +273,18 @@ $ espalier explain routes/markets/
 
 routes/markets/                          market endpoints
 
-  A path directory of routes/[segment]+/: it requires nothing, and becomes an
-  instance once it holds one of the contract's files, which then needs every
-  file the contract requires.
+  A path directory of routes/[segment]+/: none of the contract's files is
+  required in it, and it becomes an instance once it holds one, which then needs
+  every file the contract requires.
 ```
 
 When an instance there would require nothing, because the contract requires
 no file, `recursive` adds `requiresNothing: true`, and the human form says so
-in place of what an instance needs: "…, and becomes an instance once it holds
-one of the contract's files; none of them is required." For the directory
-holding a `(0..)` contract, and a child leading back with `{name}(0..)`, the
-modules of that level refining the contract's count too.
+in place of what an instance needs: "A path directory of …: it becomes an
+instance once it holds one of the contract's files; none of them is
+required." For the directory holding a `(0..)` contract, and a child leading
+back with `{name}(0..)`, the modules of that level refining the contract's
+count too.
 
 The human form of an instance reads `An instance of routes/[segment]+/,
 declared in …` or `…, occupied by the contract's files.`, and of one of the
@@ -324,8 +325,9 @@ app/
 ```
 
 A declared parent reads `…: an instance of it, declared in app/ESPALIER.mjs,
-which needs every file the contract requires.`, or with `requiresNothing`
-`…, declared in app/ESPALIER.mjs; none of the contract's files is required.`
+which needs every file the contract or its own refinements require.`, or with
+`requiresNothing` `…, declared in app/ESPALIER.mjs; none of the contract's
+files is required.`
 
 For a name in the parent that nothing owns, what is declared there is the
 parent's children and the contract's.

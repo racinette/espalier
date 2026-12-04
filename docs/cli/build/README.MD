@@ -710,7 +710,7 @@ contract's files."
 A contract that requires no file, such as one whose leaves are all optional,
 gives an instance nothing to complete, and the closing sentence about the
 instance says only: "One that holds any of the contract's files is an
-instance; none of them is required.", with no `espalier create` to point to,
+instance; the contract requires none of them.", with no `espalier create` to point to,
 and under an abstract contract "One that holds any of the contract's files is
 an instance, and every instance is declared at its own path."
 
@@ -723,13 +723,13 @@ modules keep their ❗, and its own document opens by saying what the
 declaration demands:
 
 ```markdown
-An instance of `app/[segment](0..)/` at depth zero, declared: it must exist and hold every file the contract requires, beside its own.
+An instance of `app/[segment](0..)/` at depth zero, declared: it must exist and hold every file the contract or its own refinements require.
 ```
 
 With `optional = true` it reads "…, declared optional: it may be absent, and
-once it exists it holds every file the contract requires, beside its own."
-When the contract requires no file the sentence ends after "it must exist" or
-"it may be absent".
+once it exists it holds every file the contract or its own refinements
+require." When neither the contract nor the parent's refinements require a
+file the sentence ends after "it must exist" or "it may be absent".
 
 Under an abstract contract the closing sub-section reads: "… is one more
 `[segment]+/` level. One that holds any of the contract's files is an instance
@@ -754,7 +754,7 @@ Each directory inside it that the layout does not name is one more level of `rou
 ```
 
 ```markdown
-A path directory of `routes/[segment]+/`, whose guidance is in `../AGENTS.MD`. It requires nothing, and is an instance only where it holds the contract's files.
+A path directory of `routes/[segment]+/`, whose guidance is in `../AGENTS.MD`. None of the contract's files is required in it until it holds one, which makes it an instance.
 ```
 
 Folding decides placement as for any other document. A

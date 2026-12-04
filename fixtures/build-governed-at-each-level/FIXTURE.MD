@@ -24,4 +24,4 @@ a point in between separates the two, which is why this one exists.
 The child is built by the same run, as its own espalier, and its document is
 stamped `source: espalier` relative to itself.
 
-Pins: cli/build/README.MD "Governed elsewhere", "The closed set".
+Pins: cli/build/README.MD "Governed elsewhere", "The complete account".

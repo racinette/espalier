@@ -1,7 +1,7 @@
 docs/reference/
 
-  A path directory of docs/[chapter]+/: it requires nothing, and becomes an
-  instance once it holds one of the contract's files; none of them is required.
+  A path directory of docs/[chapter]+/: it becomes an instance once it holds one
+  of the contract's files; none of them is required.
 
   Declared here:
     ├─ api/ ❗             the API reference (instance of [chapter]+/)

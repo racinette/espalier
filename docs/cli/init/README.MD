@@ -18,7 +18,8 @@ espalier init [--config <path>] [--root <dir>] [--lang <name>]...
   --root <dir>         espalier source directory (default: espalier)
   -l, --lang <n>       also write the ignore entries for this language;
                        repeat for a polyglot repository
-  -i, --ignore-file    a file holding ignore patterns (default: .gitignore);
+  -i, --ignore-file <path>
+                       a file holding ignore patterns (default: .gitignore);
                        repeat to name several, read in the order given
   --no-ignore-file     write `ignoreFiles: []` rather than naming a file
   --no-common-ignore   write no common entries either; `.espalierignore`

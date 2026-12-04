@@ -2,7 +2,7 @@ app/                                     the application routes
 
   The directory holding app/[segment](0..)/, and its level of depth zero: an
   instance of it, declared in app/ESPALIER.mjs, which needs every file the
-  contract requires.
+  contract or its own refinements require.
 
   Declared here:
     ├─ [segment](0..)/ 🔁  a route segment

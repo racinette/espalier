@@ -1,7 +1,7 @@
 # Ways back to a recursive contract
 
-Pins MATCHING.MD "Leading back to the contract" with the Next.js example of
-design/RECURSION.MD: beneath `app/[segment](0..)/`, a slot `@[slot]/`, a group
+Pins MATCHING.MD "Leading back to the contract" with that section's Next.js
+example: beneath `app/[segment](0..)/`, a slot `@[slot]/`, a group
 `([group])/` and a parameter directory `'['[param]']'/` each lead back with
 `{segment}(0..)`, and `_[private]/` has no way back, so nothing beneath it is
 a route.

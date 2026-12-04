@@ -2,7 +2,7 @@
 
 # web — `app/`
 
-An instance of `app/[segment](0..)/` at depth zero, declared: it must exist.
+An instance of `app/[segment](0..)/` at depth zero, declared: it must exist and hold every file the contract or its own refinements require.
 
 ## Project layout
 
@@ -31,7 +31,7 @@ Concrete instances:
 
 ### Adding new instances
 
-`app/` is a `[segment](0..)/` level itself, declared an instance of it, and a directory at any depth beneath `app/` that the layout does not name is one more. It needs no declaration. One that holds any of the contract's files is an instance; none of them is required. Declaring an instance gives it its own guidance; see `espalier help instances`.
+`app/` is a `[segment](0..)/` level itself, declared an instance of it, and a directory at any depth beneath `app/` that the layout does not name is one more. It needs no declaration. One that holds any of the contract's files is an instance; the contract requires none of them. Declaring an instance gives it its own guidance; see `espalier help instances`.
 
 ## `layout.tsx` — the root layout
 

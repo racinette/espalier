@@ -28,7 +28,7 @@ suffix saying what the brace holds: `{provider} repeats what [provider]
 matched`. The map describes the rule rather than any one provider, so it cannot
 print `stripe.ts` and must say what the name will be instead.
 
-`explain` pins the lossy normalization stated in
-[MATCHING.MD](../../docs/MATCHING.MD#normalization): the pattern is
-`clients/*/*.ts`, which matches more than the rule does, because no glob can
-say *the same text as that other part*.
+`explain` pins the pattern as authored, stated in
+[MATCHING.MD](../../docs/MATCHING.MD#the-pattern-a-rule-reports): the pattern
+is `clients/[provider]/{provider}.ts`, with nothing normalized away, because
+no glob can say *the same text as that other part*.

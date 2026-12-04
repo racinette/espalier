@@ -18,6 +18,7 @@ import { fail } from "./errors.js";
 import { collectCandidates, isGenerated } from "./files.js";
 import { compileIgnore, excludedBy, ignores, type IgnoreRule } from "./ignore.js";
 import {
+  contractEquivalent,
   isDirectoryOwnership,
   isOwnership,
   recursiveStep,
@@ -153,8 +154,9 @@ function directoryNode(espalier: Espalier, at: string): TrieNode | null {
  * A placeholder directory's reference implementation is one repository
  * directory it matches: for a recursive contract, an instance of it, reached
  * directly or through a way back, the parent of a `(0..)` contract included
- * when it is one. `compile` has refused it on a static directory and a way
- * back. docs/TYPES.MD "referenceImplementation".
+ * when it is one; for a directory beneath a recursive contract, one it
+ * governs however the walk reached its instance. `compile` has refused it on
+ * a static directory and a way back. docs/TYPES.MD "referenceImplementation".
  */
 function validateDirectoryReference(
   root: string,
@@ -190,9 +192,13 @@ function validateDirectoryReference(
   }
 
   // An ordinary placeholder directory: the directory it matches, or a named
-  // instance declared of it.
+  // instance declared of it. Beneath a recursive contract the walk may reach
+  // the directory through a path directory, a declared instance or a way back,
+  // where it is written otherwise; it is then the contract's directory it is
+  // equivalent to.
   const found = node === null ? null : resolveDirectory(espalier, directory);
   const matched = found !== null && isDirectoryOwnership(found) && (found.path === at
+    || contractEquivalent(espalier, directory) === at
     || espalier.modules.get(`${found.path}/${espalier.nodes.get(found.path)?.source ?? NODE_DESCRIPTION}`)?.contract === `${at}/${NODE_DESCRIPTION}`);
   if (!matched) refuse("is not a directory this rule matches");
 }

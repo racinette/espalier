@@ -24,7 +24,7 @@ export interface IgnoreRule {
    * The comment block introducing this entry, or null when none does.
    *
    * `espalier build` writes it once beside its authored group —
-   * docs/cli/build/README.MD "Not described here" — which is the reason the
+   * docs/cli/build/README.MD "Materialized paths" — which is the reason the
    * list is a file rather than a key. The tool never supplies one of its own:
    * it has patterns, not intent.
    */

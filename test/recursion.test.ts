@@ -17,7 +17,7 @@
 // either repetition, and a way back whose repetition differs from its
 // contract's. A contract's reference implementation is one of its instances,
 // however it is one, and an ordinary placeholder directory's a directory it
-// matches; explain and create say nothing is required of an instance when the
+// matches, beneath a contract however its instance is reached; explain and create say nothing is required of an instance when the
 // contract requires no file.
 
 import { test } from "node:test";
@@ -216,19 +216,43 @@ test("an ordinary placeholder directory's reference implementation is a director
   });
 });
 
+test("a placeholder directory beneath a recursive contract takes a reference it governs, however the walk reached its instance", async () => {
+  await scratch(async (root, put) => {
+    put("espalier/app/[segment](0..)/page.tsx.mjs", "export const optional = true;\n");
+    put("espalier/app/[segment](0..)/_[private]/[file].ts.mjs");
+    put("espalier/app/[segment](0..)/@[slot]/default.tsx.mjs");
+    put("espalier/app/[segment](0..)/@[slot]/{segment}(0..)/ESPALIER.mjs");
+    put("espalier/app/blog/ESPALIER.mjs", 'export const description = "a path directory";\n');
+    put("espalier/app/docs/ESPALIER.mjs", 'export const instanceOf = "[segment](0..)";\n');
+    put("app/page.tsx");
+    put("app/dashboard/@side/default.tsx");
+    for (const at of ["app/_lib", "app/blog/_lib", "app/docs/_lib", "app/dashboard/@side/_lib"]) put(`${at}/format.ts`);
+    const reference = (value: string): void => put("espalier/app/[segment](0..)/_[private]/ESPALIER.mjs", `export const referenceImplementation = ${JSON.stringify(value)};\n`);
+    // Directly, at depth zero; through a path directory; in a declared
+    // instance; through a way back.
+    for (const value of ["app/_lib/", "app/blog/_lib/", "app/docs/_lib/", "app/dashboard/@side/_lib/"]) {
+      reference(value);
+      await open(undefined, root);
+    }
+    // A step of the contract is not a directory `_[private]/` matches.
+    reference("app/blog/");
+    await assert.rejects(open(undefined, root), { code: "invalid_reference_implementation", message: /"app\/blog\/" is not a directory this rule matches/ });
+  });
+});
+
 test("explain and create say an instance needs nothing when the contract requires no file", async () => {
   await scratch(async (root, put) => {
     put("espalier/routes/[segment]+/route.ts.mjs", "export const optional = true;\n");
     put("routes/orders/history/route.ts");
     const explained = run(root, ["explain", "routes/orders/"]);
-    assert.match(explained.stdout, /becomes an\s+instance once it holds one of the contract's files; none of them is required\./);
+    assert.match(explained.stdout, /becomes\s+an\s+instance\s+once\s+it\s+holds\s+one\s+of\s+the\s+contract's\s+files;\s+none\s+of\s+them\s+is\s+required\./);
     assert.doesNotMatch(explained.stdout, /every\s+file the contract requires/);
     const help = run(root, ["create", "routes/orders/route.ts", "help"]);
     assert.match(help.stdout, /in routes\/orders\/, which this file makes an instance of routes\/\[segment\]\+\/;\n  none of the contract's files is required\n/);
     assert.doesNotMatch(help.stdout, /every file the contract requires/);
     // A required leaf brings the sentences back.
     put("espalier/routes/[segment]+/route.ts.mjs");
-    assert.match(run(root, ["explain", "routes/orders/"]).stdout, /which then needs every\s+file the contract requires/);
+    assert.match(run(root, ["explain", "routes/orders/"]).stdout, /which\s+then\s+needs\s+every\s+file\s+the\s+contract\s+requires/);
     assert.match(run(root, ["create", "routes/orders/route.ts", "help"]).stdout, /an instance needs every file the contract requires/);
   });
 });

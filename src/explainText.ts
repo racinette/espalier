@@ -334,14 +334,18 @@ function stepLine(step: RecursiveAnswer, prefix: string): string {
     return step.instance === null
       ? `The directory holding ${step.contract}, and its level of depth zero: it becomes an instance once it holds one of the contract's files${needs}.`
       : step.declaredBy !== null
-        ? `The directory holding ${step.contract}, and its level of depth zero: an instance of it, declared in ${step.declaredBy}${step.requiresNothing === true ? "; none of the contract's files is required" : ", which needs every file the contract requires"}.`
+        ? `The directory holding ${step.contract}, and its level of depth zero: an instance of it, declared in ${step.declaredBy}${step.requiresNothing === true ? "; none of the contract's files is required" : ", which needs every file the contract or its own refinements require"}.`
         : `The directory holding ${step.contract}, and its level of depth zero: an instance of it, occupied by the contract's files.`;
   }
   if (step.parent !== undefined && step.instance === null) {
     return `Inside ${step.parent || "./"}, the level of depth zero of ${step.contract}, which becomes an instance once it holds one of the contract's files.`;
   }
   if (step.instance === null) {
-    return `A path directory of ${step.contract}: it requires nothing, and becomes an instance once it holds one of the contract's files${needs}.`;
+    // Nothing of the contract's is required in it, though a declared instance
+    // inside it may be.
+    return step.requiresNothing === true
+      ? `A path directory of ${step.contract}: it becomes an instance once it holds one of the contract's files${needs}.`
+      : `A path directory of ${step.contract}: none of the contract's files is required in it, and it becomes an instance once it holds one${needs}.`;
   }
   const own = step.instance === prefix;
   const why = step.declaredBy !== null ? `declared in ${step.declaredBy}` : "occupied by the contract's files";

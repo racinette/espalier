@@ -1229,7 +1229,7 @@ function renderOutside(outside: Outside, level: number): string[] {
  * The sentence the combined project-layout and repository-path account ends on.
  * What must exist, what may, and what repeats what are marked on the lines
  * they belong to; a paragraph restating them below would be a second
- * description of one subtree. docs/cli/build/README.MD "The closed set".
+ * description of one subtree. docs/cli/build/README.MD "The complete account".
  */
 export function closedSet(at: string): string {
   // No path to print at an espalier's own root — it would be `under .` — so the
@@ -1525,7 +1525,7 @@ function addingSteps(name: string, holder: string, abstract: boolean, level: num
         : `${admitted} ${instance}, and every instance is declared at its own path. An undeclared instance is reported; a directory that only leads to deeper ones needs no declaration. ${HELP_INSTANCES}`
       : requires
         ? `${admitted} It needs no declaration. ${complete}, so add them together: ${codeSpan("espalier create <directory>/")} writes them. Declaring an instance gives it its own guidance; ${HELP_INSTANCES.toLowerCase()}`
-        : `${admitted} It needs no declaration. ${instance}; none of them is required. Declaring an instance gives it its own guidance; ${HELP_INSTANCES.toLowerCase()}`,
+        : `${admitted} It needs no declaration. ${instance}; the contract requires none of them. Declaring an instance gives it its own guidance; ${HELP_INSTANCES.toLowerCase()}`,
   ];
 }
 
@@ -2077,11 +2077,15 @@ function directoryProse(espalier: Espalier, point: Placement, documents: Documen
     // The directory holding a `(0..)` contract, declared an instance of it.
     // docs/cli/build/README.MD "Recursive directories".
     const contract = codeSpan(`${[point.at, zero.display].filter(Boolean).join("/")}/`);
-    // A contract that requires no file adds nothing for it to hold.
-    const requires = requiresAnything(zero);
+    // What an instance here must hold: the contract's required files, with
+    // the parent's own refinements in place, as `explain` judges it. A level
+    // that requires nothing adds nothing for it to hold.
+    // docs/MATCHING.MD "The parent as a level".
+    const requires = requiresAnything(levelView(point.node!) ?? zero);
+    const held = "every file the contract or its own refinements require";
     blocks.push(declaredLevel.optional
-      ? `An instance of ${contract} at depth zero, declared optional: it may be absent${requires ? ", and once it exists it holds every file the contract requires, beside its own" : ""}.`
-      : `An instance of ${contract} at depth zero, declared: it must exist${requires ? " and hold every file the contract requires, beside its own" : ""}.`);
+      ? `An instance of ${contract} at depth zero, declared optional: it may be absent${requires ? `, and once it exists it holds ${held}` : ""}.`
+      : `An instance of ${contract} at depth zero, declared: it must exist${requires ? ` and hold ${held}` : ""}.`);
   } else if (step?.child !== undefined) {
     // One of a contract's children that leads back, at its real path.
     // docs/cli/build/README.MD "Recursive directories".
@@ -2101,7 +2105,7 @@ function directoryProse(espalier: Espalier, point: Placement, documents: Documen
     // docs/cli/build/README.MD "Recursive directories".
     const where = guided ? renderedIn(documents, contract) : null;
     blocks.push(step?.declared === false
-      ? `A path directory of ${shown}${where === null ? "" : `, whose guidance is in ${where}`}. It requires nothing, and is an instance only where it holds the contract's files.`
+      ? `A path directory of ${shown}${where === null ? "" : `, whose guidance is in ${where}`}. None of the contract's files is required in it until it holds one, which makes it an instance.`
       : pointer(`An instance of ${shown}`, documents, contract, guided));
     // A recursive contract reaches every directory inside a step of it that
     // the layout does not name. docs/INSTANCES.MD "Directories on the way".
