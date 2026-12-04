@@ -11,7 +11,7 @@ import { sourceCode } from "./compile.js";
 import { isFolded } from "./render.js";
 import { fail } from "./errors.js";
 import { probe } from "./files.js";
-import { quoteName } from "./pattern.js";
+import { extensionOf, quoteName, stemOf } from "./pattern.js";
 import { compileIgnore, ignores } from "./ignore.js";
 import type { Reporter } from "./output.js";
 import { delegated } from "./nested.js";
@@ -42,16 +42,6 @@ function singular(name: string): string {
 /** Joins an espalier-relative path, where the root itself is the empty string. */
 function under(at: string, name: string): string {
   return at === "" ? name : `${at}/${name}`;
-}
-
-function extensionOf(name: string): string {
-  const dot = name.indexOf(".");
-  return dot <= 0 ? "" : name.slice(dot + 1);
-}
-
-function stemOf(name: string): string {
-  const dot = name.indexOf(".");
-  return dot <= 0 ? name : name.slice(0, dot);
 }
 
 function extensionCapture(extension: string): string {

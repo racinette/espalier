@@ -23,6 +23,7 @@ import {
   type Recognition,
   type RequiredFile,
 } from "./match.js";
+import { extensionOf } from "./pattern.js";
 import { instanceRequiresAnything } from "./render.js";
 import { delegated } from "./nested.js";
 import type { Reporter } from "./output.js";
@@ -178,7 +179,7 @@ function directoryHelp(
       ? `  espalier create ${target} [--with <leaf> | --with-optional]`
       : `  espalier create ${target} [--with <leaf> | --with-optional] -- [template options]`,
     "",
-    `Creates ${target}/ and its required and selected files.`,
+    `Creates ${target.replace(/\/$/, "")}/ and its required and selected files.`,
     "",
     "Directory:",
     `  ${owner}/ — ${description}`,
@@ -459,7 +460,10 @@ async function createDirectory(
   reporter: Reporter,
   repository: Repository,
 ): Promise<number> {
-  const shownTarget = displayTarget.replace(/[\\/]+$/, "") || ".";
+  // A name with an extension keeps its trailing slash in the commands help
+  // and messages print, since without it create refuses the name.
+  const bare = displayTarget.replace(/[\\/]+$/, "") || ".";
+  const shownTarget = fileLooking(directory, target) ? `${bare}/` : bare;
   const action = args[0] === "help" || args[0] === "preview" ? args[0] : null;
   const remaining = action === null ? args : args.slice(1);
   const boundary = remaining.indexOf("--");
@@ -659,6 +663,18 @@ export async function create(options: CreateOptions, reporter: Reporter): Promis
   }
 
   if (directory !== null) {
+    // Beneath a recursive directory a name the contract does not declare is
+    // one more level of it, so a file-looking name would become a directory.
+    // Asked for without a trailing slash, it was almost certainly meant as a
+    // file. docs/cli/create/README.MD "A name with an extension".
+    if (!directorySpelling && fileLooking(directory, target)) {
+      const contract = `${directory.path}/`;
+      const action = options.args[0] === "help" || options.args[0] === "preview" ? ` ${options.args[0]}` : "";
+      const command = `espalier create ${commandValue(`${displayTarget}/`)}${action}`;
+      fail("invalid_create_target", `${displayTarget} is not a file \`${contract}\` declares, and beneath a recursive directory a name it does not declare is one more level of it; to create that directory, write the path with a trailing slash: \`${command}\``, {
+        path: target, contract, directory: `${target}/`,
+      });
+    }
     const blocking = directory.undeclared?.[0];
     if (blocking !== undefined) refuseUndeclared(`${blocking.contract}/`, blocking.module ?? `${blocking.path}/ESPALIER.mjs`, blocking.line);
     // The directory holding an abstract `(0..)` contract is created as an
@@ -702,6 +718,16 @@ export async function create(options: CreateOptions, reporter: Reporter): Promis
     recognized: recognition.recognized,
     declared: recognition.declared,
   });
+}
+
+/**
+ * Whether a directory is a level a recursive contract takes by its name
+ * alone, a name the rule tree does not write, and that name has an extension.
+ * create asks for such a directory with a trailing slash.
+ * docs/cli/create/README.MD "A name with an extension".
+ */
+function fileLooking(directory: DirectoryOwnership, target: string): boolean {
+  return directory.node.segment.repeat === true && extensionOf(target.slice(target.lastIndexOf("/") + 1)) !== "";
 }
 
 /**

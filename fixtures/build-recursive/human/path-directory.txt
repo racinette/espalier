@@ -7,7 +7,7 @@ routes/markets/                          market endpoints
 Group endpoints by market here; `markets/` is not an endpoint itself.
 
   Declared here:
-    ├─ [address]/           (literal name)
+    ├─ [address]/           (literal name, level of [segment]+/)
     │  │
     │  └─ candles/ ❗       candles for one market (instance of [segment]+/)
     │     │

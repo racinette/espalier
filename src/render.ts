@@ -549,6 +549,11 @@ export interface MapEntry {
   minMatches?: number;
   /** Sibling contract name, without the module suffix; directories end in `/`. */
   instanceOf?: string;
+  /**
+   * For a named level, the recursive contract it is a level of, by its
+   * segment and with a trailing `/`. docs/INSTANCES.MD "Directories on the way".
+   */
+  levelOf?: string;
   /** A static name whose brackets, braces or quotes are text, shown without its quotes. */
   literal?: true;
   /**
@@ -714,6 +719,7 @@ export function mapEntries(
         : (visit.node.rule?.module.description ?? null),
       ...(visit.node.segment.dynamic && (visit.node.rule?.module.minMatches ?? 0) > 1 ? { minMatches: visit.node.rule!.module.minMatches } : {}),
       ...(contract === undefined ? {} : { instanceOf: directory ? `${contract}/` : contract.replace(/\.mjs$/, "") }),
+      ...(directory && visit.node.pathDirectory === true && visit.node.stepOf !== undefined ? { levelOf: `${visit.node.stepOf.display}/` } : {}),
       ...(literalLooking(visit.node.segment) ? { literal: true } : {}),
       ...((example) => example === undefined ? {} : { example })(quotedExamples(espalier).get(visit.node.segment)),
       ...((directory ? visit.node.abstract === true : visit.node.rule?.module.abstract === true) ? { abstract: true } : {}),
@@ -930,13 +936,14 @@ export function entryMarks(entry: MapEntry, closures: readonly string[] = []): s
   return [symbols, count].filter((piece) => piece !== "").join(" ");
 }
 
-/** Annotations that need words: an instance's contract, a literal name, a back-reference. */
+/** Annotations that need words: an instance's or a named level's contract, a literal name, a back-reference. */
 function suffixes(entry: MapEntry): string[] {
   const marks: string[] = [];
   const { segment } = entry;
 
   if (entry.literal === true) marks.push("literal name");
   if (entry.instanceOf !== undefined) marks.push(`instance of ${entry.instanceOf}`);
+  if (entry.levelOf !== undefined) marks.push(`level of ${entry.levelOf}`);
 
   // What the capture holds, not what the segment was: under
   // `[provider]-provider/`, `{provider}Impl.ts` is `stripeImpl.ts`, and "the

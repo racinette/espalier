@@ -7,7 +7,7 @@ Every endpoint is a directory of its own.
 ## Project layout
 
     routes/
-    ├─ markets/          market endpoints
+    ├─ markets/          market endpoints (level of [segment]+/)
     │
     └─ [segment]+/ 🔁    an endpoint
        │

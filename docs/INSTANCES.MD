@@ -192,7 +192,9 @@ membership. The directory is not required, and under an abstract contract an
 occupied one is still undeclared. `optional` or `abstract` on it is
 `malformed_node_description`. Its document, when it has one, opens by calling
 it a named level of the contract and naming the document that states the
-contract's guidance.
+contract's guidance. The layout above it marks it `(level of [segment]+/)`,
+as it marks a declared instance `(instance of [segment]+/)`, so it is not
+mistaken for an independent directory.
 
 Every directory on the way must be a step of the contract, so each of these is
 `invalid_instance`:

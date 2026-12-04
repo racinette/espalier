@@ -89,6 +89,7 @@
         "map": [
           {
             "path": "[address]/",
+            "levelOf": "[segment]+/",
             "required": null
           },
           {

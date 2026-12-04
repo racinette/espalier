@@ -10,7 +10,11 @@ depth joins the contract. The two constraints beneath it are described there
 as applying within an instance, the aggregate to each instance separately.
 The declared instance has a document that opens by naming the contract and
 the document that states its guidance, and so does the named level
-`markets/`, whose own guidance is beside it. `docs/[chapter@kebab]+/` is
+`markets/`, whose own guidance is beside it. The layouts tag that named level
+and the quoted `[address]/` on the way to the declaration
+`(level of [segment]+/)`, as they tag the declared instance
+`(instance of [segment]+/)`, and explain's map carries it as `levelOf`.
+`docs/[chapter@kebab]+/` is
 abstract, so its section says each instance is declared first.
 
 `explain` reports `routes/orders/history/` as an instance occupied by the

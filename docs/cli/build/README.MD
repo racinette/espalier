@@ -335,7 +335,7 @@ directories; a rule or group seal is always marked 📪.
 
 ### Suffixes
 
-Three annotations need words, and stay in parentheses after the description.
+Four annotations need words, and stay in parentheses after the description.
 
 **`instance of <contract>`** identifies a named specialization: `Flights/ ❗`
 can read `(instance of [feature]/)`, and `search.ts ❗` can read `(instance of
@@ -345,6 +345,17 @@ suffix for a file. This remains visible on a directory where the map stops at a
 deeper generated document. Ordinary inherited children without their own
 `instanceOf` declaration do not acquire this annotation; they follow the
 containing directory's contract.
+
+**`level of <contract>`** identifies a
+[named level](../../INSTANCES.MD#directories-on-the-way) of a recursive
+directory: a static directory the rule tree names, without `instanceOf`, that
+is still a step of the contract. Beside `routes/[segment]+/`, `markets/` reads
+`market endpoints (level of [segment]+/)`, and a quoted directory on the way
+to a declaration reads `(literal name, level of [segment]+/)`. The contract is
+written as for `instance of`, by its segment with a trailing `/`. It sets a
+named level apart from an independent static directory, which owns its
+subtree and carries no suffix. A named level's own document does not repeat
+it on the first row of its map, as an instance's does not.
 
 **`literal name`** marks a static name, written in quotes, that holds a bracket, a brace or a quote. The map shows it as the repository has it, without its quotes: a Next.js route directory declared `'[slug]'/` reads `[slug]/ ❗` with `(literal name, instance of [route]/)`. Without the suffix, a bracketed name on the map is a placeholder. A pattern with quoted text beside a placeholder keeps its quotes, since they are what tell its literal brackets from its placeholder. See [Literal names](../../MATCHING.MD#literal-names).
 

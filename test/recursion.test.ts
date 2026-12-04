@@ -18,11 +18,13 @@
 // contract's. A contract's reference implementation is one of its instances,
 // however it is one, and an ordinary placeholder directory's a directory it
 // matches, beneath a contract however its instance is reached; explain and create say nothing is required of an instance when the
-// contract requires no file.
+// contract requires no file. create refuses a name with an extension that
+// would become a level unless it is written with a trailing slash, and build
+// tags a named level with its contract wherever the layout shows it.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
@@ -574,6 +576,94 @@ test("create refuses a directory an abstract recursive contract has not declared
       assert.ok(existsSync(path.join(root, `routes/markets/[address]/candles/${name}.ts`)), name);
     }
     assert.equal(run(root, ["lint"]).status, 0);
+  });
+});
+
+test("create refuses a name with an extension that would become a level, and makes the directory with a trailing slash", async () => {
+  await scratch(async (root, put) => {
+    endpoints(put);
+    const refusal = (target: string, command: string): string =>
+      `${target} is not a file \`routes/[segment]+/\` declares, and beneath a recursive directory a name it does not declare is one more level of it; to create that directory, write the path with a trailing slash: \`${command}\``;
+    for (const [args, command] of [
+      [["routes/orders/history/x.ts"], "espalier create routes/orders/history/x.ts/"],
+      [["routes/orders/history/x.ts", "help"], "espalier create routes/orders/history/x.ts/ help"],
+      [["routes/orders/history/x.ts", "preview"], "espalier create routes/orders/history/x.ts/ preview"],
+      [["routes/orders/x.ts"], "espalier create routes/orders/x.ts/"],
+    ] as const) {
+      const refused = run(root, ["create", ...args]);
+      assert.equal(refused.status, 2, refused.stdout + refused.stderr);
+      const said = refused.stdout + refused.stderr;
+      assert.ok(said.includes(`${refusal(args[0], command)}  (invalid_create_target)`), said);
+    }
+    assert.equal(existsSync(path.join(root, "routes/orders")), false);
+    // A file the contract declares is a file, whatever its directory.
+    const file = run(root, ["create", "routes/orders/history/route.ts"]);
+    assert.equal(file.status, 0, file.stdout + file.stderr);
+    assert.ok(statSync(path.join(root, "routes/orders/history/route.ts")).isFile());
+    // With the trailing slash the level is created as an instance, and help
+    // prints the commands with the slash it needs.
+    const help = run(root, ["create", "routes/orders/history/x.ts/", "help"]);
+    assert.equal(help.status, 0, help.stdout + help.stderr);
+    assert.match(help.stdout, /\n {2}espalier create routes\/orders\/history\/x\.ts\/ help /);
+    assert.match(help.stdout, /\nCreates routes\/orders\/history\/x\.ts\/ and its required and selected files\.\n/);
+    const directory = run(root, ["create", "routes/orders/history/x.ts/"]);
+    assert.equal(directory.status, 0, directory.stdout + directory.stderr);
+    for (const name of ["schema", "queries", "present", "route"]) {
+      assert.ok(existsSync(path.join(root, `routes/orders/history/x.ts/${name}.ts`)), name);
+    }
+    // A leading dot gives a name no extension, and only the last name is asked about.
+    const dotted = run(root, ["create", "routes/a.b/.well-known"]);
+    assert.equal(dotted.status, 0, dotted.stdout + dotted.stderr);
+    assert.ok(existsSync(path.join(root, "routes/a.b/.well-known/route.ts")));
+  });
+});
+
+test("create refuses a name with an extension through a way back and at the parent of a (0..) contract", async () => {
+  await scratch(async (root, put) => {
+    nextApp(put);
+    for (const target of ["app/x.tsx", "app/dashboard/@a/x.tsx"]) {
+      const refused = run(root, ["create", target]);
+      assert.equal(refused.status, 2, refused.stdout + refused.stderr);
+      const said = refused.stdout + refused.stderr;
+      assert.ok(said.includes(`${target} is not a file \`app/[segment](0..)/\` declares`), said);
+      assert.ok(said.includes(`\`espalier create ${target}/\``), said);
+    }
+    // The contract's own file at the parent, and through the way back, is a file.
+    for (const target of ["app/page.tsx", "app/dashboard/@a/page.tsx"]) {
+      const created = run(root, ["create", target]);
+      assert.equal(created.status, 0, created.stdout + created.stderr);
+      assert.ok(statSync(path.join(root, target)).isFile(), target);
+    }
+  });
+});
+
+test("build tags a named level with the contract it is a level of, wherever it appears, and leaves an independent directory bare", async () => {
+  await scratch(async (root, put) => {
+    endpoints(put);
+    put("espalier/routes/markets/btc/ESPALIER.mjs", 'export const instanceOf = "[segment]+";\nexport const description = "bitcoin";\n');
+    put("espalier/routes/markets/btc/deep/leaf/ESPALIER.mjs", 'export const instanceOf = "[segment]+";\n');
+    put("espalier/routes/health/ping.ts.mjs", 'export const description = "the ping";\n');
+    put("espalier/routes/health/ESPALIER.mjs", 'export const description = "health checks";\n');
+    nextApp(put);
+    put("espalier/app/dashboard/@a/reports/weekly/ESPALIER.mjs", 'export const instanceOf = "[segment](0..)";\n');
+    const built = run(root, ["build"]);
+    assert.equal(built.status, 0, built.stdout + built.stderr);
+    const routes = readFileSync(path.join(root, "routes/AGENTS.MD"), "utf8");
+    // Beside the contract, and on the way to a declared instance.
+    assert.match(routes, /├─ markets\/ +\(level of \[segment\]\+\/\)\n/);
+    assert.match(routes, /└─ btc\/ ❗ +bitcoin \(instance of \[segment\]\+\/\)\n/);
+    // An independent directory owns its subtree and carries no tag.
+    assert.match(routes, /├─ health\/ +health checks\n/);
+    // Beneath a declared instance, in its own document, whose root is not tagged.
+    const btc = readFileSync(path.join(root, "routes/markets/btc/AGENTS.MD"), "utf8");
+    assert.match(btc, /\n {4}routes\/markets\/btc\/\n/);
+    assert.match(btc, /├─ deep\/ +\(level of \[segment\]\+\/\)\n/);
+    // Under a (0..) contract's parent, and under a way back.
+    const app = readFileSync(path.join(root, "app/AGENTS.MD"), "utf8");
+    assert.match(app, /├─ dashboard\/ +\(level of \[segment\]\(0\.\.\)\/\)\n/);
+    assert.match(app, /├─ reports\/ +\(level of \[segment\]\(0\.\.\)\/\)\n/);
+    assert.doesNotMatch(app, /@a\/ .*level of/);
+    assert.equal(run(root, ["build", "--check"]).status, 0);
   });
 });
 

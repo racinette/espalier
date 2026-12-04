@@ -747,6 +747,22 @@ function captureRegex(constraint: Constraint | undefined, dotless: boolean): str
   return `(${body})`;
 }
 
+/**
+ * A filename's complete extension, everything after its first dot, or empty
+ * when it has none: a name that begins with its only dot, such as
+ * `.well-known`, or ends with it, has no extension.
+ */
+export function extensionOf(name: string): string {
+  const dot = name.indexOf(".");
+  return dot <= 0 ? "" : name.slice(dot + 1);
+}
+
+/** A filename before its complete extension. */
+export function stemOf(name: string): string {
+  const dot = name.indexOf(".");
+  return dot <= 0 ? name : name.slice(0, dot);
+}
+
 /** The exact extension branch a structural filename took, if any. */
 export function matchedFileExtension(
   segment: Segment,

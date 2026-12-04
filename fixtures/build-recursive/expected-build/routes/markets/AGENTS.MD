@@ -11,7 +11,7 @@ Group endpoints by market here; `markets/` is not an endpoint itself.
 ## Project layout
 
     routes/markets/
-    └─ [address]/      (literal name)
+    └─ [address]/      (literal name, level of [segment]+/)
        │
        └─ candles/ ❗  candles for one market (instance of [segment]+/)
 

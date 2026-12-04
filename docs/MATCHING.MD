@@ -941,7 +941,11 @@ well; see [The parent as a level](#the-parent-as-a-level).
 At each level beneath the contract, a directory is tried against the
 contract's own children first, by the order of [Ownership](#ownership):
 static, resolved, bound, dynamic. A directory none of them claims is one more
-step. The step competes as a dynamic sibling of the contract's children,
+step. A name with an extension, such as `x.ts/`, is a level like any other for
+matching and `lint`; only `espalier create` asks for it with a trailing slash,
+since without one the name reads as a file. See
+[A name with an extension](cli/create/README.MD#a-name-with-an-extension).
+The step competes as a dynamic sibling of the contract's children,
 compared by the names it admits:
 
 - A static child directory, such as `[segment]+/components/`, owns that name

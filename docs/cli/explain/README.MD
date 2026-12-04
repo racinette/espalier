@@ -478,6 +478,9 @@ and directory instances. Collection entries include `minMatches` when the
 minimum exceeds one. Named specializations include `instanceOf`, the sibling
 contract name without a module suffix and with a trailing `/` for directories.
 Human maps, including `--concise`, render it as `instance of <contract>`. A
+[named level](../../INSTANCES.MD#directories-on-the-way) carries `levelOf`,
+the recursive contract it is a level of, by its segment and with a trailing
+`/`, such as `"levelOf":"[segment]+/"`, rendered as `level of <contract>`. A
 static name whose quoted text holds a bracket, a brace or a quote carries
 `"literal":true`, rendered as `literal name`, and its `path` shows the name
 as the repository has it, without quotes; a pattern with quoted text beside a

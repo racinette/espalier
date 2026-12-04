@@ -135,7 +135,7 @@ See [CONFIG.MD](CONFIG.MD#addons).
 | `guard_unsupported_module` | a module `guard` would change does not parse, or could not be changed in a way that restores exactly |
 | `guard_invalid` | the guarded espalier would not compile, so the guard was taken back; `detail.cause` names the compile failure |
 | `guard_tampered` | `unguard` found a guarded module edited since the guard; restore it by hand |
-| `invalid_create_target` | `create` was given a path outside the repository, excluded by repository policy, not structurally declared as a file or directory (naming what its deepest recognized directory declares), or admitted by an abstract contract without being declared as an instance |
+| `invalid_create_target` | `create` was given a path outside the repository, excluded by repository policy, not structurally declared as a file or directory (naming what its deepest recognized directory declares), admitted by an abstract contract without being declared as an instance, or written without a trailing slash with a last name that has an extension where a recursive directory would take it as one more level |
 | `invalid_template_arguments` | create options or optional-leaf selections are invalid; template arguments are unknown, missing, outside schema choices, before `--`, or supplied to `help` |
 | `create_target_exists` | the requested file or directory already exists; `create` never overwrites |
 | `template_threw` | a template renderer threw instead of producing source |

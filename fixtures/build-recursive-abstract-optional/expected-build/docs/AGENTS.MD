@@ -7,7 +7,7 @@
     docs/
     ├─ guide/ ❗           the guide (instance of [chapter]+/)
     │
-    ├─ reference/
+    ├─ reference/          (level of [chapter]+/)
     │  │
     │  └─ api/ ❗          the API reference (instance of [chapter]+/)
     │

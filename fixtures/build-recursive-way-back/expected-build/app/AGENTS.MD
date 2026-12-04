@@ -5,7 +5,7 @@
 ## Project layout
 
     app/
-    ├─ dashboard/
+    ├─ dashboard/                (level of [segment](0..)/)
     │  │
     │  └─ @analytics/ ❗         the analytics panel (instance of @[slot]/)
     │

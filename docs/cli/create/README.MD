@@ -189,6 +189,35 @@ the contract, created as an instance of it. Under an abstract child, such as
 `@[slot]/` exporting `abstract = true`, a slot no declaration names is refused
 as `invalid_create_target`, naming the module to write at its real path.
 
+### A name with an extension
+
+Beneath a recursive directory a name the contract does not declare is one
+more level of it, whatever it looks like, so `routes/orders/history/x.ts`
+names a directory `x.ts/` that would hold the contract's files. That is
+almost never what was meant, so a target written without a trailing slash
+whose last name has an extension, the nonempty text after a first dot that
+is not its first character, is refused as `invalid_create_target` when it would be
+such a level: when no rule owns it as a file and the contract takes it by
+its name alone. The message names the contract and the command that creates
+the directory:
+
+```text
+routes/orders/history/x.ts is not a file `routes/[segment]+/` declares, and beneath a recursive directory a name it does not declare is one more level of it; to create that directory, write the path with a trailing slash: `espalier create routes/orders/history/x.ts/`
+```
+
+The command repeats `help` or `preview` when the refused one had it, and
+`metadata` carries `path`, `contract` and `directory`, the target with its
+trailing slash. With the trailing slash the directory is created as any other
+level, and its help prints its commands with the slash. Only the last name is
+asked about. A file the contract declares, such as
+`routes/orders/history/route.ts`, is created as a file; a name with no
+extension, such as `.well-known`, is a level as before; and a directory the
+rule tree names, a named level or a declared instance, is not refused. The same
+holds beneath a [way back](../../MATCHING.MD#leading-back-to-the-contract) and
+in the directory holding a `[name](0..)` contract, where `app/x.tsx` would be
+a level too. `lint` and `explain` are unchanged: a directory `x.ts/` that exists
+is a level like any other.
+
 ## Creating a directory
 
 A concrete directory selects the structural directory node that declares its
