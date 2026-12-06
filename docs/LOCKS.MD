@@ -316,8 +316,9 @@ an edit. Only files tracked at the base can be frozen there, or count as a
 sealed collection's members there.
 
 The base revision's tracked files are written to a temporary directory and
-read as a repository of their own. The project's installed packages are
-linked beside them, and the working tree's other git-ignored top-level
+read as a repository of their own. The project's installed packages, every
+`node_modules` at or above the project, nearest first as resolution tries
+them, are linked around them, and the working tree's other git-ignored top-level
 entries, such as build output a package imports by its own name, are linked
 into them, so the base's rule modules import what the head's would. Both
 sides are read by the installed espalier, and a base that still sets a
