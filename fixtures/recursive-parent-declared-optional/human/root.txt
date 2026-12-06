@@ -1,0 +1,49 @@
+./
+
+  Declared here:
+    ├─ api/
+    │  └─ [segment](0..)/ 🔁
+    │     │
+    │     └─ handler.ts       the handler
+    │
+    ├─ routes/                (optional)
+    │  │
+    │  ├─ [segment](0..)/ 🔁
+    │  │  │
+    │  │  ├─ route.ts         the route
+    │  │  │
+    │  │  └─ schema.ts        the schema
+    │  │
+    │  └─ index.ts            the index
+    │
+    └─ README.md              the front page
+
+  - A named file or directory must exist unless it is tagged `(optional)`.
+  - 🔁 a contract that repeats at any depth. Every directory beneath it that the
+    layout does not name is one more level of it. A level that holds any of the
+    contract's files is an instance; one that holds none is only a path to deeper
+    levels. Written with `(0..)`, the directory that holds it is a level too, so
+    the contract's files may stand there.
+
+  Every path in this directory must fit the project layout or a documented
+  repository-specific purpose.
+
+── api/[segment](0..)/handler.ts ─────────────────────────────────────
+
+  the handler
+
+── routes/[segment](0..)/route.ts ────────────────────────────────────
+
+  the route
+
+── routes/[segment](0..)/schema.ts ───────────────────────────────────
+
+  the schema
+
+── routes/index.ts ───────────────────────────────────────────────────
+
+  the index
+
+── README.md ─────────────────────────────────────────────────────────
+
+  the front page

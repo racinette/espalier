@@ -5,16 +5,16 @@
 ## Project layout
 
     features/
-    ├─ checkout/ ❗                    (instance of [feature]/)
+    ├─ checkout/                       (instance of [feature]/)
     │
-    ├─ orders/ ❗                      (instance of [feature]/)
+    ├─ orders/                         (instance of [feature]/)
     │
     └─ [feature]/ 0+
        └─ steps/
           │
           └─ [num=0000]_[t=a+].sql 0+  a migration step
 
-❗ marks a named file or directory that must exist; one without it may be absent. A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
+A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
 
 In `[num=0000]`, the text after `=` is a mask: each character matches one character of the name. `0` matches a digit and `a` a lowercase letter. `+` repeats the element before it one or more times. `espalier help matching` has the full grammar.
 

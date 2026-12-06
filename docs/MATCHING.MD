@@ -442,7 +442,7 @@ repository holds.
 The generated layout is read to find where a real file goes, so it shows a
 static name as the repository has it and a pattern as it was written. A static
 name holding a bracket, a brace or a quote is shown without its quotes and
-marked `literal name`: `[slug]/ ❗` with `(literal name, instance of [route]/)`.
+marked `literal name`: `[slug]/` with `(literal name, instance of [route]/)`.
 Without the mark, a bracketed name on the map is a placeholder. A name with a
 quoted part beside a placeholder is shown as authored, `'['[param@camel]']'/`,
 since the quotes are what tell its literal brackets from its placeholder, and

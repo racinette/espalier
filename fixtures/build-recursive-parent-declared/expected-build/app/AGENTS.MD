@@ -9,17 +9,17 @@ An instance of `app/[segment](0..)/` at depth zero, declared: it must exist and 
     app/
     ├─ [segment](0..)/ 🔁  a route segment
     │  │
-    │  ├─ layout.tsx       a layout around the pages beneath
+    │  ├─ layout.tsx       a layout around the pages beneath (optional)
     │  │
-    │  ├─ page.tsx         the page
+    │  ├─ page.tsx         the page (optional)
     │  │
-    │  └─ route.ts         a route handler
+    │  └─ route.ts         a route handler (optional)
     │
-    ├─ globals.css ❗      global styles
+    ├─ globals.css         global styles
     │
-    └─ layout.tsx ❗       the root layout
+    └─ layout.tsx          the root layout
 
-- ❗ a named file or directory that must exist; one without it may be absent.
+- A named file or directory must exist unless it is tagged `(optional)`.
 - 🔁 a contract that repeats at any depth. Every directory beneath it that the layout does not name is one more level of it. A level that holds any of the contract's files is an instance; one that holds none is only a path to deeper levels. Written with `(0..)`, the directory that holds it is a level too, so the contract's files may stand there.
 
 ## `[segment](0..)/` — a route segment

@@ -28,10 +28,11 @@ app/blog/                                a route segment
     │  │
     │  └─ [file].ts 0+        a module private to its segment
     │
-    ├─ layout.tsx             a layout around the pages beneath
+    ├─ layout.tsx             a layout around the pages beneath (optional)
     │
-    └─ page.tsx               the page
+    └─ page.tsx               the page (optional)
 
+  - A named file or directory must exist unless it is tagged `(optional)`.
   - 🔙 where the contract named in braces starts again: in the directory that
     holds it, a directory the layout does not name is a level of that contract.
     Written with `(0..)`, that directory is itself a level as well, so the

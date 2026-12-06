@@ -19,113 +19,107 @@ place is a list that stops matching the modules.
 ## Project layout
 
     src/
-    ├─ adopt.ts ❗           the adopt command (instance of [module].ts)
+    ├─ adopt.ts           the adopt command (instance of [module].ts)
     │
-    ├─ api.ts ❗             the programmatic surface (instance of [module].ts)
+    ├─ api.ts             the programmatic surface (instance of [module].ts)
     │
-    ├─ artifacts.ts ❗       the target-neutral generated artifact model
-    │                        (instance of [module].ts)
+    ├─ artifacts.ts       the target-neutral generated artifact model (instance
+    │                     of [module].ts)
     │
-    ├─ build.ts ❗           the build command (instance of [module].ts)
+    ├─ build.ts           the build command (instance of [module].ts)
     │
-    ├─ children.ts ❗        finding where one espalier's authority ends
-    │                        (instance of [module].ts)
+    ├─ children.ts        finding where one espalier's authority ends (instance
+    │                     of [module].ts)
     │
-    ├─ cli.ts ❗             argument parsing and dispatch (instance of
-    │                        [module].ts)
+    ├─ cli.ts             argument parsing and dispatch (instance of
+    │                     [module].ts)
     │
-    ├─ compile.ts ❗         reading the espalier tree into a matcher (instance
-    │                        of [module].ts)
+    ├─ compile.ts         reading the espalier tree into a matcher (instance of
+    │                     [module].ts)
     │
-    ├─ config.ts ❗          finding and validating the configuration (instance
-    │                        of [module].ts)
+    ├─ config.ts          finding and validating the configuration (instance of
+    │                     [module].ts)
     │
-    ├─ context.ts ❗         the lint context handed to rules (instance of
-    │                        [module].ts)
+    ├─ context.ts         the lint context handed to rules (instance of
+    │                     [module].ts)
     │
-    ├─ create.ts ❗          the create command (instance of [module].ts)
+    ├─ create.ts          the create command (instance of [module].ts)
     │
-    ├─ errors.ts ❗          operational failures (instance of [module].ts)
+    ├─ errors.ts          operational failures (instance of [module].ts)
     │
-    ├─ examples.ts ❗        the examples command (instance of [module].ts)
+    ├─ examples.ts        the examples command (instance of [module].ts)
     │
-    ├─ execution.ts ❗       addon lifecycle and isolated lint invocations
-    │                        (instance of [module].ts)
+    ├─ execution.ts       addon lifecycle and isolated lint invocations
+    │                     (instance of [module].ts)
     │
-    ├─ explain.ts ❗         the explain command (instance of [module].ts)
+    ├─ explain.ts         the explain command (instance of [module].ts)
     │
-    ├─ explainText.ts ❗     the human layout for explain (instance of
-    │                        [module].ts)
+    ├─ explainText.ts     the human layout for explain (instance of [module].ts)
     │
-    ├─ files.ts ❗           walking the repository (instance of [module].ts)
+    ├─ files.ts           walking the repository (instance of [module].ts)
     │
-    ├─ git.ts ❗             reading a base revision from git (instance of
-    │                        [module].ts)
+    ├─ git.ts             reading a base revision from git (instance of
+    │                     [module].ts)
     │
-    ├─ guard.ts ❗           the guard command (instance of [module].ts)
+    ├─ guard.ts           the guard command (instance of [module].ts)
     │
-    ├─ guardMarks.ts ❗      the marks a guard leaves in espalier modules
-    │                        (instance of [module].ts)
+    ├─ guardMarks.ts      the marks a guard leaves in espalier modules (instance
+    │                     of [module].ts)
     │
-    ├─ help.ts ❗            the help command (instance of [module].ts)
+    ├─ help.ts            the help command (instance of [module].ts)
     │
-    ├─ ignore.ts ❗          gitignore-syntax matching (instance of [module].ts)
+    ├─ ignore.ts          gitignore-syntax matching (instance of [module].ts)
     │
-    ├─ implementation.ts ❗  fresh rule implementations (instance of
-    │                        [module].ts)
+    ├─ implementation.ts  fresh rule implementations (instance of [module].ts)
     │
-    ├─ init.ts ❗            the init command (instance of [module].ts)
+    ├─ init.ts            the init command (instance of [module].ts)
     │
-    ├─ lint.ts ❗            the lint command (instance of [module].ts)
+    ├─ lint.ts            the lint command (instance of [module].ts)
     │
-    ├─ linter.ts ❗          contextual typing helpers for rule linters
-    │                        (instance of [module].ts)
+    ├─ linter.ts          contextual typing helpers for rule linters (instance
+    │                     of [module].ts)
     │
-    ├─ locks.ts ❗           checking a change against a base revision's locks,
-    │                        frozen files and seals (instance of [module].ts)
+    ├─ locks.ts           checking a change against a base revision's locks,
+    │                     frozen files and seals (instance of [module].ts)
     │
-    ├─ match.ts ❗           ownership, requiredness, and the deepest recognized
-    │                        node (instance of [module].ts)
+    ├─ match.ts           ownership, requiredness, and the deepest recognized
+    │                     node (instance of [module].ts)
     │
-    ├─ migrate.ts ❗         the migrate command (instance of [module].ts)
+    ├─ migrate.ts         the migrate command (instance of [module].ts)
     │
-    ├─ nested.ts ❗          running the espaliers below this one (instance of
-    │                        [module].ts)
+    ├─ nested.ts          running the espaliers below this one (instance of
+    │                     [module].ts)
     │
-    ├─ output.ts ❗          formats and destinations (instance of [module].ts)
+    ├─ output.ts          formats and destinations (instance of [module].ts)
     │
-    ├─ pattern.ts ❗         path segments and what they match (instance of
-    │                        [module].ts)
+    ├─ pattern.ts         path segments and what they match (instance of
+    │                     [module].ts)
     │
-    ├─ render.ts ❗          turning the espalier into documentation (instance
-    │                        of [module].ts)
+    ├─ render.ts          turning the espalier into documentation (instance of
+    │                     [module].ts)
     │
-    ├─ repository.ts ❗      what lint and explain both work from (instance of
-    │                        [module].ts)
+    ├─ repository.ts      what lint and explain both work from (instance of
+    │                     [module].ts)
     │
-    ├─ targets.ts ❗         constraint target selection (instance of
-    │                        [module].ts)
+    ├─ targets.ts         constraint target selection (instance of [module].ts)
     │
-    ├─ template.ts ❗        file-creation template definitions (instance of
-    │                        [module].ts)
+    ├─ template.ts        file-creation template definitions (instance of
+    │                     [module].ts)
     │
-    ├─ unguard.ts ❗         the unguard command (instance of [module].ts)
+    ├─ unguard.ts         the unguard command (instance of [module].ts)
     │
-    ├─ version.ts ❗         the running package version (instance of
-    │                        [module].ts)
+    ├─ version.ts         the running package version (instance of [module].ts)
     │
-    ├─ visibility.ts ❗      filesystem visibility from external ignore files
-    │                        (instance of [module].ts)
+    ├─ visibility.ts      filesystem visibility from external ignore files
+    │                     (instance of [module].ts)
     │
-    ├─ worker.ts ❗          the lint worker entry point (instance of
-    │                        [module].ts)
+    ├─ worker.ts          the lint worker entry point (instance of [module].ts)
     │
-    ├─ workers.ts ❗         the bounded lint worker pool (instance of
-    │                        [module].ts)
+    ├─ workers.ts         the bounded lint worker pool (instance of [module].ts)
     │
-    └─ [module].ts 📋 0+     an implementation module
+    └─ [module].ts 📋 0+  an implementation module
 
-📋 marks an abstract contract: every match must be declared in the espalier, and an undeclared one is reported. ❗ marks a named file or directory that must exist; one without it may be absent. A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
+📋 marks an abstract contract: every match must be declared in the espalier, and an undeclared one is reported. A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
 
 ## `[module].ts` — an implementation module
 

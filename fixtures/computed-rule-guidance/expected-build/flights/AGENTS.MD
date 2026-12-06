@@ -7,13 +7,13 @@ Local directory guidance (locked).
 ## Project layout
 
     flights/ 🔒
-    ├─ search.ts ❗     flight search (locked) (instance of [module].ts)
+    ├─ search.ts       flight search (locked) (instance of [module].ts)
     │
-    ├─ flights.json ❗  flight manifest
+    ├─ flights.json    flight manifest
     │
-    └─ [module].ts 0+   shared operation (locked)
+    └─ [module].ts 0+  shared operation (locked)
 
-🔒 marks where a lock begins: what it follows is locked, and so is everything under it; changing what a locked module declares in the espalier needs explicit authorization (`espalier help locks`). ❗ marks a named file or directory that must exist; one without it may be absent. A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
+🔒 marks where a lock begins: what it follows is locked, and so is everything under it; changing what a locked module declares in the espalier needs explicit authorization (`espalier help locks`). A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
 
 ## `flights.json` — flight manifest
 

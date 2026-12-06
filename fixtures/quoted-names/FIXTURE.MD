@@ -14,7 +14,10 @@ dynamic sibling, its files are required by default, and it reports no capture
 of its own, while the inherited `[route]` rule still sees `route = "[slug]"`.
 Its `pattern` keeps the quotes as authored, and its document is written where
 the repository holds the directory. The map shows it without quotes and marks
-it `literal name`. A quoted `[lang=a+].tsx` is a name, not a mask, so its
+it `literal name`. `notes/'[todo]'.md` is an optional literal name with no
+file, which lint accepts; its line reads `(literal name, optional)`, one pair
+of parentheses with `optional` last, and the legend says once that a named
+file must exist unless it is tagged `(optional)`. A quoted `[lang=a+].tsx` is a name, not a mask, so its
 document explains no mask.
 
 Pins that quotes beside a placeholder make a pattern with literal brackets:

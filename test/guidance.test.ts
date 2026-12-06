@@ -58,7 +58,7 @@ test("a root lock produces drift without writes, and a locked espalier permits n
     assert.match(locked, /needs explicit authorization naming that change/);
     // Stated once where it begins: everything under the root continues it.
     assert.match(locked, /^    \.\/ 🔒$/m);
-    assert.match(locked, /main\.ts ❗/);
+    assert.match(locked, /─ main\.ts(?: |$)/m);
     assert.doesNotMatch(locked, /main\.ts 🔒/);
     assert.match(locked, /Authored policy stays here/);
     assert.equal(run(root, ["create", "main.ts"]).status, 0);

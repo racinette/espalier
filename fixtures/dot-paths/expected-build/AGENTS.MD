@@ -12,11 +12,11 @@
     ├─ .tools/
     ├─ .[editor]/ 0+
     │  │
-    │  └─ settings.json ❗      Declared file
+    │  └─ settings.json         Declared file
     │
-    └─ .env ❗                  Declared file
+    └─ .env                     Declared file
 
-❗ marks a named file or directory that must exist; one without it may be absent. A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
+A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
 
 ## `.[editor]/settings.json` — Declared file
 

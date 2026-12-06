@@ -5,20 +5,20 @@
 ## Project layout
 
     docs/
-    ├─ guide/ ❗           the guide (instance of [chapter]+/)
+    ├─ guide/              the guide (instance of [chapter]+/)
     │
     ├─ reference/          (level of [chapter]+/)
     │  │
-    │  └─ api/ ❗          the API reference (instance of [chapter]+/)
+    │  └─ api/             the API reference (instance of [chapter]+/)
     │
     └─ [chapter]+/ 📋🔁    a chapter
        │
-       ├─ index.md         the chapter text
+       ├─ index.md         the chapter text (optional)
        │
        └─ [figure].svg 0+  a figure
 
 - 📋 an abstract contract: every match must be declared in the espalier, and an undeclared one is reported.
-- ❗ a named file or directory that must exist; one without it may be absent.
+- A named file or directory must exist unless it is tagged `(optional)`.
 - 🔁 a contract that repeats at any depth. Every directory beneath it that the layout does not name is one more level of it. A level that holds any of the contract's files is an instance; one that holds none is only a path to deeper levels.
 - A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
 

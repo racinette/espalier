@@ -3,9 +3,12 @@
 ## Project layout
 
     notes/
-    └─ O'Brien.md ❗  a name holding an apostrophe (literal name)
+    ├─ O'Brien.md  a name holding an apostrophe (literal name)
+    │
+    └─ [todo].md   a to-do list whose name holds brackets (literal name,
+                   optional)
 
-❗ marks a named file or directory that must exist; one without it may be absent.
+A named file or directory must exist unless it is tagged `(optional)`.
 
 ## `O'Brien.md` — a name holding an apostrophe
 

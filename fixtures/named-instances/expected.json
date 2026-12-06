@@ -34,7 +34,8 @@
             "path": "flights/offline.ts",
             "description": "offline flight lookup",
             "instanceOf": "[module].ts",
-            "required": false
+            "required": false,
+            "optional": true
           },
           {
             "path": "flights/search.ts",
@@ -51,7 +52,8 @@
             "path": "trains/",
             "description": "rail planning",
             "instanceOf": "[group]/",
-            "required": false
+            "required": false,
+            "optional": true
           },
           {
             "path": "trains/[module].ts",
@@ -80,7 +82,8 @@
             "path": "offline.ts",
             "description": "offline flight lookup",
             "instanceOf": "[module].ts",
-            "required": false
+            "required": false,
+            "optional": true
           },
           {
             "path": "search.ts",

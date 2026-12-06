@@ -63,9 +63,7 @@ design gap instead of hiding it in a catch-all or relaxing the rules.
 ## Project layout
 
     ./
-    └─ main.ts ❗  source
-
-❗ marks a named file or directory that must exist; one without it may be absent.
+    └─ main.ts  source
 
 ## `main.ts` — source
 

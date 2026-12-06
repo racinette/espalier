@@ -11,11 +11,9 @@ analysis services own reusable compiler state for one check.
     ./
     ├─ src/
     │
-    ├─ README.MD ❗      how to run and adapt this example
+    ├─ README.MD      how to run and adapt this example
     │
-    └─ compiler.json ❗  compiler settings supplied to the analysis service
-
-❗ marks a named file or directory that must exist; one without it may be absent.
+    └─ compiler.json  compiler settings supplied to the analysis service
 
 ## `README.MD` — how to run and adapt this example
 

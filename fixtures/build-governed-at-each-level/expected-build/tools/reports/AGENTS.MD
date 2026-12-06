@@ -61,9 +61,7 @@ design gap instead of hiding it in a catch-all or relaxing the rules.
 ## Project layout
 
     ./
-    └─ index.ts ❗  the report entry point
-
-❗ marks a named file or directory that must exist; one without it may be absent.
+    └─ index.ts  the report entry point
 
 ## `index.ts` — the report entry point
 

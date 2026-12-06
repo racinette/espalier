@@ -5,13 +5,10 @@ billing/invoices/
     module = "invoices"
 
   Declared here:
-    ├─ index.ts ❗            the module index
+    ├─ index.ts            the module index
     │
-    └─ {area}-{module}.ts ❗  the module entry point ({area} repeats what [area]
-                              matched, {module} repeats what [module] matched)
-
-  ❗ marks a named file or directory that must exist; one without it may be
-  absent.
+    └─ {area}-{module}.ts  the module entry point ({area} repeats what [area]
+                           matched, {module} repeats what [module] matched)
 
   Every path under billing/invoices/ must fit the project layout or a documented
   repository-specific purpose.

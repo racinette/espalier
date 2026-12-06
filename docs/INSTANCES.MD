@@ -348,8 +348,9 @@ parent's, and it never reaches the parent's own; see
 [LOCKS.MD](LOCKS.MD#beneath-a-recursive-directory).
 
 In generated guidance the parent's document opens by naming it a declared
-instance of the contract at depth zero, the map above it marks a parent that
-must exist ❗, and the contract's section lists it among its instances.
+instance of the contract at depth zero, the map above it shows the parent as
+required, or tags it `(optional)` when it is declared optional, and the
+contract's section lists it among its instances.
 
 ## Declaring a group
 

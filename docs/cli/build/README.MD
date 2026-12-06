@@ -224,18 +224,18 @@ Branches are drawn with box-drawing characters: `├─ ` for an entry with sibl
 
 ```text
     ./
-    ├─ clients/                   external API providers
+    ├─ clients/                external API providers
     │  │
     │  └─ [provider]/ 0+
     │     │
-    │     ├─ requestModels.ts ❗  request shapes
+    │     ├─ requestModels.ts  request shapes
     │     │
-    │     └─ {provider}.ts ❗     the client ({provider} repeats what [provider]
-    │                             matched)
+    │     └─ {provider}.ts     the client ({provider} repeats what [provider]
+    │                          matched)
     │
-    ├─ main.ts 🔒❗               the entry point
+    ├─ main.ts 🔒              the entry point
     │
-    └─ notes.md                   developer notes
+    └─ notes.md                developer notes (optional)
 ```
 
 Indentation alone would say the same thing in less space, and say it less well: text long enough to wrap leaves a reader deciding whether the next line continues the entry above or begins a new one, and a branch answers that before the question is asked.
@@ -268,18 +268,17 @@ document uses, its headings' included:
 | ❄️ ☀️ | a freeze begins, or ends: an existing frozen file keeps its content and is never removed; see [LOCKS.MD](../../LOCKS.MD#frozen-files) |
 | 📪 📬 | a seal begins, or ends: no file joins or leaves a sealed collection; see [LOCKS.MD](../../LOCKS.MD#sealed-collections) |
 | 📋 | an abstract contract: every match must be declared in the espalier, and an undeclared one is reported |
-| ❗ | a named file or named directory instance that must exist |
 | 🔁 | a [recursive directory](../../MATCHING.MD#recursive-directories), which reaches any depth |
 | 🔙 | a [way back](../../MATCHING.MD#leading-back-to-the-contract), `{name}+` or `{name}(0..)`: the directory holding it leads back to the recursive directory it names |
 | `0+`, `1+`, `3+` | on any other pattern, the fewest matching names that must exist |
 
-**❗ marks what must exist, and its absence on a named file means it may be
-absent.** Every static and resolved leaf the espalier names is one or the
-other, and the legend says so, so requiredness is never left to inference. It
-reads against the line's own position: `requestModels.ts ❗` drawn inside
-`[provider]/` is required in a `[provider]/` directory. Ordinary directories
-carry no ❗, because their existence follows from their contents; a named
-directory instance does, when it is required.
+**A named entry carries no mark: it must exist unless its suffix says
+[`optional`](#suffixes).** Named files and named directory instances are
+required unless the rule tree declares them optional, so the map tags the
+exception rather than marking nearly every line. It reads against the line's
+own position: `requestModels.ts` drawn inside `[provider]/` is required in a
+`[provider]/` directory. Ordinary directories are neither required nor
+optional, because their existence follows from their contents.
 
 **A pattern carries a count instead.** `0+` by default, `1+` for
 `minMatches = 1`, and the minimum itself above that. The trailing `/` says
@@ -294,7 +293,8 @@ any depth, and its instances are counted at no one level. The legend says it
 once: a contract that repeats at any depth, each directory beneath it that the
 layout does not name one more level of it, an instance where it holds any of
 the contract's files and only a path to deeper levels where it holds none. Its
-files carry ❗ as in any directory contract, read as required in an instance.
+files read as in any directory contract: required in an instance unless
+tagged `optional`.
 Where the map shows a `[segment](0..)/`, the legend adds that the directory
 holding it is a level too, so the contract's files may stand there.
 
@@ -312,13 +312,15 @@ own.
 word "marks", since these take a few sentences each:
 
 ```markdown
-- ❗ a named file or directory that must exist; one without it may be absent.
+- A named file or directory must exist unless it is tagged `(optional)`.
 - 🔁 a contract that repeats at any depth. Every directory beneath it that the layout does not name is one more level of it. A level that holds any of the contract's files is an instance; one that holds none is only a path to deeper levels. Written with `(0..)`, the directory that holds it is a level too, so the contract's files may stand there.
 - 🔙 where the contract named in braces starts again: in the directory that holds it, a directory the layout does not name is a level of that contract. Written with `(0..)`, that directory is itself a level as well, so the contract's files may stand in it beside its own.
 - A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
 ```
 
-Any other legend is one paragraph.
+Any other legend is one paragraph. The sentence about `(optional)` appears
+only in a document whose map tags something optional; without one, every
+named entry on the map is required.
 
 **A lock, freeze or seal is marked where it begins and where it ends**, never
 on what merely continues it, which is how they apply: a module takes its
@@ -335,10 +337,12 @@ directories; a rule or group seal is always marked 📪.
 
 ### Suffixes
 
-Four annotations need words, and stay in parentheses after the description.
+Five annotations need words, and stay in parentheses after the description,
+comma-joined inside one pair in the order below, `optional` last: `(literal
+name, instance of [route]/, optional)`.
 
-**`instance of <contract>`** identifies a named specialization: `Flights/ ❗`
-can read `(instance of [feature]/)`, and `search.ts ❗` can read `(instance of
+**`instance of <contract>`** identifies a named specialization: `Flights/`
+can read `(instance of [feature]/)`, and `search.ts` can read `(instance of
 [operation].ts)`. The contract is the sibling name in the effective inherited
 tree, with a trailing `/` for a directory and without the rule module's `.mjs`
 suffix for a file. This remains visible on a directory where the map stops at a
@@ -357,9 +361,21 @@ named level apart from an independent static directory, which owns its
 subtree and carries no suffix. A named level's own document does not repeat
 it on the first row of its map, as an instance's does not.
 
-**`literal name`** marks a static name, written in quotes, that holds a bracket, a brace or a quote. The map shows it as the repository has it, without its quotes: a Next.js route directory declared `'[slug]'/` reads `[slug]/ ❗` with `(literal name, instance of [route]/)`. Without the suffix, a bracketed name on the map is a placeholder. A pattern with quoted text beside a placeholder keeps its quotes, since they are what tell its literal brackets from its placeholder. See [Literal names](../../MATCHING.MD#literal-names).
+**`literal name`** marks a static name, written in quotes, that holds a bracket, a brace or a quote. The map shows it as the repository has it, without its quotes: a Next.js route directory declared `'[slug]'/` reads `[slug]/` with `(literal name, instance of [route]/)`. Without the suffix, a bracketed name on the map is a placeholder. A pattern with quoted text beside a placeholder keeps its quotes, since they are what tell its literal brackets from its placeholder. See [Literal names](../../MATCHING.MD#literal-names).
 
 **`{provider} repeats what [provider] matched`** marks every node whose name holds a back-reference, one clause per placeholder, comma-joined inside the parentheses. It describes what the capture holds rather than what the segment was, which is the only phrasing that survives an affix: under `[provider]-provider/`, a `{provider}Impl.ts` in the directory named `stripe-provider` is `stripeImpl.ts`, and a suffix promising "the same name as the directory" would be wrong three times out of four.
+
+**`optional`** marks a named file or directory the rule tree declares optional,
+which may be absent: a named leaf whose module exports `optional = true`, and a
+named directory instance or a declared level whose `ESPALIER.mjs` exports
+`optional = true`. Every other named entry must exist. A pattern is neither,
+and carries a count instead. A requirement that applies only somewhere is not
+an optional one: a recursive contract's files are required only in an
+instance, and a refining module of an undeclared level only once that level is
+an instance, so neither is tagged unless it is declared optional; the 🔁 legend
+and the section's "Required when …" sentence say where they apply. Whenever the
+map tags something `optional`, the legend says once that a named file or
+directory must exist unless it is tagged `(optional)`.
 
 ### The complete account
 
@@ -714,9 +730,9 @@ that the layout does not name is one more." The parent's modules that refine
 the contract's leaves are its own rules in its own document: a section each,
 which names the contract's rule it inherits, as a restated file does. A
 refining module demands its file only where the parent is an instance, so
-where nothing declares the parent its file carries no ❗, and a section that
-would otherwise require it says so: "Required when `app/` holds any of the
-contract's files."
+where nothing declares the parent, a section that would otherwise require it
+unconditionally says so: "Required when `app/` holds any of the contract's
+files."
 
 A contract that requires no file, such as one whose leaves are all optional,
 gives an instance nothing to complete, and the closing sentence about the
@@ -729,9 +745,9 @@ A parent [declared an instance](../../INSTANCES.MD#declaring-the-parent) of
 its contract is listed first in the contract's section, as "- `app/` — …, the
 directory holding it", and the closing sub-section reads "`app/` is a
 `[segment](0..)/` level itself, declared an instance of it, and …". The map
-above the parent marks it ❗ unless it is declared `optional`, its refining
-modules keep their ❗, and its own document opens by saying what the
-declaration demands:
+above the parent tags it `(optional)` only when it is declared `optional`, its
+refining modules are required as authored, and its own document opens by
+saying what the declaration demands:
 
 ```markdown
 An instance of `app/[segment](0..)/` at depth zero, declared: it must exist and hold every file the contract or its own refinements require.
@@ -1035,17 +1051,17 @@ Every upstream provider gets its own directory. Nothing outside
 ## Project layout
 
     src/clients/
-    └─ [provider]/ 0+          one directory per upstream provider
+    └─ [provider]/ 0+       one directory per upstream provider
        │
        ├─ handlers/
        │  │
-       │  └─ webhook.ts ❗     an inbound webhook handler
+       │  └─ webhook.ts     an inbound webhook handler
        │
-       ├─ client.ts ❗         an integration with an external API
+       ├─ client.ts         an integration with an external API
        │
-       └─ requestModels.ts ❗  request payload types
+       └─ requestModels.ts  request payload types
 
-❗ marks a named file or directory that must exist; one without it may be absent. A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
+A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
 
 ## `[provider]/` — one directory per upstream provider
 

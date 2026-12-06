@@ -4,19 +4,19 @@ docs/reference/
   of the contract's files; none of them is required.
 
   Declared here:
-    ├─ api/ ❗             the API reference (instance of [chapter]+/)
+    ├─ api/                the API reference (instance of [chapter]+/)
     │  │
-    │  ├─ index.md         the chapter text
+    │  ├─ index.md         the chapter text (optional)
     │  │
     │  └─ [figure].svg 0+  a figure
     │
-    ├─ index.md            the chapter text
+    ├─ index.md            the chapter text (optional)
     │
     └─ [figure].svg 0+     a figure
 
-  ❗ marks a named file or directory that must exist; one without it may be
-  absent. A count after a pattern, such as `0+` or `1+`, is the fewest matching
-  names that must exist.
+  A named file or directory must exist unless it is tagged `(optional)`. A count
+  after a pattern, such as `0+` or `1+`, is the fewest matching names that must
+  exist.
 
   Every path under docs/reference/ must fit the project layout or a documented
   repository-specific purpose.

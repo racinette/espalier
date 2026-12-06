@@ -3,9 +3,7 @@
 ## Project layout
 
     ./
-    └─ main.ts ❗  the application entry point
-
-❗ marks a named file or directory that must exist; one without it may be absent.
+    └─ main.ts  the application entry point
 
 ## `main.ts` — the application entry point
 

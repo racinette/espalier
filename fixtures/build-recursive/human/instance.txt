@@ -5,14 +5,11 @@ routes/orders/history/                   an endpoint
 An endpoint validates with its schema before it queries.
 
   Declared here:
-    ├─ queries.ts ❗  the database queries
+    ├─ queries.ts  the database queries
     │
-    ├─ route.ts ❗    the handler
+    ├─ route.ts    the handler
     │
-    └─ schema.ts ❗   the request schema
-
-  ❗ marks a named file or directory that must exist; one without it may be
-  absent.
+    └─ schema.ts   the request schema
 
   Every path under routes/orders/history/ must fit the project layout or a
   documented repository-specific purpose.

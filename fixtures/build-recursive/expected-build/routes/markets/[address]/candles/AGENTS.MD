@@ -11,13 +11,11 @@ Candles are read from the warehouse, never the primary database.
 ## Project layout
 
     routes/markets/[address]/candles/
-    ├─ queries.ts ❗  the database queries
+    ├─ queries.ts  the database queries
     │
-    ├─ route.ts ❗    the handler
+    ├─ route.ts    the handler
     │
-    └─ schema.ts ❗   the request schema
-
-❗ marks a named file or directory that must exist; one without it may be absent.
+    └─ schema.ts   the request schema
 
 ## Other repository paths
 

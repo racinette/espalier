@@ -1,15 +1,16 @@
 ./
 
   Declared here:
-    ├─ flights/ ❗        flight planning (instance of [group]/)
+    ├─ flights/           flight planning (instance of [group]/)
     │  │
-    │  ├─ offline.ts      offline flight lookup (instance of [module].ts)
+    │  ├─ offline.ts      offline flight lookup (instance of [module].ts,
+    │  │                  optional)
     │  │
-    │  ├─ search.ts ❗    flight search (instance of [module].ts)
+    │  ├─ search.ts       flight search (instance of [module].ts)
     │  │
     │  └─ [module].ts 1+  a shared module
     │
-    ├─ trains/            rail planning (instance of [group]/)
+    ├─ trains/            rail planning (instance of [group]/, optional)
     │  │
     │  └─ [module].ts 1+  a shared module
     │
@@ -17,9 +18,9 @@
        │
        └─ [module].ts 1+  a shared module
 
-  ❗ marks a named file or directory that must exist; one without it may be
-  absent. A count after a pattern, such as `0+` or `1+`, is the fewest matching
-  names that must exist.
+  A named file or directory must exist unless it is tagged `(optional)`. A count
+  after a pattern, such as `0+` or `1+`, is the fewest matching names that must
+  exist.
 
   Every path in this directory must fit the project layout or a documented
   repository-specific purpose.

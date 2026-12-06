@@ -9,11 +9,11 @@ Each directory inside it that the layout does not name is one more level of `doc
 ## Project layout
 
     docs/guide/
-    ├─ index.md         the chapter text
+    ├─ index.md         the chapter text (optional)
     │
     └─ [figure].svg 0+  a figure
 
-A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
+A named file or directory must exist unless it is tagged `(optional)`. A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
 
 ## Other repository paths
 

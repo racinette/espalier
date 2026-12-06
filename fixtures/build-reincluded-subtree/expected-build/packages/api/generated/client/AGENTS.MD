@@ -3,9 +3,7 @@
 ## Project layout
 
     packages/api/generated/client/
-    └─ index.ts ❗  the generated API client entry point
-
-❗ marks a named file or directory that must exist; one without it may be absent.
+    └─ index.ts  the generated API client entry point
 
 ## `index.ts` — the generated API client entry point
 

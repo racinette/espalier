@@ -7,7 +7,7 @@
     app/
     ├─ dashboard/                (level of [segment](0..)/)
     │  │
-    │  └─ @analytics/ ❗         the analytics panel (instance of @[slot]/)
+    │  └─ @analytics/            the analytics panel (instance of @[slot]/)
     │
     ├─ [segment](0..)/ 🔁        a route segment
     │  │
@@ -23,19 +23,19 @@
     │  │  │
     │  │  ├─ {segment}(0..)/ 🔙  routes inside the slot
     │  │  │
-    │  │  └─ default.tsx ❗      what the slot shows when no route in it matches
+    │  │  └─ default.tsx         what the slot shows when no route in it matches
     │  │
     │  ├─ _[private]/ 0+
     │  │  │
     │  │  └─ [file].ts 0+        a module private to its segment
     │  │
-    │  ├─ layout.tsx             a layout around the pages beneath
+    │  ├─ layout.tsx             a layout around the pages beneath (optional)
     │  │
-    │  └─ page.tsx               the page
+    │  └─ page.tsx               the page (optional)
     │
     └─ layout.tsx                the root layout
 
-- ❗ a named file or directory that must exist; one without it may be absent.
+- A named file or directory must exist unless it is tagged `(optional)`.
 - 🔁 a contract that repeats at any depth. Every directory beneath it that the layout does not name is one more level of it. A level that holds any of the contract's files is an instance; one that holds none is only a path to deeper levels. Written with `(0..)`, the directory that holds it is a level too, so the contract's files may stand there.
 - 🔙 where the contract named in braces starts again: in the directory that holds it, a directory the layout does not name is a level of that contract. Written with `(0..)`, that directory is itself a level as well, so the contract's files may stand in it beside its own.
 - A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.

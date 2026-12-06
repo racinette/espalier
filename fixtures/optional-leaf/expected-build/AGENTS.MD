@@ -5,15 +5,15 @@
     ./
     ├─ [client]/ 0+
     │  │
-    │  ├─ client.ts ❗  a client
+    │  ├─ client.ts   a client
     │  │
-    │  └─ webhook.ts    a webhook
+    │  └─ webhook.ts  a webhook (optional)
     │
-    ├─ main.ts ❗       the entry point
+    ├─ main.ts        the entry point
     │
-    └─ notes.md         developer notes
+    └─ notes.md       developer notes (optional)
 
-❗ marks a named file or directory that must exist; one without it may be absent. A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
+A named file or directory must exist unless it is tagged `(optional)`. A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
 
 ## `[client]/client.ts` — a client
 

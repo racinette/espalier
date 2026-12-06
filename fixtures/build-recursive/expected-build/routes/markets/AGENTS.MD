@@ -11,11 +11,9 @@ Group endpoints by market here; `markets/` is not an endpoint itself.
 ## Project layout
 
     routes/markets/
-    └─ [address]/      (literal name, level of [segment]+/)
+    └─ [address]/   (literal name, level of [segment]+/)
        │
-       └─ candles/ ❗  candles for one market (instance of [segment]+/)
-
-❗ marks a named file or directory that must exist; one without it may be absent.
+       └─ candles/  candles for one market (instance of [segment]+/)
 
 ## Other repository paths
 

@@ -5,14 +5,13 @@
 ## Project layout
 
     docs/
-    ├─ getting-started/ ❗     the first chapter (instance of [chapter@kebab]+/)
+    ├─ getting-started/        the first chapter (instance of [chapter@kebab]+/)
     │
     └─ [chapter@kebab]+/ 📋🔁  a chapter
        │
-       └─ index.md ❗          the chapter text
+       └─ index.md             the chapter text
 
 - 📋 an abstract contract: every match must be declared in the espalier, and an undeclared one is reported.
-- ❗ a named file or directory that must exist; one without it may be absent.
 - 🔁 a contract that repeats at any depth. Every directory beneath it that the layout does not name is one more level of it. A level that holds any of the contract's files is an instance; one that holds none is only a path to deeper levels.
 
 `[chapter@kebab]` accepts a kebab-case name: lowercase words of letters and digits joined by dashes, starting with a letter. `espalier help matching` has the full grammar.

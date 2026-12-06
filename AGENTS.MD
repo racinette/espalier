@@ -12,26 +12,23 @@ the two still point at each other, rather than checking style.
 ## Project layout
 
     ./
-    ├─ .github/         continuous integration and releasing
+    ├─ .github/      continuous integration and releasing
     │
-    ├─ authoring/       the shipped authoring contract
+    ├─ authoring/    the shipped authoring contract
     │  │
-    │  └─ AGENTS.MD ❗  the authoring contract init copies into every espalier
-    │                   root
+    │  └─ AGENTS.MD  the authoring contract init copies into every espalier root
     │
-    ├─ design/          designs for what is not built yet
+    ├─ design/       designs for what is not built yet
     │
-    ├─ docs/            the specification
+    ├─ docs/         the specification
     │
-    ├─ ignores/         the ignore lists espalier ships
+    ├─ ignores/      the ignore lists espalier ships
     │
-    ├─ src/             the implementation
+    ├─ src/          the implementation
     │
-    ├─ test/            the argument that the tool works
+    ├─ test/         the argument that the tool works
     │
-    └─ README.MD ❗     the front page
-
-❗ marks a named file or directory that must exist; one without it may be absent.
+    └─ README.MD     the front page
 
 ## `README.MD` — the front page
 

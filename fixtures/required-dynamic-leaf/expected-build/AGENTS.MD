@@ -9,7 +9,7 @@
     │     │  │
     │     │  └─ [test].ts 1+     a source file
     │     │
-    │     └─ notes.md            a source file
+    │     └─ notes.md            a source file (optional)
     │
     ├─ defaults/
     │  │
@@ -22,19 +22,19 @@
     ├─ features/
     │  ├─ fixed/
     │  │  │
-    │  │  └─ static.md ❗        a source file
+    │  │  └─ static.md           a source file
     │  │
     │  ├─ narrow-[feature]/ 0+
     │  │  │
-    │  │  ├─ notes.md            a source file
+    │  │  ├─ notes.md            a source file (optional)
     │  │  │
     │  │  └─ [check].ts 1+       a source file
     │  │
     │  └─ [feature]/ 0+
     │     │
-    │     ├─ notes.md            a source file
+    │     ├─ notes.md            a source file (optional)
     │     │
-    │     ├─ special.test.ts     a source file
+    │     ├─ special.test.ts     a source file (optional)
     │     │
     │     └─ [test].test.ts 1+   a source file
     │
@@ -48,7 +48,7 @@
     │
     ├─ optional/
     │  │
-    │  ├─ notes.md               optional source
+    │  ├─ notes.md               optional source (optional)
     │  │
     │  └─ [name].js 0+           optional source
     │
@@ -57,11 +57,11 @@
     │     │
     │     └─ [test].ts 1+        a source file
     │
-    ├─ special.ts ❗             a source file
+    ├─ special.ts                a source file
     │
     └─ [name].ts 1+              a source file
 
-❗ marks a named file or directory that must exist; one without it may be absent. A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
+A named file or directory must exist unless it is tagged `(optional)`. A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
 
 ## `special.ts` — a source file
 

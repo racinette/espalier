@@ -13,7 +13,7 @@ the bundle is deployed.
     │  │
     │  └─ [locale]/ 0+
     │     │
-    │     ├─ checkout.json ❗              the checkout message catalog for one
+    │     ├─ checkout.json                 the checkout message catalog for one
     │     │                                locale
     │     │
     │     └─ [domain].json 0+              a message catalog for one locale and
@@ -21,13 +21,13 @@ the bundle is deployed.
     │
     └─ migrations/                         reversible storefront schema changes
        │
-       ├─ baseline.sql ❗                  the idempotent initial storefront
+       ├─ baseline.sql                     the idempotent initial storefront
        │                                   schema
        │
        └─ [revision].{up.sql,down.sql} 0+  a forward or rollback schema
                                            migration
 
-❗ marks a named file or directory that must exist; one without it may be absent. A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
+A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
 
 ## `catalogs/` — locale-specific message catalogs
 

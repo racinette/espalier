@@ -7,11 +7,11 @@ Other guidance.
     other/
     ├─ [item]/ 0+
     │  │
-    │  └─ item.ts ❗  an item
+    │  └─ item.ts  an item
     │
-    └─ main.ts ❗     a source file
+    └─ main.ts     a source file
 
-❗ marks a named file or directory that must exist; one without it may be absent. A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
+A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
 
 ## `[item]/`
 

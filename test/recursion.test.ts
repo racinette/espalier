@@ -651,7 +651,7 @@ test("build tags a named level with the contract it is a level of, wherever it a
     const routes = readFileSync(path.join(root, "routes/AGENTS.MD"), "utf8");
     // Beside the contract, and on the way to a declared instance.
     assert.match(routes, /├─ markets\/ +\(level of \[segment\]\+\/\)\n/);
-    assert.match(routes, /└─ btc\/ ❗ +bitcoin \(instance of \[segment\]\+\/\)\n/);
+    assert.match(routes, /└─ btc\/ +bitcoin \(instance of \[segment\]\+\/\)\n/);
     // An independent directory owns its subtree and carries no tag.
     assert.match(routes, /├─ health\/ +health checks\n/);
     // Beneath a declared instance, in its own document, whose root is not tagged.

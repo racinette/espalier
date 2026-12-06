@@ -9,9 +9,7 @@ G19 stripe instance guidance.
 ## Project layout
 
     clients/stripe/
-    └─ client.ts ❗  the Stripe client
-
-❗ marks a named file or directory that must exist; one without it may be absent.
+    └─ client.ts  the Stripe client
 
 ## `client.ts` — the Stripe client
 

@@ -7,9 +7,7 @@ An instance of `components/[component]/`, whose guidance in `../AGENTS.MD` appli
 ## Project layout
 
     components/Checkout/
-    └─ index.tsx ❗  the component's entry point
-
-❗ marks a named file or directory that must exist; one without it may be absent.
+    └─ index.tsx  the component's entry point
 
 ## Other repository paths
 

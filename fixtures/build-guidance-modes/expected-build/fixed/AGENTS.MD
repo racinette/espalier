@@ -81,9 +81,9 @@ project can enforce locks in review.
 ## Project layout
 
     ./ 🔒
-    └─ main.ts ❗  source
+    └─ main.ts  source
 
-🔒 marks where a lock begins: what it follows is locked, and so is everything under it; changing what a locked module declares in the espalier needs explicit authorization (`espalier help locks`). ❗ marks a named file or directory that must exist; one without it may be absent.
+🔒 marks where a lock begins: what it follows is locked, and so is everything under it; changing what a locked module declares in the espalier needs explicit authorization (`espalier help locks`).
 
 ## `main.ts` — source
 

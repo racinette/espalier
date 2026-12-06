@@ -9,9 +9,7 @@ Each directory inside it that the layout does not name is one more level of `doc
 ## Project layout
 
     docs/getting-started/
-    └─ index.md ❗  the chapter text
-
-❗ marks a named file or directory that must exist; one without it may be absent.
+    └─ index.md  the chapter text
 
 ## Other repository paths
 

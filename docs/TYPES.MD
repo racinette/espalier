@@ -338,6 +338,12 @@ must satisfy its inherited contract. Optional directory instances retain
 required contents when present. Required inherited named members cannot be
 made optional. Dynamic leaves and constraints reject `optional`.
 
+Generated layouts and `explain` maps draw a required named member with no
+mark, and tag an optional one in its parenthesized suffix: `notes.md  developer
+notes (optional)`. Where the map tags one, its legend says that a named file or
+directory must exist unless it is tagged `(optional)`; see
+[Suffixes](cli/build/README.MD#suffixes).
+
 ### `minMatches`
 
 ```js

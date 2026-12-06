@@ -7,24 +7,21 @@ routes/markets/                          market endpoints
 Group endpoints by market here; `markets/` is not an endpoint itself.
 
   Declared here:
-    ├─ [address]/           (literal name, level of [segment]+/)
+    ├─ [address]/        (literal name, level of [segment]+/)
     │  │
-    │  └─ candles/ ❗       candles for one market (instance of [segment]+/)
+    │  └─ candles/       candles for one market (instance of [segment]+/)
     │     │
-    │     ├─ queries.ts ❗  the database queries
+    │     ├─ queries.ts  the database queries
     │     │
-    │     ├─ route.ts ❗    the handler
+    │     ├─ route.ts    the handler
     │     │
-    │     └─ schema.ts ❗   the request schema
+    │     └─ schema.ts   the request schema
     │
-    ├─ queries.ts           the database queries
+    ├─ queries.ts        the database queries
     │
-    ├─ route.ts             the handler
+    ├─ route.ts          the handler
     │
-    └─ schema.ts            the request schema
-
-  ❗ marks a named file or directory that must exist; one without it may be
-  absent.
+    └─ schema.ts         the request schema
 
   Every path under routes/markets/ must fit the project layout or a documented
   repository-specific purpose.

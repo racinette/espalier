@@ -20,8 +20,9 @@ generated map both name them.
 
 The map pins the suffixes from
 [cli/build/README.MD](../../docs/cli/build/README.MD#suffixes): `notes.md` and
-`webhook.ts` carry `optional`, `main.ts` and `client.ts` carry `required`, and
-neither is a default. A rendering that left the optional ones unmarked, or that
-marked requiredness only at the top of the map, fails here — `webhook.ts` is
-optional inside every `[client]/`, and the line it sits on is where that has to
-be said.
+`webhook.ts` carry `(optional)`, `main.ts` and `client.ts` carry no mark, and
+the legend says once that a named file must exist unless it is tagged
+`(optional)`. A rendering that left the optional ones untagged, or that said
+optionality only at the top of the map, fails here — `webhook.ts` is optional
+inside every `[client]/`, and the line it sits on is where that has to be
+said.

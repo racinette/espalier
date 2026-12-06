@@ -28,26 +28,24 @@ keep the first kind that was buried in it.
 ## Project layout
 
     docs/
-    ├─ cli/             one page per command
+    ├─ cli/          one page per command
     │
-    ├─ API.MD ❗        using espalier as a library
+    ├─ API.MD        using espalier as a library
     │
-    ├─ AUTHORING.MD ❗  how to write a rule module
+    ├─ AUTHORING.MD  how to write a rule module
     │
-    ├─ CONFIG.MD ❗     the configuration file and the ignore list
+    ├─ CONFIG.MD     the configuration file and the ignore list
     │
-    ├─ ERRORS.MD ❗     every operational failure and what it means
+    ├─ ERRORS.MD     every operational failure and what it means
     │
-    ├─ INSTANCES.MD ❗  declaring a path as an instance of a shared contract
+    ├─ INSTANCES.MD  declaring a path as an instance of a shared contract
     │
-    ├─ LOCKS.MD ❗      locks, frozen files, sealed collections, and checking a
-    │                   change against a base revision
+    ├─ LOCKS.MD      locks, frozen files, sealed collections, and checking a
+    │                change against a base revision
     │
-    ├─ MATCHING.MD ❗   how a rule module claims a file
+    ├─ MATCHING.MD   how a rule module claims a file
     │
-    └─ TYPES.MD ❗      what a rule module exports and receives
-
-❗ marks a named file or directory that must exist; one without it may be absent.
+    └─ TYPES.MD      what a rule module exports and receives
 
 ## `API.MD` — using espalier as a library
 

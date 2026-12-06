@@ -13,12 +13,10 @@ the design keeps a link to it, so the two never say the same thing twice.
 ## Project layout
 
     design/
-    ├─ QUOTING.MD ❗    quoted literals: what the migration to them leaves open
+    ├─ QUOTING.MD    quoted literals: what the migration to them leaves open
     │
-    └─ RECURSION.MD ❗  recursive directories: why they have this shape, and
-                        what is not built
-
-❗ marks a named file or directory that must exist; one without it may be absent.
+    └─ RECURSION.MD  recursive directories: why they have this shape, and what
+                     is not built
 
 ## `QUOTING.MD` — quoted literals: what the migration to them leaves open
 

@@ -6,13 +6,13 @@
     ├─ '['[param@camel]']'/ 0+    a parameter route, a camel-case name in
     │                             brackets
     │  │
-    │  └─ page.tsx ❗             a parameter route's page
+    │  └─ page.tsx                a parameter route's page
     │
     └─ '[...'[rest@camel]']'/ 0+
        │
-       └─ page.tsx ❗             a catch-all route's page
+       └─ page.tsx                a catch-all route's page
 
-❗ marks a named file or directory that must exist; one without it may be absent. A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
+A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
 
 `[param@camel]` accepts a camelCase name: letters and digits starting with a lowercase letter. `'['[param@camel]']'` is a directory named with real brackets, such as `[post]`: quoted text is part of the name, the quotes are not. `espalier help matching` has the full grammar.
 

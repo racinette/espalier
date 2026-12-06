@@ -3,9 +3,9 @@
 ## Project layout
 
     ./
-    ├─ flights/ ❗        flight planning (instance of [group]/)
+    ├─ flights/           flight planning (instance of [group]/)
     │
-    ├─ trains/            rail planning (instance of [group]/)
+    ├─ trains/            rail planning (instance of [group]/, optional)
     │  │
     │  └─ [module].ts 1+  a shared module
     │
@@ -13,7 +13,7 @@
        │
        └─ [module].ts 1+  a shared module
 
-❗ marks a named file or directory that must exist; one without it may be absent. A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
+A named file or directory must exist unless it is tagged `(optional)`. A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
 
 ## `[group]/` — a shared group
 

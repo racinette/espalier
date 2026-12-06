@@ -3,13 +3,11 @@
 ## Project layout
 
     pages/
-    ├─ [id].tsx ❗       the dynamic page of the pages router (literal name)
+    ├─ [id].tsx       the dynamic page of the pages router (literal name)
     │
-    ├─ [lang=a+].tsx ❗  a page whose name only looks like a mask (literal name)
+    ├─ [lang=a+].tsx  a page whose name only looks like a mask (literal name)
     │
-    └─ index.tsx ❗      the home page
-
-❗ marks a named file or directory that must exist; one without it may be absent.
+    └─ index.tsx      the home page
 
 ## `[id].tsx` — the dynamic page of the pages router
 

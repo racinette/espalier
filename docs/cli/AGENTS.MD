@@ -15,42 +15,42 @@ command module opens with a header naming its page, which reports
 ## Project layout
 
     docs/cli/
-    ├─ adopt/ ❗         bringing an existing directory under the espalier
+    ├─ adopt/            bringing an existing directory under the espalier
     │                    (instance of [command]/)
     │
-    ├─ build/ ❗         generating the agent-facing documentation (instance of
+    ├─ build/            generating the agent-facing documentation (instance of
     │                    [command]/)
     │
-    ├─ create/ ❗        creating a structurally declared file or directory
+    ├─ create/           creating a structurally declared file or directory
     │                    (instance of [command]/)
     │
-    ├─ examples/ ❗      locating and copying worked examples (instance of
+    ├─ examples/         locating and copying worked examples (instance of
     │                    [command]/)
     │
-    ├─ explain/ ❗       answering what the espalier says about a path (instance
+    ├─ explain/          answering what the espalier says about a path (instance
     │                    of [command]/)
     │
-    ├─ guard/ ❗         closing parts of the repository for one piece of work
+    ├─ guard/            closing parts of the repository for one piece of work
     │                    (instance of [command]/)
     │
-    ├─ help/ ❗          printing this version's reference (instance of
+    ├─ help/             printing this version's reference (instance of
     │                    [command]/)
     │
-    ├─ init/ ❗          bootstrapping a repository (instance of [command]/)
+    ├─ init/             bootstrapping a repository (instance of [command]/)
     │
-    ├─ lint/ ❗          validating the repository against the espalier
+    ├─ lint/             validating the repository against the espalier
     │                    (instance of [command]/)
     │
-    ├─ migrate/ ❗       updating the configuration for this CLI version
+    ├─ migrate/          updating the configuration for this CLI version
     │                    (instance of [command]/)
     │
-    ├─ unguard/ ❗       taking back the guard in place (instance of [command]/)
+    ├─ unguard/          taking back the guard in place (instance of [command]/)
     │
     └─ [command]/ 📋 0+  one command
        │
-       └─ README.MD ❗   the command's reference page
+       └─ README.MD      the command's reference page
 
-📋 marks an abstract contract: every match must be declared in the espalier, and an undeclared one is reported. ❗ marks a named file or directory that must exist; one without it may be absent. A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
+📋 marks an abstract contract: every match must be declared in the espalier, and an undeclared one is reported. A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
 
 ## `[command]/` — one command
 

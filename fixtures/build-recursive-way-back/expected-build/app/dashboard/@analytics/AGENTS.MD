@@ -13,9 +13,8 @@ Charts only; no forms.
     app/dashboard/@analytics/
     ├─ {segment}(0..)/ 🔙  routes inside the slot
     │
-    └─ default.tsx ❗      what the slot shows when no route in it matches
+    └─ default.tsx         what the slot shows when no route in it matches
 
-- ❗ a named file or directory that must exist; one without it may be absent.
 - 🔙 where the contract named in braces starts again: in the directory that holds it, a directory the layout does not name is a level of that contract. Written with `(0..)`, that directory is itself a level as well, so the contract's files may stand in it beside its own.
 
 ## Other repository paths

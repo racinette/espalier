@@ -7,17 +7,16 @@ Every endpoint is a directory of its own.
 ## Project layout
 
     routes/
-    ├─ markets/          market endpoints (level of [segment]+/)
+    ├─ markets/        market endpoints (level of [segment]+/)
     │
-    └─ [segment]+/ 🔁    an endpoint
+    └─ [segment]+/ 🔁  an endpoint
        │
-       ├─ queries.ts ❗  the database queries
+       ├─ queries.ts   the database queries
        │
-       ├─ route.ts ❗    the handler
+       ├─ route.ts     the handler
        │
-       └─ schema.ts ❗   the request schema
+       └─ schema.ts    the request schema
 
-- ❗ a named file or directory that must exist; one without it may be absent.
 - 🔁 a contract that repeats at any depth. Every directory beneath it that the layout does not name is one more level of it. A level that holds any of the contract's files is an instance; one that holds none is only a path to deeper levels.
 
 ## `[segment]+/` — an endpoint

@@ -5,9 +5,7 @@ Declared as drafts/'{draft}', written at drafts/{draft}.
 ## Project layout
 
     drafts/{draft}/
-    └─ index.md ❗  the draft's index
-
-❗ marks a named file or directory that must exist; one without it may be absent.
+    └─ index.md  the draft's index
 
 ## Other repository paths
 

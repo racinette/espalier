@@ -11,9 +11,9 @@ the repository root.
     │     │
     │     └─ [button].tsx 0+  a button component
     │
-    └─ main.ts ❗             the application entry point
+    └─ main.ts                the application entry point
 
-❗ marks a named file or directory that must exist; one without it may be absent. A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
+A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
 
 ## `main.ts` — the application entry point
 

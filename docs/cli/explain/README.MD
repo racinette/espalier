@@ -264,9 +264,10 @@ declared, or when a file the contract owns occupies it, and `instance` is then
 the directory itself; for one of the contract's own subdirectories, such as
 `routes/markets/btc/components/`, it is the step that subdirectory is in. For a
 path directory `instance` is null, and none of the contract's files is
-required there: they have `required` false and no ❗ in the map, since they
-are required only in an instance, while a declared instance beneath it keeps
-its own:
+required there: they have `required` false in the map, since they are
+required only in an instance, while a declared instance beneath it keeps its
+own. The human map draws them as the contract declares them, tagging only the
+ones it declares `optional`:
 
 ```text
 $ espalier explain routes/markets/
@@ -307,7 +308,7 @@ its owner and the contract's rule first in `inherited`:
 The parent's prefix answer draws its own children, the contract among them.
 Its own rules are required as authored, whether or not it is an instance; a
 rule refining one of the contract's is required only where the parent is an
-instance, and is otherwise `required: false` and drawn without ❗. A parent
+instance, and is otherwise `required: false`. A parent
 [declared an instance](../../INSTANCES.MD#declaring-the-parent) is one
 wherever it exists: `instance` is the parent and `declaredBy` its directory
 module, such as `app/ESPALIER.mjs`. The human form says what the parent is,
@@ -474,7 +475,13 @@ It is called `rules` rather than `declared` because `declared` already means som
 `map` is the same subtree the human form draws, as data: one entry per node in map order, `path` relative to the prefix and carrying a trailing `/` for a directory. `required` is null for ordinary directories and zero-or-more dynamic leaves.
 It is true for required named leaves, required named directory instances, and
 collections with a positive minimum; it is false for optional named leaves
-and directory instances. Collection entries include `minMatches` when the
+and directory instances. A named entry the rule tree declares optional, a leaf
+whose module exports `optional = true` or a named directory instance or
+declared level whose `ESPALIER.mjs` does, also carries `"optional":true`,
+rendered as the suffix `optional`; it is left out otherwise. Unlike `required`
+false, it does not depend on where the entry stands: a recursive contract's
+file in a path directory, or a level's refinement where the level is not an
+instance, has `required` false and no `optional`. Collection entries include `minMatches` when the
 minimum exceeds one. Named specializations include `instanceOf`, the sibling
 contract name without a module suffix and with a trailing `/` for directories.
 Human maps, including `--concise`, render it as `instance of <contract>`. A

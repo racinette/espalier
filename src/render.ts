@@ -546,6 +546,15 @@ export interface MapEntry {
    * leaf uses true to render its one-or-more count rather than a named file.
    */
   required: boolean | null;
+  /**
+   * A named file or directory the rule tree declares optional: a named leaf,
+   * or a named directory instance or declared level, whose module exports
+   * `optional = true`. Absent otherwise, which for a named entry is not
+   * the same as required: a recursive contract's file and a level's
+   * refinement are demanded only where their level is an instance, and a
+   * plain directory is no requirement at all. docs/cli/build/README.MD "Suffixes".
+   */
+  optional?: true;
   minMatches?: number;
   /** Sibling contract name, without the module suffix; directories end in `/`. */
   instanceOf?: string;
@@ -737,6 +746,14 @@ export function mapEntries(
         : ((level) => level !== null && !instance(level.shown))(undeclaredLevel(espalier, visit.node, absolute))
           ? false
           : visit.node.rule?.module.optional !== true,
+      // What the declaration says, apart from when the requirement applies:
+      // a pattern is neither required nor optional, and a plain directory
+      // declares nothing either way.
+      ...(!visit.node.segment.dynamic && (
+        visit.node.instanceOf !== undefined ? visit.node.optional === true
+        : visit.node.declaredLevel !== undefined ? visit.node.declaredLevel.optional
+        : !directory && visit.node.rule?.module.optional === true
+      ) ? { optional: true as const } : {}),
       // The declaration's rank and back-references, as ownership sees them;
       // `path` shows the values a named instance binds.
       ...nameSummary(visit.node.segment),
@@ -917,9 +934,10 @@ function closureMarks(entries: readonly MapEntry[], root: Closures): Map<MapEntr
 
 /**
  * The compact marks that follow a name: a lock, freeze or seal that begins or
- * ends there, 📋 abstract, ❗ required, 🔁 a recursive directory, and for any
- * other pattern the fewest matches that must exist. The legend under the map
- * explains the ones a document uses. docs/cli/build/README.MD "Marks".
+ * ends there, 📋 abstract, 🔁 a recursive directory, 🔙 a way back, and for
+ * any other pattern the fewest matches that must exist. A named entry needs
+ * no mark: it must exist unless its suffix says `optional`. The legend under
+ * the map explains the ones a document uses. docs/cli/build/README.MD "Marks".
  */
 export function entryMarks(entry: MapEntry, closures: readonly string[] = []): string {
   const { dynamic } = entry.segment;
@@ -927,7 +945,6 @@ export function entryMarks(entry: MapEntry, closures: readonly string[] = []): s
   const symbols = [
     ...closures,
     ...(entry.abstract === true ? ["📋"] : []),
-    ...(!dynamic && entry.required === true ? ["❗"] : []),
     ...(recursive ? ["🔁"] : []),
     ...(entry.wayBack === true ? ["🔙"] : []),
   ].join("");
@@ -936,7 +953,7 @@ export function entryMarks(entry: MapEntry, closures: readonly string[] = []): s
   return [symbols, count].filter((piece) => piece !== "").join(" ");
 }
 
-/** Annotations that need words: an instance's or a named level's contract, a literal name, a back-reference. */
+/** Annotations that need words: an instance's or a named level's contract, a literal name, a back-reference, a declared optional. */
 function suffixes(entry: MapEntry): string[] {
   const marks: string[] = [];
   const { segment } = entry;
@@ -951,6 +968,7 @@ function suffixes(entry: MapEntry): string[] {
   for (const held of entry.wayBack === true ? [] : backrefNames(segment)) {
     marks.push(`{${held}} repeats what [${held}] matched`);
   }
+  if (entry.optional === true) marks.push("optional");
 
   return marks;
 }
@@ -972,7 +990,8 @@ const parentOf = (path: string): string => {
  */
 /**
  * Columns a line occupies in a monospace font: an emoji mark takes two,
- * whether JavaScript counts it as one code unit (❗) or two (🔒, 📋).
+ * whether JavaScript counts it as one code unit (❄️ before its selector) or
+ * two (🔒, 📋).
  */
 function displayWidth(text: string): number {
   let width = 0;
@@ -2035,8 +2054,8 @@ export function marksLegend(entries: readonly MapEntry[], root: Closures = OPEN,
   if (entries.some((entry) => entry.abstract === true)) {
     sentences.push("📋 marks an abstract contract: every match must be declared in the espalier, and an undeclared one is reported.");
   }
-  if (entries.some((entry) => !entry.segment.dynamic && entry.required === true)) {
-    sentences.push("❗ marks a named file or directory that must exist; one without it may be absent.");
+  if (entries.some((entry) => entry.optional === true)) {
+    sentences.push(`A named file or directory must exist unless it is tagged ${codeSpan("(optional)")}.`);
   }
   // A recursive directory or a way back takes a few sentences each, so the
   // legend becomes a list, one mark to an item, each without "marks".

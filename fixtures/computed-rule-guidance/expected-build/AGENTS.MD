@@ -3,15 +3,15 @@
 ## Project layout
 
     ./ 🔒
-    ├─ flights/ ❗         flight operations (locked) (instance of [group]/)
+    ├─ flights/           flight operations (locked) (instance of [group]/)
     │
-    └─ [group]/ 0+         operation group (locked)
+    └─ [group]/ 0+        operation group (locked)
        │
-       ├─ {group}.json ❗  group manifest ({group} repeats what [group] matched)
+       ├─ {group}.json    group manifest ({group} repeats what [group] matched)
        │
-       └─ [module].ts 0+   shared operation (locked)
+       └─ [module].ts 0+  shared operation (locked)
 
-🔒 marks where a lock begins: what it follows is locked, and so is everything under it; changing what a locked module declares in the espalier needs explicit authorization (`espalier help locks`). ❗ marks a named file or directory that must exist; one without it may be absent. A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
+🔒 marks where a lock begins: what it follows is locked, and so is everything under it; changing what a locked module declares in the espalier needs explicit authorization (`espalier help locks`). A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
 
 ## `[group]/` — operation group (locked)
 

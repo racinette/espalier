@@ -16,15 +16,15 @@
     ├─ prefixes/
     │  ├─ prefix1-[first]/ 0+
     │  │  │
-    │  │  └─ checks.sql ❗                 first-source checks
+    │  │  └─ checks.sql                    first-source checks
     │  │
     │  ├─ prefix2-[second]/ 0+
     │  │  │
-    │  │  └─ checks.sql ❗                 second-source checks
+    │  │  └─ checks.sql                    second-source checks
     │  │
     │  └─ [name]/ 0+
     │     │
-    │     └─ world.json ❗                 a standard world
+    │     └─ world.json                    a standard world
     │
     ├─ providers/
     │  └─ [provider]/ 0+
@@ -32,11 +32,11 @@
     │     ├─ {provider}-[kind]/ 0+         ({provider} repeats what [provider]
     │     │                                matched)
     │     │  │
-    │     │  └─ checks.sql ❗              provider checks
+    │     │  └─ checks.sql                 provider checks
     │     │
     │     ├─ [name]/ 0+
     │     │  │
-    │     │  └─ world.json ❗              provider world configuration
+    │     │  └─ world.json                 provider world configuration
     │     │
     │     ├─ {provider}-test-[case].ts 0+  provider operation tests ({provider}
     │     │                                repeats what [provider] matched)
@@ -55,19 +55,19 @@
     └─ worlds/
        ├─ [name]-special-checksonly/ 0+
        │  │
-       │  └─ special.sql ❗                special arrival checks
+       │  └─ special.sql                   special arrival checks
        │
        ├─ [name]-checksonly/ 0+
        │  │
-       │  ├─ checks.sql ❗                 arrival consistency checks
+       │  ├─ checks.sql                    arrival consistency checks
        │  │
        │  └─ [note].md 0+                  check documentation
        │
        └─ [world]/ 0+
           │
-          └─ world.json ❗                 a simulation world
+          └─ world.json                    a simulation world
 
-❗ marks a named file or directory that must exist; one without it may be absent. A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
+A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
 
 ## `files/`
 

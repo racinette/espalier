@@ -34,5 +34,24 @@
   },
   "ownership": {
     "README.md": "README.md.mjs"
+  },
+  "explain": {
+    ".": {
+      "exit": 0,
+      "object": {
+        "map": [
+          { "path": "api/", "required": true },
+          { "path": "api/[segment](0..)/", "required": null },
+          { "path": "api/[segment](0..)/handler.ts", "required": true },
+          { "path": "routes/", "required": false, "optional": true },
+          { "path": "routes/[segment](0..)/", "required": null },
+          { "path": "routes/[segment](0..)/route.ts", "required": true },
+          { "path": "routes/[segment](0..)/schema.ts", "required": true },
+          { "path": "routes/index.ts", "required": true },
+          { "path": "README.md", "required": true }
+        ]
+      },
+      "human": "human/root.txt"
+    }
   }
 }

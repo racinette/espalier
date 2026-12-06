@@ -3,9 +3,7 @@
 ## Project layout
 
     .tools/
-    └─ declared.txt ❗  Declared file
-
-❗ marks a named file or directory that must exist; one without it may be absent.
+    └─ declared.txt  Declared file
 
 ## `declared.txt` — Declared file
 

@@ -5,9 +5,7 @@
 ## Project layout
 
     ./
-    └─ app/ ❗  the application routes
-
-❗ marks a named file or directory that must exist; one without it may be absent.
+    └─ app/  the application routes
 
 ## Other repository paths
 

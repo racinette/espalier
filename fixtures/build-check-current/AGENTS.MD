@@ -3,9 +3,7 @@
 ## Project layout
 
     ./
-    └─ main.ts ❗  source
-
-❗ marks a named file or directory that must exist; one without it may be absent.
+    └─ main.ts  source
 
 ## Governed elsewhere
 
