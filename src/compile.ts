@@ -489,9 +489,10 @@ export interface Espalier {
   modules: Map<string, ModuleRecord>;
   /**
    * Espalier-relative directory path to its directory metadata, with `""` for the
-   * root. Kept beside the trie rather than on it: a directory may have prose
-   * and no rules, and giving it a trie node would change what `lint` reports as
-   * declared at its parent.
+   * root. Kept beside the trie rather than on it: a placeholder directory's
+   * module speaks for every directory its node is cloned into, and locks,
+   * freezes and seals are read along authored paths. A static directory with
+   * a module also has a node of its own. docs/MATCHING.MD "Node kinds".
    */
   nodes: Map<string, NodeDoc>;
   /** Every declared instance and named level of a recursive contract, by rule-tree path. */
@@ -1063,7 +1064,19 @@ function checkSiblings(node: TrieNode, at: string): void {
   }
 }
 
-export async function compile(root: string, espalierRoot: string, skip: string[], config: Config): Promise<Espalier> {
+/** How `compile` reads a rule tree it did not write. */
+export interface CompileOptions {
+  /**
+   * The tree is a base revision, which may predate a directory module
+   * declaring its directory: a placeholder directory's module that nothing
+   * reads, and a static directory's module that writes a directory another
+   * way, are read as they were then, with no effect, rather than refused.
+   * docs/LOCKS.MD "Checking against a base revision".
+   */
+  predatesDeclaringModules?: boolean;
+}
+
+export async function compile(root: string, espalierRoot: string, skip: string[], config: Config, options: CompileOptions = {}): Promise<Espalier> {
   const absolute = path.join(root, espalierRoot);
   const trie = emptyNode("", parseSegment("", "the espalier root"));
   const constraints: Constraint[] = [];
@@ -1299,6 +1312,7 @@ export async function compile(root: string, espalierRoot: string, skip: string[]
     });
   }
 
+  declareDescribedDirectories(trie, nodes, directories, options.predatesDeclaringModules === true);
   const ways = planWayBacks(trie, nodes);
   checkRecursiveDirectories(trie, nodes, ways);
   checkDirectoryReferences(nodes, ways);
@@ -1325,6 +1339,7 @@ export async function compile(root: string, espalierRoot: string, skip: string[]
   validateBindings(trie, new Set());
   for (const constraint of constraints) validateSegments(constraint.directory, new Set(), constraint.modulePath);
   checkSiblings(trie, "");
+  if (options.predatesDeclaringModules !== true) checkInertDirectories(trie, nodes, ways, constraints);
 
   // Cloned inherited rules share their declaration's prose, not the context of
   // whichever concrete instance happens to be visited first.
@@ -1760,6 +1775,112 @@ function checkGroupFreezes(groupings: Grouping[]): void {
         }
       }
     }
+  }
+}
+
+/** Every segment of a rule-tree directory names one directory: none is a placeholder or a back-reference. */
+function staticPath(segments: readonly Segment[]): boolean {
+  return segments.every((segment) => !segment.dynamic && !segment.resolved && segment.recursive === null && segment.repeat !== true);
+}
+
+/**
+ * A static directory of the rule tree that holds a directory module is a
+ * directory of the layout, whatever is beneath it: a node of its own, made
+ * here, before planning, so it is planned as a directory a rule module made.
+ * A directory module with `instanceOf` is placed where its declaration is
+ * planned. A directory written two ways is the error it is for a rule module,
+ * except in a base revision that may predate this, where the module that
+ * writes it the other way declares nothing, as it did then.
+ * docs/MATCHING.MD "Node kinds".
+ */
+function declareDescribedDirectories(root: TrieNode, docs: ReadonlyMap<string, NodeDoc>, directories: Map<string, string>, predates: boolean): void {
+  for (const [at, doc] of docs) {
+    if (at === "" || doc.instanceOf !== undefined) continue;
+    const module = `${at}/${doc.source ?? NODE_DESCRIPTION}`;
+    const parts = at.split("/");
+    const segments = parts.map((part) => parseSegment(part, module));
+    if (!staticPath(segments)) continue;
+    const spellings = segments.map((_, index) => ({
+      spelled: parts.slice(0, index + 1).join("/"),
+      canonical: segments.slice(0, index + 1).map(canonicalName).join("/"),
+    }));
+    const conflict = spellings.find(({ spelled, canonical }) => (directories.get(canonical) ?? spelled) !== spelled);
+    if (conflict !== undefined) {
+      if (predates) continue;
+      const other = directories.get(conflict.canonical)!;
+      fail("duplicate_structural_rule", `${conflict.spelled}/ and ${other}/ name the same directory; quotes are not part of a name, so write it one way`, { here: conflict.spelled, there: other });
+    }
+    let node = root;
+    for (const [index, segment] of segments.entries()) {
+      directories.set(spellings[index]!.canonical, spellings[index]!.spelled);
+      const key = trieKey(segment);
+      let child = node.children.get(key);
+      if (child === undefined) {
+        child = emptyNode(parts[index]!, segment);
+        node.children.set(key, child);
+      }
+      node = child;
+    }
+    node.directory = true;
+  }
+}
+
+/**
+ * How the rule tree reaches a directory module on a path with a placeholder
+ * or a back-reference: through a directory the compiled tree has at its path,
+ * or, with none there, only through a constraint whose path passes through
+ * it, whose document then carries the module's prose. Null when nothing does.
+ * Not asked of a static directory, which a directory module declares.
+ * docs/MATCHING.MD "Node kinds".
+ */
+function placeholderReach(root: TrieNode, segments: readonly Segment[], constraints: readonly Constraint[]): "directory" | "constraint" | null {
+  const isDirectoryNode = (node: TrieNode): boolean => node.children.size > 0 || node.directory === true;
+  let node: TrieNode | undefined = root;
+  for (const segment of segments) {
+    const child: TrieNode | undefined = node?.children.get(trieKey(segment));
+    node = child !== undefined && isDirectoryNode(child) ? child : undefined;
+  }
+  if (node !== undefined) return "directory";
+  const keys = segments.map(trieKey);
+  return constraints.some((constraint) => constraint.directory.length >= keys.length && keys.every((key, index) => trieKey(constraint.directory[index]!) === key))
+    ? "constraint" : null;
+}
+
+/** The segments of a directory module's directory, or null when every one is static. */
+function placeholderSegments(at: string, doc: NodeDoc): Segment[] | null {
+  if (at === "") return null;
+  const module = `${at}/${doc.source ?? NODE_DESCRIPTION}`;
+  const segments = at.split("/").map((part) => parseSegment(part, module));
+  return staticPath(segments) ? null : segments;
+}
+
+/**
+ * The directory modules on a placeholder path that only a constraint reaches,
+ * in path order, so the outermost comes first. Their prose is placed where
+ * the constraint is. docs/cli/build/README.MD "Where files go".
+ */
+export function constraintScopedDirectories(espalier: Pick<Espalier, "root" | "nodes" | "constraints">): Array<{ at: string; prefix: string }> {
+  return [...espalier.nodes].flatMap(([at, doc]) => {
+    const segments = placeholderSegments(at, doc);
+    if (segments === null || placeholderReach(espalier.root, segments, espalier.constraints) !== "constraint") return [];
+    // The longest static prefix, as authored: the constraint's own.
+    const stop = segments.findIndex((segment) => !staticPath([segment]));
+    return [{ at, prefix: segments.slice(0, stop).map((segment) => segment.source).join("/") }];
+  }).sort((left, right) => (left.at < right.at ? -1 : left.at > right.at ? 1 : 0));
+}
+
+/**
+ * A directory module on a path with a placeholder or a back-reference that
+ * the compiled tree has no directory for, and no constraint selects in:
+ * nothing reads it, so it is refused rather than left silent. A static
+ * directory's module always has its node. docs/MATCHING.MD "Node kinds".
+ */
+function checkInertDirectories(root: TrieNode, docs: ReadonlyMap<string, NodeDoc>, ways: ReadonlySet<string>, constraints: readonly Constraint[]): void {
+  for (const [at, doc] of docs) {
+    if (ways.has(at)) continue;
+    const segments = placeholderSegments(at, doc);
+    if (segments === null || placeholderReach(root, segments, constraints) !== null) continue;
+    fail("malformed_node_description", `${at}/${doc.source ?? NODE_DESCRIPTION}: ${at}/ is a placeholder directory, and the rule tree declares nothing beneath it, so nothing reads this module; declare what the directory holds beneath it, or remove the module`);
   }
 }
 
@@ -2288,9 +2409,10 @@ function markAbstract(root: TrieNode, docs: Map<string, NodeDoc>): void {
 
 /** Compile named instances into one effective tree, keeping source rule identity. */
 function materializeInstances(root: TrieNode, docs: Map<string, NodeDoc>, steps: ReadonlyMap<string, StepDirectory>, independents: ReadonlySet<TrieNode>, levels: ReadonlyMap<string, string>): void {
-  // Directory metadata ordinarily does not declare structure. An instance does.
-  // A declaration at depth is a step, and a declared parent of a `(0..)`
-  // contract its level of depth zero, which planning has placed.
+  // A static directory's module has declared its directory already. An
+  // instance's is placed here. A declaration at depth is a step, and a
+  // declared parent of a `(0..)` contract its level of depth zero, which
+  // planning has placed.
   for (const [at, doc] of docs) {
     if (!doc.instanceOf || steps.has(at) || levels.has(at)) continue;
     let node = root;

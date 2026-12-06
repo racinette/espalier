@@ -119,8 +119,12 @@ It runs once per declaration during compilation, before lint workers start.
 `fold = true` folds the subtree's documents into its ancestor; `abstract` is
 described below.
 Keep structural exports stable;
-compute prose from explicit inputs. Leave the module out when it has nothing
-to say and declares no instance or abstract contract.
+compute prose from explicit inputs. In a static directory the module also
+declares the directory, so the layout shows it even with nothing beneath it;
+what the directory may hold is still only what rule files beneath it declare.
+In a placeholder directory it declares nothing, and one with nothing beneath
+it is refused. Leave the module out when it has nothing to say and declares
+no instance or abstract contract.
 
 **A structural rule file names the repository file it governs, with `.mjs`
 appended.** The name can be literal, such as `main.ts.mjs`, or contain a

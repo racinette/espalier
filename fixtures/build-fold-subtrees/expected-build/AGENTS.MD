@@ -5,6 +5,8 @@ Root guidance.
 ## Project layout
 
     ./
+    ├─ audits/
+    │
     ├─ other/         independent code
     │
     ├─ src/           application code

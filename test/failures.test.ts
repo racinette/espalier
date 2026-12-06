@@ -392,6 +392,17 @@ const cases: Case[] = [
     espalier: { "src/a.ts.mjs": INERT, "'src'/b.ts.mjs": INERT },
   },
   {
+    what: "one directory written two ways, by its directory module and by a rule module",
+    code: "duplicate_structural_rule",
+    espalier: { "src/a.ts.mjs": INERT, "'src'/ESPALIER.mjs": "export const description = \"the source\";\n" },
+    message: /'src'\/ and src\/ name the same directory/,
+  },
+  {
+    what: "one directory written two ways, by two directory modules",
+    code: "duplicate_structural_rule",
+    espalier: { "docs/notes/ESPALIER.mjs": "export const description = \"notes\";\n", "'docs'/ESPALIER.mjs": "export const description = \"documents\";\n" },
+  },
+  {
     what: "abstract that is not a boolean",
     code: "module_invalid_export",
     espalier: { "src/[name].ts.mjs": `${INERT}export const abstract = "yes";\n` },
@@ -415,6 +426,24 @@ const cases: Case[] = [
     what: "abstract on a dynamic directory that declares nothing",
     code: "malformed_node_description",
     espalier: { "[area]/ESPALIER.mjs": "export const abstract = true;\n", "main.ts.mjs": INERT },
+  },
+  {
+    what: "a directory module for a placeholder directory beneath which nothing is declared",
+    code: "malformed_node_description",
+    espalier: { "[area]/ESPALIER.mjs": "export const guidance = `Each area.`;\n", "main.ts.mjs": INERT },
+    message: /\[area\]\/ESPALIER\.mjs: \[area\]\/ is a placeholder directory, and the rule tree declares nothing beneath it/,
+  },
+  {
+    what: "a directory module for a static name beneath a placeholder, with nothing declared beneath it",
+    code: "malformed_node_description",
+    espalier: { "[area]/docs/ESPALIER.mjs": "export const guidance = `The area's documents.`;\n", "[area]/main.ts.mjs": INERT },
+    message: /\[area\]\/docs\/ is a placeholder directory/,
+  },
+  {
+    what: "a directory module for a back-reference directory beneath which nothing is declared",
+    code: "malformed_node_description",
+    espalier: { "[area]/{area}/ESPALIER.mjs": "export const guidance = `The area again.`;\n", "[area]/main.ts.mjs": INERT },
+    message: /\[area\]\/\{area\}\/ is a placeholder directory/,
   },
   {
     what: "abstract on the espalier root",

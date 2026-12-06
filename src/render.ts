@@ -5,7 +5,7 @@
 // disk — a renderer that could read a file could produce output that depends
 // on something other than the espalier.
 
-import { LEGACY_NODE_DESCRIPTION, NODE_DESCRIPTION, directoryFrozen, directoryLock, directorySealed, groupingAbstract, rootGrouping, type Constraint, type Espalier, type GroupInstance, type LoadedModule, type NodeDoc, type StructuralRule, type TrieNode } from "./compile.js";
+import { LEGACY_NODE_DESCRIPTION, NODE_DESCRIPTION, constraintScopedDirectories, directoryFrozen, directoryLock, directorySealed, groupingAbstract, rootGrouping, type Constraint, type Espalier, type GroupInstance, type LoadedModule, type NodeDoc, type StructuralRule, type TrieNode } from "./compile.js";
 import path from "node:path";
 import { PROVENANCE } from "./files.js";
 import { CASE_STYLES, bindSegment, literalLooking, optionalCaptureNames, segmentName, specificity, matchSegment, unquote, type CaptureValue, type CaseStyle, backrefNames, isStrictSubset, type Part, type Segment } from "./pattern.js";
@@ -507,6 +507,16 @@ export function plan(espalier: Espalier): Placement[] {
     if (!point.constraints.some((other) => other.modulePath === constraint.modulePath)) {
       point.constraints.push(constraint);
     }
+  }
+
+  // A placeholder directory only a constraint reaches has no row, and its
+  // prose goes where that constraint goes: the longest static prefix, which
+  // the two share, since the directory's path is the start of the
+  // constraint's. Outermost first. docs/cli/build/README.MD "Where files go".
+  for (const { at, prefix } of constraintScopedDirectories(espalier)) {
+    const doc = espalier.nodes.get(at)!;
+    if (doc.description === null && doc.body === "" && doc.referenceImplementation === undefined) continue;
+    ensure(prefix, null).sections.push({ kind: "directory", at, doc });
   }
 
   // An intermediate directory whose content all lives deeper produces no file.

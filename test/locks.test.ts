@@ -538,3 +538,62 @@ test("the base's rule modules import a package installed above the project as we
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+// Before a directory module declared its directory, a placeholder directory's
+// module that nothing read, and a static directory's module that wrote a
+// directory another way, had no effect. A change that removes one is checked
+// against a base that still holds it.
+test("a base from before directory modules declared their directories is read as it was written", async () => {
+  const MAIN = { "espalier/main.ts.mjs": RULE, "main.ts": "" };
+  // A placeholder directory's module with nothing beneath it.
+  assert.deepEqual(await compare({ ...MAIN, "espalier/[area]/ESPALIER.mjs": "export const guidance = `Each area.`;\n" }, (_put, remove) => {
+    remove("espalier/[area]");
+  }), []);
+  // A directory written two ways, by a directory module and a rule module.
+  const spelled = { "espalier/src/a.ts.mjs": RULE, "src/a.ts": "", "espalier/'src'/ESPALIER.mjs": 'export const description = "the source";\n' };
+  assert.deepEqual(await compare(spelled, (put, remove) => {
+    remove("espalier/'src'");
+    put("espalier/src/ESPALIER.mjs", 'export const description = "the source";\n');
+  }), []);
+  // And by two directory modules.
+  const notes = { ...MAIN, "espalier/'docs'/ESPALIER.mjs": 'export const description = "documents";\n', "espalier/docs/notes/ESPALIER.mjs": 'export const description = "notes";\n' };
+  assert.deepEqual(await compare(notes, (put, remove) => {
+    remove("espalier/'docs'");
+    put("espalier/docs/ESPALIER.mjs", 'export const description = "documents";\n');
+  }), []);
+  // The head that keeps one is still refused, as its own failure.
+  await assert.rejects(compare({ ...MAIN, "espalier/[area]/ESPALIER.mjs": "export const guidance = `Each area.`;\n" }, (put) => {
+    put("main.ts", "// edited\n");
+  }), { code: "malformed_node_description" });
+  await assert.rejects(compare(spelled, (put) => {
+    put("src/a.ts", "// edited\n");
+  }), { code: "duplicate_structural_rule" });
+});
+
+// A static directory that only its directory module describes is declared on
+// both sides, since the installed espalier reads both, so its locks, freezes
+// and seals compare as any directory's do.
+test("a directory only its directory module declares keeps its lock, freeze and seal against a base", async () => {
+  const vendor = {
+    "espalier/main.ts.mjs": RULE,
+    "main.ts": "",
+    "espalier/vendor/ESPALIER.mjs": 'export const description = "vendored"; export const locked = true; export const frozen = true; export const sealed = true;\n',
+    "vendor/a.txt": "a\n",
+  };
+  assert.deepEqual(await compare(vendor, (put) => {
+    put("main.ts", "// edited\n");
+  }), []);
+  assert.deepEqual(await compare(vendor, (put) => {
+    put("espalier/vendor/[file].txt.mjs", RULE);
+  }), ["locked_directory_changed espalier/vendor/[file].txt.mjs"]);
+  // Nothing owns vendor/a.txt: a seal holds every file beneath it, owned or
+  // not, and a freeze only the files something owns, as in any directory.
+  assert.deepEqual(await compare(vendor, (put) => {
+    put("vendor/a.txt", "b\n");
+    put("vendor/b.txt", "b\n");
+  }), ["sealed_collection_changed vendor/b.txt"]);
+  assert.deepEqual(await compare({ ...vendor, "espalier/vendor/[file].txt.mjs": RULE }, (put) => {
+    put("vendor/a.txt", "b\n");
+    put("vendor/b.txt", "b\n");
+  }), ["frozen_file_changed vendor/a.txt", "sealed_collection_changed vendor/b.txt"]);
+});

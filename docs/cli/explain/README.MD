@@ -132,6 +132,8 @@ A component used by exactly one screen belongs beside that screen instead.
 
 That matters more than it looks. The tempting alternative is to phrase it a second way here — "`[button]` matches one filename segment. Zero or more may exist." — which is the same fact in different words from a different code path, and two code paths stating one fact is a promise to drift. `explain` is the direct query and `build` is the written form of the same answer; if they can disagree, the tool has lost the property it exists to provide.
 
+A static directory that only its [directory module](../../MATCHING.MD#node-kinds) declares is answered here too, with its description and prose, an empty map and no rules: it is a directory of the layout that declares nothing beneath it. It exits `1`, since the prefix holds no declaration.
+
 A child espalier inside the subtree is named, for the reason the generated document names it: the closed-set sentence is absolute, and a boundary a reader can see has to be one the answer accounts for. Names and nothing else, and the same closing sentence — see [build](../build/README.MD#governed-elsewhere).
 
 ### A prefix the espalier does not recognize
@@ -533,7 +535,7 @@ A constraint is listed under a prefix when its static prefix and the queried pre
 | | |
 |---|---|
 | `0` | the path is declared, or the prefix contains declarations |
-| `1` | the path is not declared |
+| `1` | the path is not declared, or the prefix contains none |
 | `2` | operational failure |
 
 A path espalier does not govern exits `1`. Ignored is not declared — the espalier says nothing about it, which is the same answer as for a path it never described, arrived at by a different route. The route is in `ignoredBy`, for anyone who needs to tell the two apart.

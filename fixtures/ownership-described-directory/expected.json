@@ -1,0 +1,49 @@
+{
+  "exit": 1,
+  "issues": [
+    {
+      "path": "packages/legacy/index.ts",
+      "code": "unexpected_path",
+      "severity": "error",
+      "rule": null,
+      "metadata": { "recognized": "packages/legacy", "declared": [] }
+    },
+    {
+      "path": "tools/lint/run.ts",
+      "code": "unexpected_path",
+      "severity": "error",
+      "rule": null,
+      "metadata": { "recognized": null }
+    }
+  ],
+  "ownership": {
+    "packages/api/index.ts": "packages/[package]/index.ts.mjs",
+    "packages/legacy/index.ts": null,
+    "tools/lint/run.ts": null
+  },
+  "explain": {
+    "packages/legacy/": {
+      "exit": 1,
+      "object": {
+        "kind": "explanation",
+        "prefix": "packages/legacy/",
+        "description": "the package being retired",
+        "body": "Nothing new goes into the retired package.",
+        "rules": [],
+        "map": []
+      }
+    }
+  },
+  "again": {
+    "apply": "after",
+    "exit": 1,
+    "issues": [
+      {
+        "path": "tools/lint/run.ts",
+        "code": "unexpected_path",
+        "severity": "error",
+        "rule": null
+      }
+    ]
+  }
+}

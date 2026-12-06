@@ -323,8 +323,13 @@ entries, such as build output a package imports by its own name, are linked
 into them, so the base's rule modules import what the head's would. Both
 sides are read by the installed espalier, and a base that still sets a
 removed key, `pin`, `version`, `build.guidanceMode` or `build.inline`, is read
-without it. A base that sets `build.guidanceMode` predates locks, so the
-change that adds them is a `lock_changed`. Anything that keeps the base from being
+without it. A base may also predate a directory module
+[declaring its directory](MATCHING.MD#node-kinds): a placeholder directory's
+module that nothing reads, and a static directory's module that writes a
+directory another way, such as `'src'/` beside `src/`, are read there as they
+were then, with no effect, so the change that removes one is checked. A
+base that sets `build.guidanceMode` predates locks, so the change that adds
+them is a `lock_changed`. Anything that keeps the base from being
 read stops the run with `base_unreadable`: no git, a revision that is not
 there, or a module that the installed version cannot load. A base with no configuration has no locks, frozen
 files or seals, and nothing is reported.

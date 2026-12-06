@@ -1,0 +1,51 @@
+{
+  "exit": 0,
+  "issues": [],
+  "explain": {
+    "packages/": {
+      "exit": 1,
+      "object": {
+        "kind": "explanation",
+        "prefix": "packages/",
+        "description": "the published packages",
+        "body": "Each package here is an espalier of its own, and is released on its own schedule.",
+        "rules": [],
+        "map": [],
+        "governed": ["api/"],
+        "constraints": []
+      }
+    },
+    "notes/": {
+      "exit": 1,
+      "object": {
+        "kind": "explanation",
+        "prefix": "notes/",
+        "description": "design notes",
+        "body": "Notes are written for the people who maintain the application, not for its users.",
+        "rules": [],
+        "map": []
+      }
+    }
+  },
+  "again": {
+    "apply": "after",
+    "exit": 1,
+    "issues": [
+      {
+        "path": "packages/stray.txt",
+        "code": "unexpected_path",
+        "severity": "error",
+        "rule": null,
+        "metadata": { "recognized": "packages" }
+      }
+    ]
+  },
+  "build": {
+    "exit": 0,
+    "report": [
+      { "kind": "written", "path": "AGENTS.MD", "espalier": null },
+      { "kind": "written", "path": "packages/AGENTS.MD", "espalier": null },
+      { "kind": "written", "path": "packages/api/AGENTS.MD", "espalier": "packages/api" }
+    ]
+  }
+}

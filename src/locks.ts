@@ -115,7 +115,9 @@ export async function loadBase(root: string, revision: string): Promise<Base | n
 
     let repository: Repository;
     try {
-      repository = await openConfig(loadConfig(undefined, mirror, { ignoreRemoved: true }));
+      // A base may predate a removed key or a directory module declaring its
+      // directory, and is read as it was written. docs/LOCKS.MD.
+      repository = await openConfig(loadConfig(undefined, mirror, { ignoreRemoved: true }), { predatesDeclaringModules: true });
     } catch (cause) {
       // Said as the base's failure, so it is not mistaken for one in the change.
       if (!(cause instanceof OperationalError)) throw cause;

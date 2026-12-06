@@ -8,6 +8,7 @@ import { findChildren } from "./children.js";
 import {
   compile,
   NODE_DESCRIPTION,
+  type CompileOptions,
   type Constraint,
   type Espalier,
   type StructuralRule,
@@ -230,10 +231,10 @@ function readNestedIgnoreFile(root: string, entry: string): string[] {
   }
 }
 
-export async function openConfig(config: Config): Promise<Repository> {
+export async function openConfig(config: Config, options: CompileOptions = {}): Promise<Repository> {
   const session = startImplementations(config.root, config.espalierRoot, config.addons);
   let espalier: Espalier;
-  try { espalier = await compile(config.root, config.espalierRoot, config.skip, config); }
+  try { espalier = await compile(config.root, config.espalierRoot, config.skip, config, options); }
   finally { session.close(); }
 
   // External ignore files define the repository presented to Espalier.

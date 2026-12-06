@@ -574,7 +574,12 @@ scoping rule: a scoped lint that reaches one member runs the whole group.
 
 `ESPALIER.mjs` describes its containing directory. It does not export `lint`,
 `template`, or `minMatches`; its `guidance` describes the directory, not a
-file. Its exports are:
+file. In a static directory it also declares the directory, which then has a
+row in the layout, a place for its prose and an answer from `explain` even
+with nothing beneath it; what the directory may hold is still declared by what
+is beneath it. In a placeholder directory it declares nothing by itself, and
+one that nothing else in the rule tree reads is `malformed_node_description`.
+See [Node kinds](MATCHING.MD#node-kinds). Its exports are:
 
 | Export | Default | Meaning |
 |---|---|---|

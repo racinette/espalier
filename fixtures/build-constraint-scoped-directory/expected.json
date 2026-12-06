@@ -1,0 +1,26 @@
+{
+  "exit": 0,
+  "issues": [],
+  "explain": {
+    "tools/lint/": {
+      "exit": 1,
+      "object": {
+        "kind": "explanation",
+        "path": "tools/lint/",
+        "rule": null,
+        "recognized": null,
+        "declared": [],
+        "constraints": []
+      }
+    }
+  },
+  "build": {
+    "exit": 0,
+    "report": [
+      { "kind": "written", "path": "AGENTS.MD", "espalier": null },
+      { "kind": "written", "path": "a/AGENTS.MD", "espalier": null },
+      { "kind": "written", "path": "quiet/AGENTS.MD", "espalier": null },
+      { "kind": "written", "path": "tools/AGENTS.MD", "espalier": null }
+    ]
+  }
+}

@@ -47,6 +47,37 @@ The full list, including `instanceOf` and `abstract`, is in
 into the nearest enclosing generated document. It changes placement only.
 See [Named instances](#named-instances) for context and inheritance.
 
+**A directory module declares its directory.** The tree's directories come
+from what the rule tree holds: every directory on the path of a structural
+rule module or of a declaration, such as a [named instance](#named-instances)
+or a [way back](#leading-back-to-the-contract), and every static directory
+that holds an `ESPALIER.mjs`. A constraint's path adds none, so a directory
+that holds only constraints is a selection scope and not a directory of the
+layout, unless a directory module declares it. A static directory is one whose
+path has no placeholder and no back-reference; a [quoted name](#literal-names)
+such as `'[slug]'` is static. Such a directory is a directory of the layout
+whatever is beneath it: it has a row in the project layout with its
+description, its `guidance` is rendered where
+[build placement](cli/build/README.MD#where-files-go) puts it, and `explain`
+recognizes it. It is static in [ownership](#ownership) too, so beside
+`[package]/` a `legacy/` described only by its directory module owns
+`legacy/`, and `instanceOf` is how it follows `[package]/` instead. What the
+directory may hold is still declared only by what is beneath it: with nothing
+beneath it, every file in it is `unexpected_path`, and it is not required to
+exist (see [What must exist](#what-must-exist)).
+
+A directory module in a placeholder directory, one whose path has a
+placeholder or a back-reference, does not declare its directory, because a
+directory there would claim every name its pattern matches. It is read
+through what else the rule tree holds there: a structural rule module or a way
+back beneath it, a constraint whose path passes through it, or a named
+instance that names it as its contract. Where only a constraint reaches it,
+the directory has no row and the walk does not recognize it, and its prose is
+rendered beside that constraint, in the document the constraint's
+[placement](cli/build/README.MD#where-files-go) gives it. A directory module
+there with none of these is read by nothing, and is
+`malformed_node_description`.
+
 `ESPALIER.mjs` is reserved. `ESPALIER.mjs.mjs` governs a repository file
 named `ESPALIER.mjs`. Legacy `ESPALIER.MD` remains accepted as migration input;
 both directory formats in the same directory are rejected.
@@ -622,7 +653,7 @@ External ignore files, `.espalierignore` and `skip` use gitignore syntax.
 Every governed file must be owned by **exactly one** structural rule. An unowned
 file is a violation, not a second kind of valid ownership.
 
-Structural rules compile into a trie, one node per path segment. Matching walks the trie segment by segment, and at each level a more specific node wins:
+Structural rules compile into a trie, one node per path segment, together with every static directory that holds a [directory module](#node-kinds). Matching walks the trie segment by segment, and at each level a more specific node wins:
 
 ```text
 static  >  resolved  >  bound  >  dynamic
@@ -845,7 +876,12 @@ an explicit rule whenever it is present.
 **Ordinary directories derive requiredness from their contents.** Named directory
 instances are required themselves, even when their inherited contents are optional.
 An instance with `optional = true` may be absent; its required contents apply
-when it exists.
+when it exists. A static directory that a directory module declares with
+nothing beneath it is an ordinary directory that requires nothing: it may be
+absent, and while it holds only ignored files or a child espalier nothing is
+reported about it. `optional` on
+its module is `malformed_node_description`, as on every directory module
+without `instanceOf`.
 
 **Constraints require nothing.** They describe how matching files are written. They never make a file mandatory.
 
@@ -1333,6 +1369,8 @@ clients
 `components/Modal.tsx` in an espalier that declares only `components/buttons/` reaches `components` and stops. What is declared there is the directory `buttons/` — true, useful, and not a claim about where a modal belongs.
 
 `backend/orders/handler.ts` in an espalier that declares no `backend/` reaches the root and recognizes nothing. Then there is nothing to report beyond the violation itself.
+
+A directory that only its [directory module](#node-kinds) declares is recognized like any other. With `espalier/packages/ESPALIER.mjs` and nothing beneath it, `packages/stray.txt` reaches `packages`, where nothing is declared.
 
 Beneath a [recursive directory](#recursive-directories) the steps are one
 node. `routes/markets/notes.md` under `routes/[segment]+/` reaches the

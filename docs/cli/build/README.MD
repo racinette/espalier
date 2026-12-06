@@ -60,6 +60,19 @@ guidance stays at the static prefix; `fold` may move it upward. See
 
 Constraints are not a special case. A recursive placeholder is just a dynamic segment that truncates the prefix.
 
+A directory module's prose belongs to its directory. In a static directory it
+is placed there, as for a rule placed at that directory, even when nothing is
+declared beneath it: `packages/ESPALIER.mjs` alone gives `packages/` a
+document of its own, or a section where `fold` moves it. In a placeholder
+directory it is placed at the longest static prefix, under the directory's
+own heading. That holds too for a placeholder directory that only a
+constraint reaches, such as `tools/[tool]/` with nothing beneath it but
+`tools/[tool]/[...path]/no-imports.ts.mjs`: the directory has no row, and its
+section goes to `tools/`, where the constraint goes, before the constraint
+sections. Each such directory on one constraint's path has its own section,
+the outermost first, and one whose module carries no `description`,
+`guidance` or `referenceImplementation` has none.
+
 ## What each file contains
 
 **A local map** — its first row names the directory this document describes,
@@ -94,7 +107,7 @@ The root file additionally carries the project preamble.
 
 ## Generation
 
-1. Walk the static spine from the root, stopping at the first dynamic segment. Those are the placement points.
+1. Walk the static spine from the root, stopping at the first dynamic segment. Those are the placement points. A static directory that holds an `ESPALIER.mjs` is on the spine whatever is beneath it, since its [directory module declares it](../../MATCHING.MD#node-kinds).
 2. Assign every rule to the longest static prefix of its directory path.
 3. Drop placement points with no assigned rules and no `ESPALIER.mjs` — an intermediate directory whose content all lives deeper produces no file, and the map above it stays expanded through that directory. Each Espalier's root is never dropped: it anchors that Espalier's guidance. With operational guidance enabled, the outer root carries the introduction and development loop, while nested roots carry their governance boundary and local architecture policy.
 4. Fold each directory marked `fold = true`, and every placement beneath it, into the nearest surviving ancestor. The root always survives. Descendant flags cannot reopen a folded subtree.
@@ -253,6 +266,11 @@ this map, so its guide row carries no child-depth bar. A `└─` with nothing a
 it is a corner with no line to turn.
 
 **Text starts at one column across the whole map:** two spaces after the longest rendered line, counting the branch characters and the marks and not the four spaces of the code block, which are added to every line afterwards and so cannot change the alignment. A mark is two columns wide, as a terminal draws it. Text too long for the remaining width wraps into that column and hangs there, under the branch characters of its own line.
+
+Every directory of the layout has a row, including a static directory that
+only its directory module declares, which is drawn with its description and
+nothing beneath it. A directory that holds only constraints has no row unless
+a directory module declares it.
 
 A name is followed by its marks, and a line's text is the node's description, then its suffixes in parentheses. A file's description is the rule module's `description`; a directory's is the `description` in its `ESPALIER.mjs` exports. A node with neither a description nor a suffix gets no text rather than a blank column.
 
