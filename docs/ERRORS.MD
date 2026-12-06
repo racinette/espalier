@@ -17,6 +17,9 @@ in [LOCKS.MD](LOCKS.MD#checking-against-a-base-revision): `locked_module_changed
 `frozen_file_changed` and `sealed_collection_changed`.
 One more, `guard_in_place`, is a warning that a module still carries a guard,
 documented in [cli/guard/README.MD](cli/guard/README.MD#one-guard-at-a-time).
+Two more, `malformed_ignore` and `unused_ignore`, are warnings about markers
+that ignore a warning at the site, documented in
+[cli/lint/README.MD](cli/lint/README.MD#ignoring-a-warning).
 
 Codes emitted by rule modules are free-form strings chosen by their authors. `espalier` neither validates nor namespaces them. Everything below is `espalier`'s own.
 

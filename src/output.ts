@@ -35,6 +35,11 @@ export interface Issue {
    * one the command loaded. docs/cli/lint/README.MD "Nested espaliers".
    */
   espalier?: string | null;
+  /**
+   * Present only when a marker in the file ignored it: the marker's reason and
+   * line. docs/cli/lint/README.MD "Ignoring a warning".
+   */
+  ignored?: { reason: string; line: number };
   /** Not reported; carried so the human formatter can show it. */
   description?: string | null;
   referenceImplementation?: string | null;
@@ -142,6 +147,7 @@ function serialize(issue: Issue): string {
     column: issue.column,
     metadata: issue.metadata,
     guidance: issue.guidance,
+    ...(issue.ignored === undefined ? {} : { ignored: issue.ignored }),
   });
 }
 
@@ -355,8 +361,11 @@ class HumanReporter implements Reporter {
 
     // Grouping by path is inherently a buffering operation, which is a
     // formatter's business rather than the runner's.
+    // An ignored issue is counted, never shown: the marker beside it in the
+    // file is where its reason is read.
+    const shown = this.issues.filter((issue) => issue.ignored === undefined);
     const grouped = new Map<string, Issue[]>();
-    for (const issue of this.issues) {
+    for (const issue of shown) {
       const bucket = grouped.get(issue.path);
       if (bucket === undefined) grouped.set(issue.path, [issue]);
       else bucket.push(issue);
@@ -408,12 +417,15 @@ class HumanReporter implements Reporter {
     }
 
     const counts = { error: 0, warning: 0, info: 0 };
-    for (const issue of this.issues) counts[issue.severity] += 1;
+    for (const issue of shown) counts[issue.severity] += 1;
+    const ignored = this.issues.length - shown.length;
 
-    const summary = (["error", "warning", "info"] as const)
-      .filter((severity) => counts[severity] > 0)
-      .map((severity) => `${counts[severity]} ${severity}${counts[severity] === 1 ? "" : "s"}`)
-      .join(", ");
+    const summary = [
+      ...(["error", "warning", "info"] as const)
+        .filter((severity) => counts[severity] > 0)
+        .map((severity) => `${counts[severity]} ${severity}${counts[severity] === 1 ? "" : "s"}`),
+      ...(ignored > 0 ? [`${ignored} ignored`] : []),
+    ].join(", ");
 
     this.destination.write(`\n${summary === "" ? "no issues" : summary}\n`);
     for (const warning of this.warnings) this.destination.write(`${warning}\n`);

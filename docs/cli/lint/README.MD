@@ -31,7 +31,7 @@ espalier lint [paths...]
 3. **Resolve ownership.** Each file gets exactly one structural owner, or none. Files with no owner report `unexpected_path` and are otherwise left alone. A match of an abstract contract that no instance declares reports `undeclared_instance`. Required named leaves with no file report `missing_required_file`; absent required named directory instances report `missing_required_directory`; collections below their minimum report `missing_required_match`. See [MATCHING.MD](../../MATCHING.MD).
 4. **Prepare execution.** Capture governed source contents, await addon preparation, and initialize all participating workers.
 5. **Run rules.** For every owned file: its inherited structural checks and local `lint`, plus each per-file constraint whose directory pattern and selector admit it. Run each aggregate once over its complete selected group, or, beneath a recursive directory, once per instance over that instance's selected files, and each grouping of a dynamic rule once per group of files sharing its `by` captures in one directory.
-6. **Report and clean up.** Report distinct issues from each invocation as they arrive, then dispose worker-local addons.
+6. **Report and clean up.** Dispose worker-local addons, apply the ignore markers in governed files to the distinct issues every invocation reported, and report them. See [Ignoring a warning](#ignoring-a-warning).
 
 Rules execute independently and in unspecified order. A rule may read any governed file through `read` and list governed files through `files`, but must not depend on another rule having run. Helpers and addons receive repository contents from those functions. Shared analysis may reuse identical inputs when answers remain independent of previous calls. See [TYPES.MD](../../TYPES.MD#execution).
 
@@ -159,8 +159,9 @@ One file and its applicable structural/per-file rules form a job. Each aggregate
 is one job containing its complete selected match set, and so is each group of
 a grouping. Free workers take the next
 job from the queue. Rules and their context API remain unchanged; rules must not
-rely on worker assignment or invocation order. Findings are reported centrally
-as they arrive. Findings, including metadata, must support structured cloning
+rely on worker assignment or invocation order. Findings are collected centrally
+as they arrive and reported once the project's checks have finished, because
+whether a marker ignores one is only known then. Findings, including metadata, must support structured cloning
 to cross the worker boundary. The issue set is independent of the worker count; stream order
 is unspecified. Duplicate suppression remains local to each invocation.
 
@@ -214,6 +215,7 @@ call, plus what the runner knows:
 | `line`, `column` | 1-based, or `null` |
 | `metadata` | arbitrary structured data from the rule |
 | `guidance` | the module's `guidance` body, or the grouping's |
+| `ignored` | `{ "reason": string, "line": number }`: the reason and line of the marker that ignored it; present only on an ignored issue. See [Ignoring a warning](#ignoring-a-warning) |
 
 Human output uses the rendered description in rule headings. The JavaScript
 API also exposes `description` and `referenceImplementation` on its `Issue`
@@ -246,7 +248,7 @@ when the conclusion belongs to the group.
 
 ### Built-in issues
 
-These codes come from matching rather than from a rule module. Their `rule` is `null` and their severity is fixed at `error`; the "severity is decided by the rule" principle does not apply where no rule exists to decide.
+These codes come from espalier rather than from a rule module. Their `rule` is `null` and their severity is fixed by espalier; the "severity is decided by the rule" principle does not apply where no rule exists to decide. The ones from matching, below, are errors. `guard_in_place`, [`malformed_ignore` and `unused_ignore`](#ignoring-a-warning) are warnings.
 
 `unexpected_path` — no structural rule owns this file.
 
@@ -293,6 +295,104 @@ with `metadata.group` and the group's `metadata.captures`. See
 }
 ```
 
+## Ignoring a warning
+
+A warning or info a rule reported can be ignored where it is reported, by a
+marker written in the file the issue is attached to, with the reason it does
+not apply. An error cannot be ignored. Espalier does not parse languages, so
+a marker is recognized as plain text anywhere on a line, inside whatever
+comment the file's language uses:
+
+| Marker | Ignores an issue with that code |
+|---|---|
+| `espalier-ignore: code (reason)` | reported on the marker's line |
+| `espalier-ignore-next-line: code (reason)` | reported on the line below the marker |
+| `espalier-ignore-file: code (reason)` | reported on the file without a line (`line` is `null`) |
+
+```ts
+const legacy = fetchAll(); // espalier-ignore: unbatched_fetch (the old client batches internally)
+```
+
+```md
+<!-- espalier-ignore-file: missing_summary (a stub page the release fills in) -->
+```
+
+**The grammar.** The marker's name is followed immediately by a colon, and
+is not the end of a longer word: `xespalier-ignore:` is no marker. Then come
+one or more codes separated by commas, each a single word, and the reason in
+parentheses. The reason is mandatory and must not be empty; it runs to the
+parenthesis that balances its opening one, so it may hold parentheses of its
+own, and text after it, such as a comment's closing `-->` or `*/`, is not
+part of the marker. A code listed twice counts once. A line may hold several
+markers; each runs until the next one. Lines end at a line feed, and a
+carriage return before it is not part of the line.
+
+**What can be ignored.** Only an issue a rule module emitted, with severity
+`warning` or `info`, whose code the marker names, at the site the marker
+covers. The file form covers only issues with no line: a warning reported on
+line 12 needs a marker on line 12 or 11, even in a file that carries a file
+marker for the same code. An error is never ignored, so a rule author who
+must not be overruled at the site reports an error. A built-in issue is never
+ignored either, with the one exception below.
+
+**What is ignored still counts as reported.** An ignored issue does not
+appear in `human` output and does not count as a warning or an info, but the
+summary line states how many were ignored: `1 error, 2 warnings, 3 ignored`,
+or only `3 ignored` when nothing else was reported. `jsonl` and the API still
+carry it, as an issue with an `ignored` field holding the marker's reason and
+line, so the reasons can be collected and reviewed. Exit codes are unchanged,
+since they depend on errors alone.
+
+**Where markers work.** A marker works only in a file the espalier governs,
+because `lint` reads markers from the snapshot of governed files it already
+holds, and reads no other file for them. That leaves gaps, accepted rather
+than worked around:
+
+- an issue attached to a directory, to a path that does not exist, or to a
+  file the espalier does not govern cannot be ignored
+- a file that cannot hold a comment, such as JSON, cannot hold a marker
+- a frozen file cannot gain one, since adding it changes the file
+- a file `espalier build` wrote is not read for markers at all, since
+  nobody can maintain a marker in it
+
+Each espalier applies the markers in the files it governs to the issues it
+reported itself, so in a repository with child espaliers a marker inside a
+child is applied by the child, once.
+
+**Markers are checked too.** Two built-in warnings keep them honest:
+
+- `malformed_ignore` — the text of a marker's name followed by a colon is
+  there, but no code, no reason, or an empty reason follows, as in
+  `espalier-ignore: unbatched_fetch` with no reason. It is reported on the
+  marker's line and column, and it ignores nothing.
+- `unused_ignore` — a marker names a code for which it ignored nothing in
+  this run. It is reported once per unused code, on the marker's line, with
+  the code in `metadata.code`. If an error with that code was reported at the
+  site, the message says errors cannot be ignored; if a built-in issue was,
+  that built-in issues cannot.
+
+`unused_ignore` is reported only by a complete run: no path arguments and no
+`--rule`. A rule may attach its issue to any path, so a scoped run, which ran
+only some rules over some files, cannot know that no rule would have reported
+a marker's issue. A scoped run still applies markers and still reports
+`malformed_ignore` for files in scope. Every file the espalier governs is
+checked for unused markers, not only files with issues.
+
+**Opting a file out.** Detection is textual, so a file that only mentions a
+marker, such as this page or a test writing one into a string, is reported
+for it. Such a file names the two built-in codes in a file marker:
+
+```md
+<!-- espalier-ignore-file: unused_ignore, malformed_ignore (this page documents the markers) -->
+```
+
+For these two codes only, the file marker covers every such report in the
+file, whatever its line; when several file markers name a code, each of them
+counts as used. It is checked like any other marker: a code it names
+that silenced nothing is reported as `unused_ignore`, and that report cannot
+be silenced, by this marker or any other. Naming either code in a line
+marker ignores nothing and is reported as unused.
+
 ## Output
 
 `--format` chooses the encoding and `--out` chooses the destination. The two are independent, and everything the run has to say — issues, the partial-run warning, an operational failure — goes through the chosen format to the chosen destination. There is no second channel and no message that arrives by another route, so nothing depends on the reader having guessed which stream it landed on. A consumer that wants two of them runs the command twice. A reader
@@ -330,6 +430,9 @@ clients/stripe/client.ts
 2 errors
 ```
 
+Ignored issues are not printed; the summary counts them as `N ignored`. See
+[Ignoring a warning](#ignoring-a-warning).
+
 Built-in issues have no rule behind them, so they show the deepest recognized
 node beside each finding. `--no-guidance` omits prose while retaining every
 finding and the reference implementation, when present.
@@ -347,6 +450,7 @@ Every line carries a `kind` — `issue`, `warning`, or `failure`. A reader dispa
 ```json
 {"kind":"issue","path":"clients/acme/random.ts","code":"unexpected_path","message":"…","severity":"error","espalier":null,"rule":null,"pattern":null,"captures":{},"line":null,"column":null,"metadata":{"recognized":"clients/[provider]","captures":{"provider":"acme"},"declared":["client.ts","requestModels.ts"]},"guidance":null}
 {"kind":"issue","path":"clients/stripe/client.ts","code":"missing_factory","message":"…","severity":"error","espalier":null,"rule":"clients/[provider]/client.ts.mjs","pattern":"clients/[provider]/client.ts","captures":{"provider":"stripe"},"line":12,"column":3,"metadata":{},"guidance":"…"}
+{"kind":"issue","path":"clients/acme/client.ts","code":"unbatched_fetch","message":"…","severity":"warning","espalier":null,"rule":"clients/[provider]/client.ts.mjs","pattern":"clients/[provider]/client.ts","captures":{"provider":"acme"},"line":4,"column":null,"metadata":{},"guidance":"…","ignored":{"reason":"the old client batches internally","line":4}}
 {"kind":"warning","message":"partial run: 3 of 214 files checked. A scoped run cannot tell you the repository conforms."}
 {"kind":"failure","code":"ambiguous_siblings","message":"…"}
 ```
@@ -378,7 +482,7 @@ each issue retains its own guidance text unless `--no-guidance` is selected.
 
 In a repository with child espaliers the code is the worst of every run: `2` if any espalier failed, otherwise `1` if any reported an error-severity issue, otherwise `0`.
 
-Warnings and info do not fail the run. There is no flag to make them fail: severity belongs to the rule that emits it, and a project that wants a build to break changes the rule rather than the invocation. One rule, one answer, everywhere it runs.
+Warnings and info do not fail the run, and an ignored issue is never an error. There is no flag to make them fail: severity belongs to the rule that emits it, and a project that wants a build to break changes the rule rather than the invocation. One rule, one answer, everywhere it runs.
 
 ### Failures are not issues
 
@@ -408,3 +512,5 @@ Optional instances are checked when present. Inherited file checks execute
 before local checks in the same per-file job. `--rule` selects the authored
 module, including a shared base module. Findings retain that module's pattern
 and captures.
+
+<!-- espalier-ignore-file: unused_ignore, malformed_ignore (this page documents the markers) -->

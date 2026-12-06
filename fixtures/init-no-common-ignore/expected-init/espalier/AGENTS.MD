@@ -413,6 +413,11 @@ Escape embedded backticks and literal `${...}` sequences as JavaScript requires.
 A diagnostic can refer to a specific location with wording such as
 “This call …”.
 
+An issue's `severity` is `error` unless the rule says `warning` or `info`. A
+warning or info can be ignored where it is reported, by a marker in that file
+giving a reason; an error cannot. Report an error when no exception at the
+site is acceptable. See `espalier help lint`, "Ignoring a warning".
+
 `lint` runs once per file for structural rules and per-file constraints, or
 once over the selected files together for an aggregate. Its context provides
 paths and functions to read file contents and report findings.

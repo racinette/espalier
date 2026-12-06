@@ -1,0 +1,2 @@
+stray, never declared
+# espalier-ignore-file: unexpected_path (an error, so this cannot work)

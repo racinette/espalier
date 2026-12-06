@@ -1,0 +1,33 @@
+
+quiet.md
+  5:6  warning  unused_ignore   nothing in this file reports `malformed_ignore`, so there is nothing for this espalier-ignore-file marker to ignore
+
+reported.ts
+
+    Guidance (a module):
+      Reports what each line asks it to: `REPORT(code,severity)` on that line, and
+      `FILEREPORT(code,severity)` on the file, without a line.
+
+  2  error  hard   error hard on this line
+  5:4  warning  malformed_ignore   this espalier-ignore marker names no code, so it ignores nothing
+  6:4  warning  malformed_ignore   this espalier-ignore marker gives no reason in parentheses after its codes, so it ignores nothing
+  7:4  warning  malformed_ignore   this espalier-ignore-file marker has an empty reason, so it ignores nothing
+  8:4  warning  malformed_ignore   this espalier-ignore-next-line marker gives no reason in parentheses after its codes, so it ignores nothing
+  2:36  warning  unused_ignore   `hard` is reported on line 2 as an error, and errors cannot be ignored
+  3:38  warning  unused_ignore   no warning or info `absent` is reported on line 3; remove it from this espalier-ignore marker
+  4:4  warning  unused_ignore   built-in issues cannot be ignored; only a file marker can name `malformed_ignore`, to opt the whole file out
+
+stray.txt
+  error  unexpected_path   this path is not declared in the espalier
+  2:3  warning  unused_ignore   `unexpected_path` is reported on this file as an error, and errors cannot be ignored
+
+suppressed.ts
+
+    Guidance (a module):
+      Reports what each line asks it to: `REPORT(code,severity)` on that line, and
+      `FILEREPORT(code,severity)` on the file, without a line.
+
+  6  warning  whole   warning whole on this line
+  8:4  warning  unused_ignore   no warning or info `third` is reported on line 8; remove it from this espalier-ignore marker
+
+2 errors, 11 warnings, 11 ignored

@@ -101,6 +101,9 @@ place is a list that stops matching the modules.
     ├─ repository.ts      what lint and explain both work from (instance of
     │                     [module].ts)
     │
+    ├─ suppression.ts     ignoring a warning at the site (instance of
+    │                     [module].ts)
+    │
     ├─ targets.ts         constraint target selection (instance of [module].ts)
     │
     ├─ template.ts        file-creation template definitions (instance of
@@ -398,6 +401,9 @@ it behind a collecting reporter. Anything said only through
 `reporter.warning` or the exit code therefore never reaches an API caller.
 Findings belong in issues, and failures belong in thrown `OperationalError`s.
 Ownership, built-in issues and job assembly happen here in the coordinator.
+Each espalier's issues are held until its checks finish, then passed once
+through `suppression.ts`, so a marker is applied by the espalier governing its
+file and a child's issues are never processed twice.
 Rule callbacks run only in workers through `workers.ts`, so the issue set
 must not depend on how jobs are split across workers. Path arguments are
 resolved to absolute paths once, here, and passed to children unchanged. A
@@ -533,6 +539,18 @@ Joins the config, the walk and the compiled espalier into one object: the
 visible set, what excluded everything else, and who owns each path. Nothing
 below it reaches back up, and a change that would need it to is a change to
 think about twice.
+
+### `suppression.ts` — ignoring a warning at the site
+
+Finds the ignore markers in the governed files `lint` already holds in its
+snapshot, and applies them to one espalier's collected issues, once, after
+every check has run. It reads no file of its own, and skips a file `build`
+wrote. Only a rule's warning or info is ever ignored; errors and built-in
+issues never are, except the opt-out of a file naming the two built-in
+marker codes. Unused markers are reported only for a complete run, since a
+rule may attach an issue to any path and a scoped run cannot say none did.
+This file spells the marker names in pieces so that it does not carry one
+itself. See `docs/cli/lint/README.MD` "Ignoring a warning".
 
 ### `targets.ts` — constraint target selection
 

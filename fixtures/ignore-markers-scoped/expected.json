@@ -1,0 +1,29 @@
+{
+  "exit": 0,
+  "args": [
+    "src/a.ts"
+  ],
+  "issues": [
+    {
+      "path": "src/a.ts",
+      "code": "local",
+      "severity": "warning",
+      "line": 2,
+      "ignored": {
+        "reason": "reported by this file's own rule",
+        "line": 2
+      }
+    },
+    {
+      "path": "src/a.ts",
+      "code": "malformed_ignore",
+      "severity": "warning",
+      "rule": null,
+      "line": 4,
+      "column": 4
+    }
+  ],
+  "warnings": [
+    "partial run: 1 of 2 files checked. A scoped run cannot tell you the repository conforms."
+  ]
+}

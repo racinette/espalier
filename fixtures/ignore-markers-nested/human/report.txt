@@ -1,0 +1,10 @@
+
+packages/web/index.ts
+
+    Guidance (the application entry point):
+      Wire the packages together and nothing else.
+
+  3  warning  root_reach   the root espalier, reporting inside the child
+  3:27  warning  unused_ignore   no warning or info `root_reach` is reported on line 3; remove it from this espalier-ignore marker
+
+2 warnings, 2 ignored

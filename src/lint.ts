@@ -6,7 +6,8 @@ import { declaredGroups, groupDeclared, groupModulePath, groupName, isRecursiveR
 import { loadConfig } from "./config.js";
 import { fail } from "./errors.js";
 import { startImplementations } from "./implementation.js";
-import { prepareAddons, snapshot, type Invocation, type Job } from "./execution.js";
+import { prepareAddons, snapshot, type Invocation, type Job, type SourceSnapshot } from "./execution.js";
+import { applyMarkers } from "./suppression.js";
 import { jobLimit, runJobs, type Jobs } from "./workers.js";
 import { admitConstraint, admissionGlobs, perInstance } from "./targets.js";
 import { beneathContract, isDirectoryOwnership, isOwnership, requirements, resolveDirectory, structuralChecks, type CaptureValue, type UndeclaredDirectory } from "./match.js";
@@ -69,12 +70,53 @@ export async function lint(options: LintOptions, reporter: Reporter): Promise<nu
   return Math.max(here, below);
 }
 
+/**
+ * One espalier's run. Issues are held until every check has finished, because
+ * whether a marker ignored anything is only known then; markers are applied
+ * here, once, to this espalier's issues and its own files, so a child's issues
+ * are never seen twice. docs/cli/lint/README.MD "Ignoring a warning".
+ */
 async function lintOne(
   repository: Repository,
   options: LintOptions,
   reporter: Reporter,
   limit: number,
 ): Promise<number> {
+  const held: Issue[] = [];
+  const run: Partial<Collected> = {};
+  try {
+    await collect(repository, options, (issue) => void held.push(issue), run, limit);
+  } catch (cause) {
+    // What was found before the failure is still reported, as it would have
+    // been had it streamed; markers settle what they can, and nothing is
+    // called unused or malformed in a run that did not finish.
+    const settled = run.sources === undefined ? held : applyMarkers(held, run.sources, { inScope: () => false, complete: false });
+    for (const issue of settled) reporter.issue(issue);
+    throw cause;
+  }
+  const { sources, inScope, complete, partial } = run as Collected;
+  const issues = applyMarkers(held, sources, { inScope, complete });
+  for (const issue of issues) reporter.issue(issue);
+  if (partial !== null) reporter.warning(partial);
+  return issues.some((issue) => issue.severity === "error") ? 1 : 0;
+}
+
+interface Collected {
+  sources: SourceSnapshot;
+  inScope: (target: string) => boolean;
+  /** Every rule ran over every file, so an unused marker is really unused. */
+  complete: boolean;
+  /** The partial-run warning, when the run was scoped. */
+  partial: string | null;
+}
+
+async function collect(
+  repository: Repository,
+  options: LintOptions,
+  record: (issue: Issue) => void,
+  run: Partial<Collected>,
+  limit: number,
+): Promise<void> {
   const { config, espalier } = repository;
 
   let scope: string[] | null = null;
@@ -87,12 +129,6 @@ async function lintOne(
 
   const inScope = (target: string): boolean =>
     scope === null || scope.some((entry) => entry === "" || target === entry || target.startsWith(`${entry}/`));
-
-  let errors = 0;
-  const record = (issue: Issue): void => {
-    if (issue.severity === "error") errors += 1;
-    reporter.issue(issue);
-  };
 
   const builtin = (
     target: string,
@@ -261,6 +297,7 @@ async function lintOne(
   }
 
   const sources = snapshot(config.root, repository.visible);
+  run.sources = sources;
   const addon = config.addons === null ? null : path.resolve(config.root, config.addons);
   const prepared = await prepareAddons(addon, sources);
   const jobs: Job[] = [];
@@ -483,11 +520,11 @@ async function lintOne(
   }
   await runJobs({ ruleRoot: path.resolve(config.root, config.espalierRoot), addon, prepared, sources }, jobs, limit, record);
 
-  if (scope !== null) {
-    reporter.warning(
-      `partial run: ${considered} of ${repository.visible.length} file${repository.visible.length === 1 ? "" : "s"} checked. A scoped run cannot tell you the repository conforms.`,
-    );
-  }
-
-  return errors > 0 ? 1 : 0;
+  run.inScope = inScope;
+  // A rule may attach an issue to any path, so a marker's issue can come from
+  // a rule invoked on another file. Only a run where every rule ran over every
+  // file can say no rule reported it.
+  run.complete = scope === null && options.rule === undefined;
+  run.partial = scope === null ? null :
+    `partial run: ${considered} of ${repository.visible.length} file${repository.visible.length === 1 ? "" : "s"} checked. A scoped run cannot tell you the repository conforms.`;
 }

@@ -1,0 +1,48 @@
+{
+  "exit": 0,
+  "issues": [
+    {
+      "path": "main.ts",
+      "espalier": null,
+      "code": "root_note",
+      "severity": "warning",
+      "line": 2,
+      "ignored": {
+        "reason": "the root ignores its own warning",
+        "line": 2
+      }
+    },
+    {
+      "path": "packages/web/index.ts",
+      "espalier": null,
+      "code": "root_reach",
+      "severity": "warning",
+      "line": 3
+    },
+    {
+      "path": "packages/web/index.ts",
+      "espalier": "packages/web",
+      "code": "web_note",
+      "severity": "warning",
+      "line": 2,
+      "ignored": {
+        "reason": "the child ignores its own warning",
+        "line": 2
+      }
+    },
+    {
+      "path": "packages/web/index.ts",
+      "espalier": "packages/web",
+      "code": "unused_ignore",
+      "severity": "warning",
+      "rule": null,
+      "line": 3,
+      "column": 27,
+      "metadata": {
+        "code": "root_reach",
+        "form": "line"
+      }
+    }
+  ],
+  "human": "human/report.txt"
+}

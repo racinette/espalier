@@ -789,6 +789,11 @@ matcher enforces that relationship before `lint` runs.
  * @property {'error'|'warning'|'info'} [severity='error']
  * Issue severity level. Decided by the rule, never by configuration.
  *
+ * A `warning` or `info` can be ignored at the site: a marker in the file
+ * the issue is reported on names its code and gives a reason. An `error`
+ * cannot be ignored, so a rule whose finding nobody may wave through
+ * reports an error. See docs/cli/lint/README.MD "Ignoring a warning".
+ *
  * @property {string} [path]
  * Attach the issue to a different file than the one being linted.
  * Defaults to the context's `path`.

@@ -61,7 +61,7 @@ optional construction entry point:
 
 **Linters**, run deterministically against the working tree by `espalier lint`:
 
-> After the agent writes or edits a file, `espalier lint` verifies the result. Findings include the applicable guidance text by default. Output is human-readable unless `--format jsonl` is selected for machine consumption. The agent revises until validation succeeds. See [`espalier lint`](docs/cli/lint/README.MD).
+> After the agent writes or edits a file, `espalier lint` verifies the result. Findings include the applicable guidance text by default. Output is human-readable unless `--format jsonl` is selected for machine consumption. The agent revises until validation succeeds. A rule's warning can be [ignored at the site](docs/cli/lint/README.MD#ignoring-a-warning) with a marker giving the reason; an error cannot. See [`espalier lint`](docs/cli/lint/README.MD).
 
 **Creation**, invoked for any structural rule by `espalier create`:
 
