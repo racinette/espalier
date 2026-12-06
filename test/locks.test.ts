@@ -507,3 +507,34 @@ test("an instance's own declaration of a group answers before the contract's", a
     put("features/orders/steps/0001_a.sql", "b\n");
   }), ["frozen_file_changed features/orders/steps/0001_a.sql"]);
 });
+
+test("the base's rule modules import a package installed above the project as well as one beside it", async () => {
+  // A workspace: npm installs most packages in the repository's node_modules
+  // and those whose versions differ in the workspace's own.
+  const root = mkdtempSync(path.join(os.tmpdir(), "espalier-locks-"));
+  try {
+    const put = (name: string, contents: string) => {
+      mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
+      writeFileSync(path.join(root, name), contents);
+    };
+    for (const [name, at] of [["above", "node_modules"], ["beside", "project/node_modules"], ["shadowed", "node_modules"], ["shadowed", "project/node_modules"]] as const) {
+      put(`${at}/${name}/package.json`, JSON.stringify({ name, type: "module", exports: "./index.js" }));
+      put(`${at}/${name}/index.js`, `export const from = ${JSON.stringify(at)};\n`);
+    }
+    put(".gitignore", "node_modules/\n");
+    put("project/espalier.config.yaml", "root: espalier\nignoreFiles: []\nskip: []\n");
+    put("project/.espalierignore", "node_modules/\n");
+    put("project/espalier/a.txt.mjs", [
+      'import "above"; import "beside"; import { from } from "shadowed";',
+      'if (from !== "project/node_modules") throw new Error(`shadowed came from ${from}`);',
+      RULE,
+    ].join("\n"));
+    put("project/a.txt", "");
+    git(root, "init", "-q");
+    git(root, "add", "-A");
+    git(root, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "base");
+    assert.deepEqual(await check({ cwd: path.join(root, "project"), jobs: 1, base: "HEAD" }), []);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

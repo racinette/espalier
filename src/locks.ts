@@ -60,12 +60,16 @@ export interface Base {
   dispose(): void;
 }
 
-/** The nearest `node_modules` at or above a directory, which the base's imports resolve from. */
-function nearestPackages(from: string): string | null {
+/**
+ * Every `node_modules` at or above a directory, nearest first: the folders
+ * the base's imports resolve from, in the order resolution tries them.
+ */
+function packagesAbove(from: string): string[] {
+  const found: string[] = [];
   for (let directory = from; ; directory = path.dirname(directory)) {
     const candidate = path.join(directory, "node_modules");
-    if (existsSync(candidate)) return candidate;
-    if (path.dirname(directory) === directory) return null;
+    if (existsSync(candidate)) found.push(candidate);
+    if (path.dirname(directory) === directory) return found;
   }
 }
 
@@ -81,7 +85,11 @@ export async function loadBase(root: string, revision: string): Promise<Base | n
   const tree = listTree(root, commit);
   if (!tree.has("espalier.config.yaml")) return null;
   const holder = mkdtempSync(path.join(os.tmpdir(), "espalier-base-"));
-  const mirror = path.join(holder, "repository");
+  // One folder around the copy for each `node_modules` above the project, so
+  // each is linked where resolution reaches it in the project's own order:
+  // the nearest beside the copy, the next beside the folder that holds it.
+  const packages = packagesAbove(root);
+  const mirror = path.join(holder, ...packages.slice(1).map(() => "above"), "repository");
   const dispose = (): void => rmSync(holder, { recursive: true, force: true });
   try {
     const contents = readObjects(root, [...tree.values()].map((entry) => entry.object));
@@ -96,8 +104,10 @@ export async function loadBase(root: string, revision: string): Promise<Base | n
     // them and no walk does. Other ignored build output, which a module may
     // import by the package's own name, is linked into the copy, where the
     // base's own ignore files keep it out of governance as they do here.
-    const packages = nearestPackages(root);
-    if (packages !== null) symlinkSync(packages, path.join(holder, "node_modules"), "dir");
+    packages.forEach((folder, index) => {
+      const beside = path.join(mirror, ...Array<string>(index + 1).fill(".."));
+      symlinkSync(folder, path.join(beside, "node_modules"), "dir");
+    });
     for (const entry of ignoredEntries(root)) {
       if (entry === "node_modules" || existsSync(path.join(mirror, entry))) continue;
       symlinkSync(path.join(root, entry), path.join(mirror, entry));
