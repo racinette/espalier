@@ -791,8 +791,18 @@ matcher enforces that relationship before `lint` runs.
  *
  * A `warning` or `info` can be ignored at the site: a marker in the file
  * the issue is reported on names its code and gives a reason. An `error`
- * cannot be ignored, so a rule whose finding nobody may wave through
- * reports an error. See docs/cli/lint/README.MD "Ignoring a warning".
+ * cannot be ignored. A rule whose finding nobody may wave through reports
+ * an error, or, to keep it a warning or info, sets `ignorable: false`.
+ * See docs/cli/lint/README.MD "Ignoring a warning".
+ *
+ * @property {boolean} [ignorable=true]
+ * Whether a marker may ignore this warning or info at the site. Decided by
+ * the rule, never by configuration; a reusable check exposes it as an
+ * argument, as it does severity. With `false`, the finding is reported
+ * whatever marker names its code, and the marker is reported as the error
+ * `forbidden_ignore`. It changes nothing on an `error`, which is never
+ * ignored. Reported issues carry `ignorable: false` only when it is false
+ * on a warning or info, and no field otherwise.
  *
  * @property {string} [path]
  * Attach the issue to a different file than the one being linted.
@@ -810,7 +820,8 @@ matcher enforces that relationship before `lint` runs.
  * Identical findings within one lint invocation are reported once, after
  * normalizing paths and defaults. Identity includes code, message, path,
  * severity, line, column, and deeply equal metadata (object key order does
- * not matter). Findings from separate invocations remain separate.
+ * not matter), but not `ignorable`: if any copy sets it to `false`, the one
+ * reported does. Findings from separate invocations remain separate.
  *
  * @property {number} [line]
  * 1-based line number associated with the issue.

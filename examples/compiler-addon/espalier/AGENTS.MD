@@ -415,8 +415,9 @@ A diagnostic can refer to a specific location with wording such as
 
 An issue's `severity` is `error` unless the rule says `warning` or `info`. A
 warning or info can be ignored where it is reported, by a marker in that file
-giving a reason; an error cannot. Report an error when no exception at the
-site is acceptable. See `espalier help lint`, "Ignoring a warning".
+giving a reason; an error cannot. When no exception at the site is
+acceptable, report an error, or emit the warning or info with
+`ignorable: false`. See `espalier help lint`, "Ignoring a warning".
 
 `lint` runs once per file for structural rules and per-file constraints, or
 once over the selected files together for an aggregate. Its context provides

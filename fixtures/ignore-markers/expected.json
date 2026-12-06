@@ -204,51 +204,12 @@
       "code": "unused_ignore",
       "severity": "warning",
       "rule": null,
-      "line": 2,
-      "column": 36,
-      "message": "`hard` is reported on line 2 as an error, and errors cannot be ignored",
-      "metadata": {
-        "code": "hard",
-        "form": "line"
-      }
-    },
-    {
-      "path": "reported.ts",
-      "code": "unused_ignore",
-      "severity": "warning",
-      "rule": null,
       "line": 3,
       "column": 38,
       "message": "no warning or info `absent` is reported on line 3; remove it from this espalier-ignore marker",
       "metadata": {
         "code": "absent",
         "form": "line"
-      }
-    },
-    {
-      "path": "reported.ts",
-      "code": "unused_ignore",
-      "severity": "warning",
-      "rule": null,
-      "line": 4,
-      "column": 4,
-      "message": "built-in issues cannot be ignored; only a file marker can name `malformed_ignore`, to opt the whole file out",
-      "metadata": {
-        "code": "malformed_ignore",
-        "form": "next-line"
-      }
-    },
-    {
-      "path": "stray.txt",
-      "code": "unused_ignore",
-      "severity": "warning",
-      "rule": null,
-      "line": 2,
-      "column": 3,
-      "message": "`unexpected_path` is reported on this file as an error, and errors cannot be ignored",
-      "metadata": {
-        "code": "unexpected_path",
-        "form": "file"
       }
     },
     {
@@ -274,6 +235,382 @@
       "message": "nothing in this file reports `malformed_ignore`, so there is nothing for this espalier-ignore-file marker to ignore",
       "metadata": {
         "code": "malformed_ignore",
+        "form": "file"
+      }
+    },
+    {
+      "path": "forbidden.ts",
+      "code": "legacy",
+      "severity": "warning",
+      "rule": "[name].ts.mjs",
+      "line": 3,
+      "ignorable": false
+    },
+    {
+      "path": "forbidden.ts",
+      "code": "minor",
+      "severity": "info",
+      "rule": "[name].ts.mjs",
+      "line": 4,
+      "ignorable": false
+    },
+    {
+      "path": "forbidden.ts",
+      "code": "loud",
+      "severity": "warning",
+      "rule": "[name].ts.mjs",
+      "line": 6,
+      "ignorable": false
+    },
+    {
+      "path": "forbidden.ts",
+      "code": "quiet",
+      "severity": "info",
+      "rule": "[name].ts.mjs",
+      "line": 6,
+      "ignorable": false
+    },
+    {
+      "path": "forbidden.ts",
+      "code": "mixed",
+      "severity": "warning",
+      "rule": "[name].ts.mjs",
+      "line": 7,
+      "ignored": {
+        "reason": "one of the two may be ignored",
+        "line": 7
+      }
+    },
+    {
+      "path": "forbidden.ts",
+      "code": "mixed",
+      "severity": "warning",
+      "rule": "[name].ts.mjs",
+      "line": 7,
+      "ignorable": false
+    },
+    {
+      "path": "forbidden.ts",
+      "code": "used",
+      "severity": "info",
+      "rule": "[name].ts.mjs",
+      "line": 8,
+      "ignored": {
+        "reason": "each code on its own",
+        "line": 8
+      }
+    },
+    {
+      "path": "forbidden.ts",
+      "code": "locked",
+      "severity": "warning",
+      "rule": "[name].ts.mjs",
+      "line": 8,
+      "ignorable": false
+    },
+    {
+      "path": "forbidden.ts",
+      "code": "fatal",
+      "severity": "error",
+      "rule": "[name].ts.mjs",
+      "line": 8
+    },
+    {
+      "path": "forbidden.ts",
+      "code": "stop",
+      "severity": "error",
+      "rule": "[name].ts.mjs",
+      "line": 10
+    },
+    {
+      "path": "forbidden.ts",
+      "code": "entire",
+      "severity": "warning",
+      "rule": "[name].ts.mjs",
+      "line": null,
+      "ignorable": false
+    },
+    {
+      "path": "forbidden.ts",
+      "code": "slight",
+      "severity": "info",
+      "rule": "[name].ts.mjs",
+      "line": null,
+      "ignorable": false
+    },
+    {
+      "path": "notes.md",
+      "code": "malformed_ignore",
+      "severity": "warning",
+      "rule": null,
+      "line": 8,
+      "column": 8,
+      "message": "this espalier-ignore marker lists something other than codes separated by commas, so it ignores nothing",
+      "ignored": {
+        "reason": "these notes show the markers",
+        "line": 6
+      }
+    },
+    {
+      "path": "forbidden.ts",
+      "code": "forbidden_ignore",
+      "severity": "error",
+      "rule": null,
+      "line": 2,
+      "column": 4,
+      "message": "`entire` is reported on this file by a rule that forbids ignoring it; fix what it reports instead, and remove it from this espalier-ignore-file marker",
+      "metadata": {
+        "code": "entire",
+        "form": "file",
+        "aimedAt": "unignorable"
+      }
+    },
+    {
+      "path": "forbidden.ts",
+      "code": "forbidden_ignore",
+      "severity": "error",
+      "rule": null,
+      "line": 2,
+      "column": 4,
+      "message": "`slight` is reported on this file by a rule that forbids ignoring it; fix what it reports instead, and remove it from this espalier-ignore-file marker",
+      "metadata": {
+        "code": "slight",
+        "form": "file",
+        "aimedAt": "unignorable"
+      }
+    },
+    {
+      "path": "forbidden.ts",
+      "code": "forbidden_ignore",
+      "severity": "error",
+      "rule": null,
+      "line": 3,
+      "column": 46,
+      "message": "`legacy` is reported on line 3 by a rule that forbids ignoring it; fix what it reports instead, and remove it from this espalier-ignore marker",
+      "metadata": {
+        "code": "legacy",
+        "form": "line",
+        "aimedAt": "unignorable"
+      }
+    },
+    {
+      "path": "forbidden.ts",
+      "code": "forbidden_ignore",
+      "severity": "error",
+      "rule": null,
+      "line": 4,
+      "column": 42,
+      "message": "`minor` is reported on line 4 by a rule that forbids ignoring it; fix what it reports instead, and remove it from this espalier-ignore marker",
+      "metadata": {
+        "code": "minor",
+        "form": "line",
+        "aimedAt": "unignorable"
+      }
+    },
+    {
+      "path": "forbidden.ts",
+      "code": "forbidden_ignore",
+      "severity": "error",
+      "rule": null,
+      "line": 5,
+      "column": 4,
+      "message": "`loud` is reported on line 6 by a rule that forbids ignoring it; fix what it reports instead, and remove it from this espalier-ignore-next-line marker",
+      "metadata": {
+        "code": "loud",
+        "form": "next-line",
+        "aimedAt": "unignorable"
+      }
+    },
+    {
+      "path": "forbidden.ts",
+      "code": "forbidden_ignore",
+      "severity": "error",
+      "rule": null,
+      "line": 5,
+      "column": 4,
+      "message": "`quiet` is reported on line 6 by a rule that forbids ignoring it; fix what it reports instead, and remove it from this espalier-ignore-next-line marker",
+      "metadata": {
+        "code": "quiet",
+        "form": "next-line",
+        "aimedAt": "unignorable"
+      }
+    },
+    {
+      "path": "forbidden.ts",
+      "code": "forbidden_ignore",
+      "severity": "error",
+      "rule": null,
+      "line": 7,
+      "column": 67,
+      "message": "`mixed` is reported on line 7 by a rule that forbids ignoring it; fix what it reports instead, and remove it from this espalier-ignore marker",
+      "metadata": {
+        "code": "mixed",
+        "form": "line",
+        "aimedAt": "unignorable"
+      }
+    },
+    {
+      "path": "forbidden.ts",
+      "code": "unused_ignore",
+      "severity": "warning",
+      "rule": null,
+      "line": 8,
+      "column": 84,
+      "message": "no warning or info `stale` is reported on line 8; remove it from this espalier-ignore marker",
+      "metadata": {
+        "code": "stale",
+        "form": "line"
+      }
+    },
+    {
+      "path": "forbidden.ts",
+      "code": "forbidden_ignore",
+      "severity": "error",
+      "rule": null,
+      "line": 8,
+      "column": 84,
+      "message": "`locked` is reported on line 8 by a rule that forbids ignoring it; fix what it reports instead, and remove it from this espalier-ignore marker",
+      "metadata": {
+        "code": "locked",
+        "form": "line",
+        "aimedAt": "unignorable"
+      }
+    },
+    {
+      "path": "forbidden.ts",
+      "code": "forbidden_ignore",
+      "severity": "error",
+      "rule": null,
+      "line": 8,
+      "column": 84,
+      "message": "`fatal` is reported on line 8 as an error, and an error cannot be ignored; remove it from this espalier-ignore marker",
+      "metadata": {
+        "code": "fatal",
+        "form": "line",
+        "aimedAt": "error"
+      }
+    },
+    {
+      "path": "forbidden.ts",
+      "code": "unused_ignore",
+      "severity": "warning",
+      "rule": null,
+      "line": 9,
+      "column": 4,
+      "message": "no warning or info `gone` is reported on line 9; remove it from this espalier-ignore marker",
+      "metadata": {
+        "code": "gone",
+        "form": "line"
+      }
+    },
+    {
+      "path": "forbidden.ts",
+      "code": "forbidden_ignore",
+      "severity": "error",
+      "rule": null,
+      "line": 10,
+      "column": 42,
+      "message": "`stop` is reported on line 10 as an error, and an error cannot be ignored; remove it from this espalier-ignore marker",
+      "metadata": {
+        "code": "stop",
+        "form": "line",
+        "aimedAt": "error"
+      }
+    },
+    {
+      "path": "notes.md",
+      "code": "forbidden_ignore",
+      "severity": "error",
+      "rule": null,
+      "line": 7,
+      "column": 6,
+      "message": "`malformed_ignore` is reported on line 8 by espalier itself, and a built-in issue cannot be ignored; remove it from this espalier-ignore-next-line marker",
+      "metadata": {
+        "code": "malformed_ignore",
+        "form": "next-line",
+        "aimedAt": "built-in"
+      }
+    },
+    {
+      "path": "reported.ts",
+      "code": "forbidden_ignore",
+      "severity": "error",
+      "rule": null,
+      "line": 2,
+      "column": 36,
+      "message": "`hard` is reported on line 2 as an error, and an error cannot be ignored; remove it from this espalier-ignore marker",
+      "metadata": {
+        "code": "hard",
+        "form": "line",
+        "aimedAt": "error"
+      }
+    },
+    {
+      "path": "reported.ts",
+      "code": "forbidden_ignore",
+      "severity": "error",
+      "rule": null,
+      "line": 4,
+      "column": 4,
+      "message": "`malformed_ignore` is reported on line 5 by espalier itself, and a built-in issue cannot be ignored; remove it from this espalier-ignore-next-line marker",
+      "metadata": {
+        "code": "malformed_ignore",
+        "form": "next-line",
+        "aimedAt": "built-in"
+      }
+    },
+    {
+      "path": "stray.txt",
+      "code": "forbidden_ignore",
+      "severity": "error",
+      "rule": null,
+      "line": 2,
+      "column": 3,
+      "message": "`unexpected_path` is reported on this file by espalier itself, and a built-in issue cannot be ignored; remove it from this espalier-ignore-file marker",
+      "metadata": {
+        "code": "unexpected_path",
+        "form": "file",
+        "aimedAt": "built-in"
+      }
+    },
+    {
+      "path": "forbidden.ts",
+      "code": "forbidden_ignore",
+      "severity": "error",
+      "rule": null,
+      "line": 9,
+      "column": 4,
+      "message": "`unused_ignore` is reported on line 9 by espalier itself, and a built-in issue cannot be ignored; remove it from this espalier-ignore marker",
+      "metadata": {
+        "code": "unused_ignore",
+        "form": "line",
+        "aimedAt": "built-in"
+      }
+    },
+    {
+      "path": "forbidden.ts",
+      "code": "forbidden_ignore",
+      "severity": "error",
+      "rule": null,
+      "line": 10,
+      "column": 42,
+      "message": "`forbidden_ignore` is reported on line 10 by espalier itself, and a built-in issue cannot be ignored; remove it from this espalier-ignore marker",
+      "metadata": {
+        "code": "forbidden_ignore",
+        "form": "line",
+        "aimedAt": "built-in"
+      }
+    },
+    {
+      "path": "forbidden.ts",
+      "code": "unused_ignore",
+      "severity": "warning",
+      "rule": null,
+      "line": 11,
+      "column": 4,
+      "message": "no warning or info `forbidden_ignore` is reported on this file without a line; remove it from this espalier-ignore-file marker",
+      "metadata": {
+        "code": "forbidden_ignore",
         "form": "file"
       }
     }

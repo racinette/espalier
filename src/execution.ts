@@ -124,7 +124,7 @@ export async function executeJob(data: WorkerInputs, job: Job, addons: Record<st
   for (const invocation of job) {
     const module = await import(pathToFileURL(path.join(data.ruleRoot, invocation.modulePath)).href);
     const context = inputs(data.sources, invocation.modulePath);
-    const emit = createEmit({ ...invocation, record });
+    const { emit, settle } = createEmit({ ...invocation, record });
     try {
       // A module, or a grouping, may carry guidance and nothing to check.
       const check = invocation.group === undefined || invocation.declaredGroup ? module.lint : module.groups[invocation.group].lint;
@@ -153,6 +153,8 @@ export async function executeJob(data: WorkerInputs, job: Job, addons: Record<st
     } catch (cause) {
       if (cause instanceof OperationalError) throw cause;
       fail("rule_threw", `${invocation.modulePath} threw while linting ${invocation.path}: ${(cause as Error).message}`);
+    } finally {
+      settle();
     }
   }
 }

@@ -40,6 +40,11 @@ export interface Issue {
    * line. docs/cli/lint/README.MD "Ignoring a warning".
    */
   ignored?: { reason: string; line: number };
+  /**
+   * Present only on a rule's warning or info that forbids ignoring it, and
+   * then always `false`. docs/cli/lint/README.MD "Ignoring a warning".
+   */
+  ignorable?: false;
   /** Not reported; carried so the human formatter can show it. */
   description?: string | null;
   referenceImplementation?: string | null;
@@ -147,6 +152,7 @@ function serialize(issue: Issue): string {
     column: issue.column,
     metadata: issue.metadata,
     guidance: issue.guidance,
+    ...(issue.ignorable === false ? { ignorable: false } : {}),
     ...(issue.ignored === undefined ? {} : { ignored: issue.ignored }),
   });
 }
@@ -398,7 +404,10 @@ class HumanReporter implements Reporter {
             issue.line === null
               ? ""
               : `${issue.line}${issue.column === null ? "" : `:${issue.column}`}  `;
-          this.destination.write(`  ${position}${issue.severity}  ${issue.code}   ${issue.message}\n`);
+          // Said where the finding is read, before anyone writes a marker
+          // for it; the build report marks an optional file the same way.
+          const mark = issue.ignorable === false ? "  (not ignorable)" : "";
+          this.destination.write(`  ${position}${issue.severity}  ${issue.code}   ${issue.message}${mark}\n`);
 
           const recognized = issue.metadata["recognized"];
           if (typeof recognized === "string") {

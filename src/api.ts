@@ -244,7 +244,7 @@ export async function runRule(module: RuleModule, context: RuleContext): Promise
         .filter((target) => matchGlob(pattern, target))
         .sort());
 
-  const emit = createEmit({
+  const { emit, settle } = createEmit({
     modulePath,
     pattern: context.pattern ?? context.path,
     path: context.path,
@@ -276,6 +276,7 @@ export async function runRule(module: RuleModule, context: RuleContext): Promise
     fail("rule_threw", `${whose} threw while linting ${context.path}: ${(cause as Error).message}`);
   }
 
+  settle();
   return issues;
 }
 
@@ -329,7 +330,7 @@ export async function runAggregate(
       Object.keys(tree)
         .filter((target) => matchGlob(glob, target))
         .sort());
-  const emit = createEmit({
+  const { emit, settle } = createEmit({
     modulePath,
     pattern,
     path: at,
@@ -358,6 +359,7 @@ export async function runAggregate(
     fail("rule_threw", `${whose} threw while linting aggregate ${pattern}: ${(cause as Error).message}`);
   }
 
+  settle();
   return issues;
 }
 
@@ -421,7 +423,7 @@ export async function runGroup(module: RuleModule, context: GroupRuleContext): P
       Object.keys(tree)
         .filter((target) => matchGlob(glob, target))
         .sort());
-  const emit = createEmit({
+  const { emit, settle } = createEmit({
     modulePath,
     pattern,
     path: at,
@@ -444,5 +446,6 @@ export async function runGroup(module: RuleModule, context: GroupRuleContext): P
     fail("rule_threw", `${whose} threw while linting group ${context.group} at ${at}: ${(cause as Error).message}`);
   }
 
+  settle();
   return issues;
 }

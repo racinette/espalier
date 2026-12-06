@@ -238,7 +238,10 @@ left to `repository.ts`.
 
 Built once and used by both the runner and the programmatic API, because
 `docs/API.MD` promises a rule fails under test for the reason it fails in
-production. Two implementations would make that a coincidence.
+production. Two implementations would make that a coincidence. `createEmit`
+holds one invocation's findings until its caller calls `settle`, so that a
+repeat forbidding a marker to ignore a finding still reaches the first copy;
+every caller settles once the invocation ends, whether it returned or threw.
 
 ### `create.ts` — the create command
 
@@ -545,12 +548,16 @@ think about twice.
 Finds the ignore markers in the governed files `lint` already holds in its
 snapshot, and applies them to one espalier's collected issues, once, after
 every check has run. It reads no file of its own, and skips a file `build`
-wrote. Only a rule's warning or info is ever ignored; errors and built-in
-issues never are, except the opt-out of a file naming the two built-in
-marker codes. Unused markers are reported only for a complete run, since a
-rule may attach an issue to any path and a scoped run cannot say none did.
-This file spells the marker names in pieces so that it does not carry one
-itself. See `docs/cli/lint/README.MD` "Ignoring a warning".
+wrote. Only a rule's warning or info, and only one its rule does not mark
+`ignorable: false`, is ever ignored; errors and built-in issues never are,
+except the opt-out of a file naming the two built-in warning codes about
+markers, which never covers `forbidden_ignore`. Each code a marker names is
+judged on its own against what is reported at its site. Unused markers are
+reported only for a complete run, since a rule may attach an issue to any
+path and a scoped run cannot say none did; a forbidden marker is reported by
+every run, since the issue it names was reported by that run. This file
+spells the marker names in pieces so that it does not carry one itself. See
+`docs/cli/lint/README.MD` "Ignoring a warning".
 
 ### `targets.ts` — constraint target selection
 

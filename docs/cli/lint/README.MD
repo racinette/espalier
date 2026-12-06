@@ -216,6 +216,7 @@ call, plus what the runner knows:
 | `metadata` | arbitrary structured data from the rule |
 | `guidance` | the module's `guidance` body, or the grouping's |
 | `ignored` | `{ "reason": string, "line": number }`: the reason and line of the marker that ignored it; present only on an ignored issue. See [Ignoring a warning](#ignoring-a-warning) |
+| `ignorable` | `false`: the rule forbids a marker to ignore this warning or info; present only then. See [Ignoring a warning](#ignoring-a-warning) |
 
 Human output uses the rendered description in rule headings. The JavaScript
 API also exposes `description` and `referenceImplementation` on its `Issue`
@@ -248,7 +249,7 @@ when the conclusion belongs to the group.
 
 ### Built-in issues
 
-These codes come from espalier rather than from a rule module. Their `rule` is `null` and their severity is fixed by espalier; the "severity is decided by the rule" principle does not apply where no rule exists to decide. The ones from matching, below, are errors. `guard_in_place`, [`malformed_ignore` and `unused_ignore`](#ignoring-a-warning) are warnings.
+These codes come from espalier rather than from a rule module. Their `rule` is `null` and their severity is fixed by espalier; the "severity is decided by the rule" principle does not apply where no rule exists to decide. The ones from matching, below, are errors. `guard_in_place`, [`malformed_ignore` and `unused_ignore`](#ignoring-a-warning) are warnings, and [`forbidden_ignore`](#ignoring-a-warning), a marker aimed at what cannot be ignored, is an error.
 
 `unexpected_path` — no structural rule owns this file.
 
@@ -299,9 +300,9 @@ with `metadata.group` and the group's `metadata.captures`. See
 
 A warning or info a rule reported can be ignored where it is reported, by a
 marker written in the file the issue is attached to, with the reason it does
-not apply. An error cannot be ignored. Espalier does not parse languages, so
-a marker is recognized as plain text anywhere on a line, inside whatever
-comment the file's language uses:
+not apply, unless the rule forbids it. An error cannot be ignored. Espalier
+does not parse languages, so a marker is recognized as plain text anywhere on
+a line, inside whatever comment the file's language uses:
 
 | Marker | Ignores an issue with that code |
 |---|---|
@@ -329,11 +330,28 @@ carriage return before it is not part of the line.
 
 **What can be ignored.** Only an issue a rule module emitted, with severity
 `warning` or `info`, whose code the marker names, at the site the marker
-covers. The file form covers only issues with no line: a warning reported on
-line 12 needs a marker on line 12 or 11, even in a file that carries a file
-marker for the same code. An error is never ignored, so a rule author who
-must not be overruled at the site reports an error. A built-in issue is never
-ignored either, with the one exception below.
+covers, and which the rule did not emit with `ignorable: false`. The file
+form covers only issues with no line: a warning reported on line 12 needs a
+marker on line 12 or 11, even in a file that carries a file marker for the
+same code. An error is never ignored, and neither is a built-in issue, with
+the one exception below.
+
+**A rule can forbid it.** Whether a finding may be waved through at the site
+is the rule's decision, like its severity, and never the configuration's. A
+rule that reports a warning or info nobody may ignore emits it with
+`ignorable: false`:
+
+```js
+emit({ code: "legacy_client", message: "…", severity: "warning", ignorable: false });
+```
+
+The default is `true`. A reusable check exposes the choice as an argument,
+as it does severity. On an error it changes nothing, since an error is never
+ignored. A value other than `true` or `false` fails the run with
+`invalid_issue`. Such a finding carries `"ignorable": false` in `jsonl` and
+the API, and `human` output ends its line with `(not ignorable)`, so a reader
+sees it before writing a marker for it. An ignorable finding, and an error,
+carry no `ignorable` field.
 
 **What is ignored still counts as reported.** An ignored issue does not
 appear in `human` output and does not count as a warning or an info, but the
@@ -359,28 +377,56 @@ Each espalier applies the markers in the files it governs to the issues it
 reported itself, so in a repository with child espaliers a marker inside a
 child is applied by the child, once.
 
-**Markers are checked too.** Two built-in warnings keep them honest:
+**Markers are checked too.** Each code a marker names is judged on its own,
+against what is reported with that code at the marker's site. An issue there
+that can be ignored is ignored. Otherwise the code is one of two things:
 
-- `malformed_ignore` — the text of a marker's name followed by a colon is
-  there, but no code, no reason, or an empty reason follows, as in
+- **stale**: nothing with that code is reported at the site. The marker
+  ignores nothing for it, and it should go.
+- **forbidden**: something that cannot be ignored is reported with that code
+  at the site: an error, a built-in issue, or a warning or info its rule
+  emitted with `ignorable: false`. The marker can never work, and it must go;
+  for a finding its rule forbids ignoring, fix what the rule reports
+  instead.
+
+If one site holds both an issue that can be ignored and one that cannot, with
+the same code, the first is ignored and the marker is still forbidden for the
+second. A marker naming several codes can be used for one, stale for another
+and forbidden for a third.
+
+Three built-in issues report on markers:
+
+- `malformed_ignore`, a warning: the text of a marker's name followed by a
+  colon is there, but no code, no reason, or an empty reason follows, as in
   `espalier-ignore: unbatched_fetch` with no reason. It is reported on the
   marker's line and column, and it ignores nothing.
-- `unused_ignore` — a marker names a code for which it ignored nothing in
-  this run. It is reported once per unused code, on the marker's line, with
-  the code in `metadata.code`. If an error with that code was reported at the
-  site, the message says errors cannot be ignored; if a built-in issue was,
-  that built-in issues cannot.
+- `unused_ignore`, a warning: a code is stale. It is reported once per stale
+  code, on the marker's line and column, with the code in `metadata.code` and
+  the marker's form, `line`, `next-line` or `file`, in `metadata.form`.
+- `forbidden_ignore`, an error: a code is forbidden. It is reported once per
+  forbidden code, on the marker's line and column, with the same
+  `metadata.code` and `metadata.form`, and `metadata.aimedAt` saying what the
+  marker was aimed at: `error`, `built-in` or `unignorable`, for a finding its
+  rule forbids ignoring. A built-in error, such as `unexpected_path`, is
+  `built-in`. The message says which, and tells the reader to remove the
+  code from the marker. It makes `lint` exit `1`.
 
 `unused_ignore` is reported only by a complete run: no path arguments and no
 `--rule`. A rule may attach its issue to any path, so a scoped run, which ran
 only some rules over some files, cannot know that no rule would have reported
 a marker's issue. A scoped run still applies markers and still reports
-`malformed_ignore` for files in scope. Every file the espalier governs is
-checked for unused markers, not only files with issues.
+`malformed_ignore` for files in scope. `forbidden_ignore` is reported by every
+run, scoped or not, wherever the marker is, because the issue it names was
+reported by that run; a marker whose issue a scoped run did not report is not
+judged at all. A run that stops with an operational failure still reports
+the issues found before it, and still reports `forbidden_ignore` for a marker
+aimed at one of them, though no `malformed_ignore` or `unused_ignore`. Every
+file the espalier governs is checked for stale markers by a complete run, not
+only files with issues.
 
 **Opting a file out.** Detection is textual, so a file that only mentions a
 marker, such as this page or a test writing one into a string, is reported
-for it. Such a file names the two built-in codes in a file marker:
+for it. Such a file names the two built-in warnings in a file marker:
 
 ```md
 <!-- espalier-ignore-file: unused_ignore, malformed_ignore (this page documents the markers) -->
@@ -390,8 +436,13 @@ For these two codes only, the file marker covers every such report in the
 file, whatever its line; when several file markers name a code, each of them
 counts as used. It is checked like any other marker: a code it names
 that silenced nothing is reported as `unused_ignore`, and that report cannot
-be silenced, by this marker or any other. Naming either code in a line
-marker ignores nothing and is reported as unused.
+be silenced, by this marker or any other. It never covers a
+`forbidden_ignore` report, which no marker ignores. A file marker naming
+`forbidden_ignore` ignores nothing and is reported as unused: that report
+always has a line, so nothing is reported at the file marker's site. A line
+or next-line marker naming any of the three codes is judged like any other:
+if that report is made at its site, as when a stale code beside it makes one,
+the marker is forbidden for it, and otherwise it is stale.
 
 ## Output
 
@@ -430,8 +481,15 @@ clients/stripe/client.ts
 2 errors
 ```
 
-Ignored issues are not printed; the summary counts them as `N ignored`. See
-[Ignoring a warning](#ignoring-a-warning).
+Ignored issues are not printed; the summary counts them as `N ignored`. A
+warning or info its rule forbids ignoring ends its line with
+`(not ignorable)`, two spaces after the message:
+
+```text
+  4  warning  legacy_client   the legacy client is still imported  (not ignorable)
+```
+
+See [Ignoring a warning](#ignoring-a-warning).
 
 Built-in issues have no rule behind them, so they show the deepest recognized
 node beside each finding. `--no-guidance` omits prose while retaining every
@@ -462,6 +520,9 @@ invocation, it reports the first occurrence of each distinct finding and drops
 identical repeats. Equality uses the normalized path, code, message, severity,
 line, column, and deeply equal metadata; object key order does not matter.
 Omitted defaults and their explicit equivalents describe the same finding.
+`ignorable` is not part of equality: a finding repeated with
+`ignorable: false` is the same finding, reported once, and the one reported
+cannot be ignored, whichever copy came first.
 
 Different locations, severities, or metadata remain distinct. Separate rules
 and separate invocations keep their findings, even when the reported fields

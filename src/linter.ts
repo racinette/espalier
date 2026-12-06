@@ -8,6 +8,8 @@ export interface LintIssue {
   code: string;
   message: string;
   severity?: Severity;
+  /** `false` forbids a marker to ignore this warning or info. docs/TYPES.MD. */
+  ignorable?: boolean;
   path?: string;
   line?: number;
   column?: number;

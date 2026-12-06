@@ -1,4 +1,40 @@
 
+forbidden.ts
+
+    Guidance (a module):
+      Reports what each line asks it to: `REPORT(code,severity)` on that line, and
+      `FILEREPORT(code,severity)` on the file, without a line. A third argument,
+      `fixed`, forbids ignoring the finding.
+
+  3  warning  legacy   warning legacy on this line, fixed  (not ignorable)
+  4  info  minor   info minor on this line, fixed  (not ignorable)
+  6  warning  loud   warning loud on this line, fixed  (not ignorable)
+  6  info  quiet   info quiet on this line, fixed  (not ignorable)
+  7  warning  mixed   warning mixed on this line, fixed  (not ignorable)
+  8  warning  locked   warning locked on this line, fixed  (not ignorable)
+  8  error  fatal   error fatal on this line
+  10  error  stop   error stop on this line, fixed
+  warning  entire   warning entire on the file, fixed  (not ignorable)
+  info  slight   info slight on the file, fixed  (not ignorable)
+  2:4  error  forbidden_ignore   `entire` is reported on this file by a rule that forbids ignoring it; fix what it reports instead, and remove it from this espalier-ignore-file marker
+  2:4  error  forbidden_ignore   `slight` is reported on this file by a rule that forbids ignoring it; fix what it reports instead, and remove it from this espalier-ignore-file marker
+  3:46  error  forbidden_ignore   `legacy` is reported on line 3 by a rule that forbids ignoring it; fix what it reports instead, and remove it from this espalier-ignore marker
+  4:42  error  forbidden_ignore   `minor` is reported on line 4 by a rule that forbids ignoring it; fix what it reports instead, and remove it from this espalier-ignore marker
+  5:4  error  forbidden_ignore   `loud` is reported on line 6 by a rule that forbids ignoring it; fix what it reports instead, and remove it from this espalier-ignore-next-line marker
+  5:4  error  forbidden_ignore   `quiet` is reported on line 6 by a rule that forbids ignoring it; fix what it reports instead, and remove it from this espalier-ignore-next-line marker
+  7:67  error  forbidden_ignore   `mixed` is reported on line 7 by a rule that forbids ignoring it; fix what it reports instead, and remove it from this espalier-ignore marker
+  8:84  warning  unused_ignore   no warning or info `stale` is reported on line 8; remove it from this espalier-ignore marker
+  8:84  error  forbidden_ignore   `locked` is reported on line 8 by a rule that forbids ignoring it; fix what it reports instead, and remove it from this espalier-ignore marker
+  8:84  error  forbidden_ignore   `fatal` is reported on line 8 as an error, and an error cannot be ignored; remove it from this espalier-ignore marker
+  9:4  warning  unused_ignore   no warning or info `gone` is reported on line 9; remove it from this espalier-ignore marker
+  10:42  error  forbidden_ignore   `stop` is reported on line 10 as an error, and an error cannot be ignored; remove it from this espalier-ignore marker
+  11:4  warning  unused_ignore   no warning or info `forbidden_ignore` is reported on this file without a line; remove it from this espalier-ignore-file marker
+  9:4  error  forbidden_ignore   `unused_ignore` is reported on line 9 by espalier itself, and a built-in issue cannot be ignored; remove it from this espalier-ignore marker
+  10:42  error  forbidden_ignore   `forbidden_ignore` is reported on line 10 by espalier itself, and a built-in issue cannot be ignored; remove it from this espalier-ignore marker
+
+notes.md
+  7:6  error  forbidden_ignore   `malformed_ignore` is reported on line 8 by espalier itself, and a built-in issue cannot be ignored; remove it from this espalier-ignore-next-line marker
+
 quiet.md
   5:6  warning  unused_ignore   nothing in this file reports `malformed_ignore`, so there is nothing for this espalier-ignore-file marker to ignore
 
@@ -6,28 +42,30 @@ reported.ts
 
     Guidance (a module):
       Reports what each line asks it to: `REPORT(code,severity)` on that line, and
-      `FILEREPORT(code,severity)` on the file, without a line.
+      `FILEREPORT(code,severity)` on the file, without a line. A third argument,
+      `fixed`, forbids ignoring the finding.
 
   2  error  hard   error hard on this line
   5:4  warning  malformed_ignore   this espalier-ignore marker names no code, so it ignores nothing
   6:4  warning  malformed_ignore   this espalier-ignore marker gives no reason in parentheses after its codes, so it ignores nothing
   7:4  warning  malformed_ignore   this espalier-ignore-file marker has an empty reason, so it ignores nothing
   8:4  warning  malformed_ignore   this espalier-ignore-next-line marker gives no reason in parentheses after its codes, so it ignores nothing
-  2:36  warning  unused_ignore   `hard` is reported on line 2 as an error, and errors cannot be ignored
+  2:36  error  forbidden_ignore   `hard` is reported on line 2 as an error, and an error cannot be ignored; remove it from this espalier-ignore marker
   3:38  warning  unused_ignore   no warning or info `absent` is reported on line 3; remove it from this espalier-ignore marker
-  4:4  warning  unused_ignore   built-in issues cannot be ignored; only a file marker can name `malformed_ignore`, to opt the whole file out
+  4:4  error  forbidden_ignore   `malformed_ignore` is reported on line 5 by espalier itself, and a built-in issue cannot be ignored; remove it from this espalier-ignore-next-line marker
 
 stray.txt
   error  unexpected_path   this path is not declared in the espalier
-  2:3  warning  unused_ignore   `unexpected_path` is reported on this file as an error, and errors cannot be ignored
+  2:3  error  forbidden_ignore   `unexpected_path` is reported on this file by espalier itself, and a built-in issue cannot be ignored; remove it from this espalier-ignore-file marker
 
 suppressed.ts
 
     Guidance (a module):
       Reports what each line asks it to: `REPORT(code,severity)` on that line, and
-      `FILEREPORT(code,severity)` on the file, without a line.
+      `FILEREPORT(code,severity)` on the file, without a line. A third argument,
+      `fixed`, forbids ignoring the finding.
 
   6  warning  whole   warning whole on this line
   8:4  warning  unused_ignore   no warning or info `third` is reported on line 8; remove it from this espalier-ignore marker
 
-2 errors, 11 warnings, 11 ignored
+20 errors, 16 warnings, 3 infos, 14 ignored

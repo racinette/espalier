@@ -3,7 +3,8 @@
 // The fixtures named ignore-markers* pin the behaviour of whole runs. What is
 // here is what a fixture cannot hold or cannot see: line endings git may
 // rewrite, a file with no final newline, a `--rule` run, the absence of the
-// `ignored` field, and the API's copy of it.
+// `ignored` and `ignorable` fields, the API's copy of them, a rule that fails
+// the run, and a rule repeating a finding.
 //
 // Every marker in this file is assembled from `IGNORE`, so the file carries
 // none itself and this repository's own lint has nothing to report on it.
@@ -15,7 +16,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { check } from "../src/api.js";
+import { check, runRule } from "../src/api.js";
 import { scan } from "../src/suppression.js";
 
 const IGNORE = "espalier-ignore";
@@ -32,12 +33,15 @@ function lines(stdout: string): Record<string, unknown>[] {
   return stdout.split("\n").filter((line) => line !== "").map((line) => JSON.parse(line) as Record<string, unknown>);
 }
 
-/** A rule reporting `REPORT(code,severity)` on each line that asks for it. */
+/**
+ * A rule reporting `REPORT(code,severity)` on each line that asks for it, and
+ * forbidding a marker to ignore it when a third argument, `fixed`, follows.
+ */
 const RULE = `export const description = "a module";
 export async function lint({ read, emit }) {
   for (const [index, line] of (await read()).split(/\\r?\\n/).entries()) {
-    for (const [, code, severity] of line.matchAll(/REPORT\\((\\w+),(\\w+)\\)/g)) {
-      emit({ code, severity, message: code, line: index + 1 });
+    for (const [, code, severity, fixed] of line.matchAll(/REPORT\\((\\w+),(\\w+)(,fixed)?\\)/g)) {
+      emit({ code, severity, message: code, line: index + 1, ...(fixed ? { ignorable: false } : {}) });
     }
   }
 }
@@ -157,5 +161,151 @@ test("check returns an ignored issue with its marker's reason and line", async (
     const byCode = new Map(issues.map((issue) => [issue.code, issue]));
     assert.deepEqual(byCode.get("quiet")?.ignored, { reason: "expected", line: 1 });
     assert.equal("ignored" in byCode.get("loud")!, false);
+  });
+});
+
+test("a run limited by --rule still reports a marker aimed at what cannot be ignored", async () => {
+  const files = {
+    "espalier/other.ts.mjs": `export const description = "another module";
+export async function lint({ emit }) { emit({ path: "a.ts", code: "far", severity: "warning", message: "far", line: 1 }); }
+`,
+    "other.ts": "",
+    "a.ts": [
+      `REPORT(pinned,warning,fixed) // ${IGNORE}: pinned, far (one is forbidden, the other only looks stale)`,
+      `REPORT(hard,error) // ${IGNORE}: hard (an error)`,
+    ].join("\n"),
+  };
+  await scratch(files, (root) => {
+    const limited = run(root, ["lint", "--format", "jsonl", "--rule", "[name].ts.mjs"]);
+    assert.equal(limited.status, 1);
+    const found = lines(limited.stdout).filter((line) => line["kind"] === "issue")
+      .map((line) => [line["code"], line["line"], (line["metadata"] as Record<string, unknown>)["code"] ?? null]);
+    assert.deepEqual(found, [
+      ["pinned", 1, null],
+      ["hard", 2, null],
+      ["forbidden_ignore", 1, "pinned"],
+      ["forbidden_ignore", 2, "hard"],
+    ]);
+  });
+});
+
+test("jsonl and the API carry ignorable: false on a warning or info that sets it, and on nothing else", async () => {
+  await scratch({
+    "a.ts": [
+      "REPORT(pinned,warning,fixed) REPORT(small,info,fixed)",
+      "REPORT(plain,warning) REPORT(hard,error,fixed)",
+    ].join("\n"),
+  }, async (root) => {
+    const shown = run(root, ["lint", "--format", "jsonl"]);
+    assert.equal(shown.status, 1);
+    const carried = (issues: Record<string, unknown>[]) =>
+      issues.map((issue) => [issue["code"], "ignorable" in issue ? issue["ignorable"] : "absent"]);
+    const expected = [["pinned", false], ["small", false], ["plain", "absent"], ["hard", "absent"]];
+    assert.deepEqual(carried(lines(shown.stdout)), expected);
+    const issues = await check({ cwd: root, jobs: 1 });
+    assert.deepEqual(carried(issues as unknown as Record<string, unknown>[]), expected);
+  });
+});
+
+test("human output marks a finding that cannot be ignored, and counts the forbidden marker as an error", async () => {
+  await scratch({
+    "a.ts": [
+      `REPORT(pinned,warning,fixed) // ${IGNORE}: pinned (expected)`,
+      `REPORT(quiet,info) // ${IGNORE}: quiet (expected)`,
+      "REPORT(plain,warning)",
+    ].join("\n"),
+  }, (root) => {
+    const shown = run(root, ["lint"]);
+    assert.equal(shown.status, 1);
+    // The findings and the summary; the guidance above them is not at issue.
+    assert.deepEqual(shown.stdout.split("\n").filter((line) => /^ {2}\d|^\d/.test(line)), [
+      "  1  warning  pinned   pinned  (not ignorable)",
+      "  3  warning  plain   plain",
+      `  1:33  error  forbidden_ignore   \`pinned\` is reported on line 1 by a rule that forbids ignoring it; fix what it reports instead, and remove it from this ${IGNORE} marker`,
+      "1 error, 2 warnings, 1 ignored",
+    ]);
+  });
+});
+
+test("a run whose rule emits an ignorable that is not true or false fails", async () => {
+  await scratch({
+    "espalier/[name].ts.mjs": `export const description = "a module";
+export async function lint({ emit }) { emit({ code: "c", message: "m", severity: "warning", ignorable: "no" }); }
+`,
+    "a.ts": "",
+  }, (root) => {
+    const shown = run(root, ["lint", "--format", "jsonl"]);
+    assert.equal(shown.status, 2);
+    assert.deepEqual(lines(shown.stdout).map((line) => [line["kind"], line["code"]]), [["failure", "invalid_issue"]]);
+  });
+});
+
+test("a finding repeated with ignorable: false is reported once, and cannot be ignored", async () => {
+  // Identity leaves `ignorable` out, so the repeat is the same finding; it
+  // forbids ignoring it whichever copy arrives first.
+  const twice = (first: boolean, second: boolean) => `export const description = "a module";
+export async function lint({ emit }) {
+  emit({ code: "twice", message: "m", severity: "warning", line: 1, ignorable: ${first} });
+  emit({ code: "twice", message: "m", severity: "warning", line: 1, ignorable: ${second} });
+}
+`;
+  for (const [first, second] of [[true, false], [false, true]] as const) {
+    await scratch({ "espalier/[name].ts.mjs": twice(first, second), "a.ts": `// ${IGNORE}: twice (expected)\n` }, async (root) => {
+      const found = lines(run(root, ["lint", "--format", "jsonl"]).stdout)
+        .map((line) => [line["code"], line["ignorable"] ?? "absent", "ignored" in line]);
+      assert.deepEqual(found, [["twice", false, false], ["forbidden_ignore", "absent", false]]);
+    });
+    const module = {
+      lint: ({ emit }: { emit: (issue: unknown) => void }) => {
+        emit({ code: "twice", message: "m", severity: "warning", ignorable: first });
+        emit({ code: "twice", message: "m", severity: "warning", ignorable: second });
+      },
+    };
+    const issues = await runRule(module, { path: "a.ts" });
+    assert.deepEqual(issues.map((issue) => [issue.code, issue.ignorable]), [["twice", false]]);
+  }
+});
+
+test("a file marker naming forbidden_ignore is stale: reported unused on a complete run only, and covered by the opt-out", async () => {
+  // A `forbidden_ignore` report always has a line, so nothing is reported at a
+  // file marker's site.
+  await scratch({
+    "a.ts": `// ${IGNORE}-file: forbidden_ignore (an attempt to opt out)\n`,
+    "b.ts": `// ${IGNORE}-file: forbidden_ignore (shown as an example) ${IGNORE}-file: unused_ignore, malformed_ignore (this file shows markers)\n`,
+  }, (root) => {
+    const complete = run(root, ["lint", "--format", "jsonl"]);
+    assert.equal(complete.status, 0);
+    assert.deepEqual(lines(complete.stdout).map((line) =>
+      [line["path"], line["code"], line["severity"], (line["metadata"] as Record<string, unknown>)["code"], "ignored" in line]), [
+      ["a.ts", "unused_ignore", "warning", "forbidden_ignore", false],
+      ["b.ts", "unused_ignore", "warning", "forbidden_ignore", true],
+      // The opt-out silenced nothing malformed, and says so.
+      ["b.ts", "unused_ignore", "warning", "malformed_ignore", false],
+    ]);
+    const scoped = run(root, ["lint", "--format", "jsonl", "a.ts"]);
+    assert.equal(scoped.status, 0);
+    assert.deepEqual(lines(scoped.stdout).filter((line) => line["kind"] === "issue"), []);
+  });
+});
+
+test("a run that stops with a failure still reports a marker aimed at an issue it found", async () => {
+  // The rule reports, then throws: what it reported before is still settled
+  // and reported, and the marker aimed at it is still forbidden.
+  await scratch({
+    "espalier/[name].ts.mjs": `export const description = "a module";
+export async function lint({ emit }) {
+  emit({ code: "pinned", message: "m", severity: "warning", line: 1, ignorable: false });
+  throw new Error("a bug in the rule");
+}
+`,
+    "a.ts": `// ${IGNORE}: pinned, stale (one forbidden, one never judged) ${IGNORE}: (malformed, never reported)\n`,
+  }, (root) => {
+    const shown = run(root, ["lint", "--format", "jsonl"]);
+    assert.equal(shown.status, 2);
+    assert.deepEqual(lines(shown.stdout).map((line) => [line["kind"], line["code"]]), [
+      ["issue", "pinned"],
+      ["issue", "forbidden_ignore"],
+      ["failure", "rule_threw"],
+    ]);
   });
 });

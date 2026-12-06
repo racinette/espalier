@@ -128,7 +128,9 @@ invocations remain separate. See [lint](cli/lint/README.MD#ordering-and-duplicat
 An issue a marker in the repository ignored is returned like any other, with
 an `ignored` field, `{ reason: string; line: number }`, holding the marker's
 reason and line; an issue no marker ignored has no such field. A caller
-counting warnings filters on it, as the human summary does. See
+counting warnings filters on it, as the human summary does. A warning or info
+its rule emitted with `ignorable: false` carries `ignorable: false`, and no
+other issue has the field. See
 [Ignoring a warning](cli/lint/README.MD#ignoring-a-warning).
 
 Child espaliers are visited exactly as the CLI visits them, and their issues arrive in the same array with paths relative to the outer project root and `espalier` naming the one that reported them. A failure inside a child raises, like any other, once the runs that could still complete have — the first in path order, with the child's directory on the front of the message.
@@ -211,10 +213,11 @@ strings, and `referenceImplementation` comes from its export. The API includes
 the description and reference fields even though
 [JSONL lint issues](cli/lint/README.MD#issues) omit them.
 Markers are not applied: the context is not a repository, so no issue these
-helpers return carries `ignored`.
+helpers return carries `ignored`. One carries `ignorable: false` when the rule
+emitted it so, exactly as `check` would return it.
 
 `emit` is the runner's own, with the same validation and per-invocation
-deduplication. A rule emitting an issue with no `code`, an unknown `severity`, or an absolute `path` fails here for the same reason and with the same code it would fail for in production — which is most of the value of testing through this rather than by calling `lint` with a hand-written stub.
+deduplication. A rule emitting an issue with no `code`, an unknown `severity`, an `ignorable` that is not a boolean, or an absolute `path` fails here for the same reason and with the same code it would fail for in production — which is most of the value of testing through this rather than by calling `lint` with a hand-written stub.
 
 A `lint` that throws throws out of `runRule`, wrapped as `rule_threw`. The real run treats that as a bug in the rule rather than a finding, and so does this; a test framework will report it as the error it is.
 

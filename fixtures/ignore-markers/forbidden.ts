@@ -1,0 +1,11 @@
+// What a rule forbids ignoring, and markers naming several codes.
+// espalier-ignore-file: entire, slight (the rule forbids it) FILEREPORT(entire,warning,fixed) FILEREPORT(slight,info,fixed)
+const a = 1; // REPORT(legacy,warning,fixed) espalier-ignore: legacy (the rule forbids it)
+const b = 2; // REPORT(minor,info,fixed) espalier-ignore: minor (the rule forbids it)
+// espalier-ignore-next-line: loud, quiet (the rule forbids it)
+const c = 3; // REPORT(loud,warning,fixed) REPORT(quiet,info,fixed)
+const d = 4; // REPORT(mixed,warning) REPORT(mixed,warning,fixed) espalier-ignore: mixed (one of the two may be ignored)
+const e = 5; // REPORT(used,info) REPORT(locked,warning,fixed) REPORT(fatal,error) espalier-ignore: used, stale, locked, fatal (each code on its own)
+// espalier-ignore: gone, unused_ignore (silencing the report about this marker)
+const f = 6; // REPORT(stop,error,fixed) espalier-ignore: stop, forbidden_ignore (silencing the report about this marker)
+// espalier-ignore-file: forbidden_ignore (opting the file out of the error)

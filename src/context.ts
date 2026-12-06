@@ -43,11 +43,19 @@ export interface EmitOptions {
   record: (issue: Issue) => void;
 }
 
-export function createEmit(options: EmitOptions): (raw: unknown) => void {
+/**
+ * `emit` holds what one invocation reports until `settle` records it, so a
+ * repeat that forbids ignoring a finding can still mark the first occurrence:
+ * identity leaves `ignorable` out, and the non-ignorable copy wins. Call
+ * `settle` once the invocation ends, whether it returned or threw; anything
+ * emitted after that is recorded as it arrives.
+ */
+export function createEmit(options: EmitOptions): { emit: (raw: unknown) => void; settle: () => void } {
   const whose = options.modulePath ?? "rule";
   const seen = new Map<string, Issue[]>();
+  let held: Issue[] | null = [];
 
-  return (raw: unknown): void => {
+  const emit = (raw: unknown): void => {
     if (raw === null || typeof raw !== "object") {
       fail("invalid_issue", `${whose}: emit expects an issue object`);
     }
@@ -63,6 +71,10 @@ export function createEmit(options: EmitOptions): (raw: unknown) => void {
     const severity = issue["severity"] ?? "error";
     if (typeof severity !== "string" || !SEVERITIES.has(severity as Severity)) {
       fail("invalid_issue", `${whose}: severity must be error, warning or info`);
+    }
+    const ignorable = issue["ignorable"] === undefined ? true : issue["ignorable"];
+    if (typeof ignorable !== "boolean") {
+      fail("invalid_issue", `${whose}: ignorable must be true or false`);
     }
 
     // The target may be any path inside the repository — governed, declared,
@@ -85,6 +97,8 @@ export function createEmit(options: EmitOptions): (raw: unknown) => void {
       description: options.description,
       referenceImplementation: options.referenceImplementation,
       ...(options.group === undefined ? {} : { group: options.group }),
+      // An error is never ignorable, so the field would say nothing there.
+      ...(ignorable || severity === "error" ? {} : { ignorable: false as const }),
     };
     // The context fixes rule identity, pattern and captures. Only emitted
     // fields vary; compare metadata structurally without serializing it.
@@ -93,12 +107,29 @@ export function createEmit(options: EmitOptions): (raw: unknown) => void {
       normalized.line, normalized.column,
     ]);
     const previous = seen.get(key);
-    if (previous?.some((prior) =>
-      Object.is(prior.line, normalized.line) &&
-      Object.is(prior.column, normalized.column) &&
-      isDeepStrictEqual(prior.metadata, normalized.metadata))) return;
+    const prior = previous?.find((candidate) =>
+      Object.is(candidate.line, normalized.line) &&
+      Object.is(candidate.column, normalized.column) &&
+      isDeepStrictEqual(candidate.metadata, normalized.metadata));
+    // A repeat that forbids ignoring the finding marks the first occurrence
+    // while it is still held; one arriving after that, too late to mark it,
+    // is recorded so that it is not lost.
+    if (prior !== undefined) {
+      if (normalized.ignorable !== false || prior.ignorable === false) return;
+      if (held !== null) { prior.ignorable = false; return; }
+      previous!.splice(previous!.indexOf(prior), 1);
+    }
     if (previous === undefined) seen.set(key, [normalized]);
     else previous.push(normalized);
-    options.record(normalized);
+    if (held === null) options.record(normalized);
+    else held.push(normalized);
   };
+
+  const settle = (): void => {
+    const pending = held ?? [];
+    held = null;
+    for (const issue of pending) options.record(issue);
+  };
+
+  return { emit, settle };
 }

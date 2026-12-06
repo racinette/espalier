@@ -61,7 +61,7 @@ optional construction entry point:
 
 **Linters**, run deterministically against the working tree by `espalier lint`:
 
-> After the agent writes or edits a file, `espalier lint` verifies the result. Findings include the applicable guidance text by default. Output is human-readable unless `--format jsonl` is selected for machine consumption. The agent revises until validation succeeds. A rule's warning can be [ignored at the site](docs/cli/lint/README.MD#ignoring-a-warning) with a marker giving the reason; an error cannot. See [`espalier lint`](docs/cli/lint/README.MD).
+> After the agent writes or edits a file, `espalier lint` verifies the result. Findings include the applicable guidance text by default. Output is human-readable unless `--format jsonl` is selected for machine consumption. The agent revises until validation succeeds. A rule's warning can be [ignored at the site](docs/cli/lint/README.MD#ignoring-a-warning) with a marker giving the reason, unless the rule forbids it; an error cannot. See [`espalier lint`](docs/cli/lint/README.MD).
 
 **Creation**, invoked for any structural rule by `espalier create`:
 
@@ -490,7 +490,7 @@ configuration changes through repository permissions and code review.
 `espalier` is strict by default and provides exactly one escape hatch per concern.
 
 - The structural model is strict. Governed files not matching the espalier are violations. `ignoreFiles` defines which paths Espalier can see; `.espalierignore` documents repository paths that remain visible but sit outside the project layout.
-- Severity is decided by the rule, not by configuration. Reusable checks ship as library functions that expose severity as an argument; the project's rule file passes the value it wants. Policy lives where the rule lives. A warning or info can be ignored at the site with a marker that states the reason; an error cannot.
+- Severity is decided by the rule, not by configuration. Reusable checks ship as library functions that expose severity as an argument; the project's rule file passes the value it wants. Policy lives where the rule lives. A warning or info can be ignored at the site with a marker that states the reason, unless its rule forbids it with `ignorable: false`; an error cannot.
 - Issue codes are free-form strings. `espalier` does not validate uniqueness or namespace them automatically. Projects adopt their own conventions.
 
 Every additional knob is a place where deterministic behavior leaks. Repeatable feedback is preserved by keeping escape hatches few and coarse.

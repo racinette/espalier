@@ -89,7 +89,8 @@ async function lintOne(
   } catch (cause) {
     // What was found before the failure is still reported, as it would have
     // been had it streamed; markers settle what they can, and nothing is
-    // called unused or malformed in a run that did not finish.
+    // called unused or malformed in a run that did not finish. A marker aimed
+    // at an issue that was reported is still forbidden, as in any partial run.
     const settled = run.sources === undefined ? held : applyMarkers(held, run.sources, { inScope: () => false, complete: false });
     for (const issue of settled) reporter.issue(issue);
     throw cause;

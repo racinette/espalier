@@ -1,2 +1,5 @@
 // Outside the scope. ELSEWHERE(src/a.ts,3,remote)
 // espalier-ignore: (no code, but out of scope)
+const e = 5; // REPORT(pinned,warning,fixed) espalier-ignore: pinned (its rule does not run)
+// espalier-ignore-file: forbidden_ignore (stale too)
+const f = 6; // espalier-ignore: shared (reported here by the rule on a.ts, which runs)

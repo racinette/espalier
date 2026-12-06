@@ -248,6 +248,10 @@ test("runRule validates emitted issues exactly as the runner does", async () => 
     "invalid_issue",
   );
   await rejects(
+    () => runRule(emitting({ code: "c", message: "m", severity: "warning", ignorable: "no" }), { path: "a.ts" }),
+    "invalid_issue",
+  );
+  await rejects(
     () => runRule(emitting({ code: "c", message: "m", path: "/etc/passwd" }), { path: "a.ts" }),
     "invalid_issue_path",
   );

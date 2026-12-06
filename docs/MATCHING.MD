@@ -1380,11 +1380,12 @@ both the contract and an instance declare is reported once.
 no instance declares it, or an abstract grouping has a group no module
 declares. The path is still owned. See [INSTANCES.MD](INSTANCES.MD).
 
-Three more built-in codes do not come from matching, and are warnings rather
+Four more built-in codes do not come from matching. Three are warnings rather
 than errors: `guard_in_place`, a module still carrying a guard (see
 [cli/guard/README.MD](cli/guard/README.MD#one-guard-at-a-time)), and
 `malformed_ignore` and `unused_ignore`, a marker that ignores a warning at the
-site and does not parse or ignores nothing (see
+site and does not parse or ignores nothing. The fourth, `forbidden_ignore`, is
+an error: a marker aimed at an issue that cannot be ignored (see
 [cli/lint/README.MD](cli/lint/README.MD#ignoring-a-warning)).
 
 Everything that makes the espalier itself invalid — ambiguous siblings, inconsistent capture names, more than one recursive placeholder in a path, a duplicate placeholder name, a contradiction between an exclusion and a required leaf — is an operational failure, not an issue. It exits `2` and no files are linted. Every code is listed in [ERRORS.MD](ERRORS.MD).

@@ -34,6 +34,8 @@ export interface MalformedMarker {
 export const MALFORMED = "malformed_ignore";
 export const UNUSED = "unused_ignore";
 const OWN = new Set([MALFORMED, UNUSED]);
+/** A marker aimed at something that cannot be ignored. Never ignorable itself. */
+export const FORBIDDEN = "forbidden_ignore";
 
 /**
  * A marker's name immediately followed by a colon, not continuing a longer
@@ -106,12 +108,30 @@ export interface SuppressionOptions {
   complete: boolean;
 }
 
-function builtin(target: string, code: string, message: string, at: { line: number; column: number }, metadata: Record<string, unknown>): Issue {
+/** What a forbidden marker was aimed at: `metadata.aimedAt` on its report. */
+export type AimedAt = "error" | "built-in" | "unignorable";
+
+function builtin(
+  target: string, code: string, message: string, at: { line: number; column: number },
+  metadata: Record<string, unknown>, severity: "error" | "warning" = "warning",
+): Issue {
   return {
-    path: target, code, message, severity: "warning", rule: null, pattern: null, captures: {},
+    path: target, code, message, severity, rule: null, pattern: null, captures: {},
     line: at.line, column: at.column, metadata, guidance: null,
   };
 }
+
+/** Why a marker may not ignore `issue`, or null when it may. */
+function blocking(issue: Issue): AimedAt | null {
+  if (issue.rule === null) return "built-in";
+  if (issue.severity === "error") return "error";
+  if (issue.ignorable === false) return "unignorable";
+  return null;
+}
+
+// A built-in error is aimed at as a built-in: espalier's own reports are never
+// ignored, whatever their severity.
+const PRECEDENCE: AimedAt[] = ["built-in", "error", "unignorable"];
 
 /**
  * Applies every marker in the governed files to the issues one espalier
@@ -119,11 +139,24 @@ function builtin(target: string, code: string, message: string, at: { line: numb
  * issues to report, in order: the collected ones, ignored ones carrying
  * `ignored`, then the built-in reports. Issues are copied, never mutated.
  *
- * Ordinary markers are settled first. A file marker naming `unused_ignore` or
- * `malformed_ignore` is then applied to the reports those produced in its
- * file, and its own unused codes are reported last, where nothing can silence
- * them: a marker that could silence the report about itself would make the
- * check mean nothing.
+ * Each code a marker names is judged on its own, against what is reported at
+ * the marker's site. A warning or info a rule allows to be ignored is ignored.
+ * Anything else reported there with that code, an error, a built-in issue or
+ * a finding its rule forbids ignoring, makes the marker forbidden for that
+ * code, on every run, since that issue was reported in this run. A code
+ * nothing reports there is stale, which only a complete run can say.
+ *
+ * A line marker naming `unused_ignore` or `forbidden_ignore` is aimed at the
+ * reports about other markers, so it is judged after them, against them; the
+ * reports it adds are not judged again.
+ *
+ * A file marker naming `unused_ignore` or `malformed_ignore` is the opt-out:
+ * it is applied last, to the reports of those two codes in its file, and its
+ * own unused codes are reported where nothing can silence them: a marker that
+ * could silence the report about itself would make the check mean nothing.
+ * The opt-out never covers `forbidden_ignore`. A file marker naming that code
+ * is judged like any other: its reports always carry a line, so nothing is
+ * reported at the file marker's site, and the code is stale.
  */
 export function applyMarkers(collected: Issue[], sources: SourceSnapshot, options: SuppressionOptions): Issue[] {
   interface Scanned { markers: Array<Marker & { used: Set<string> }> }
@@ -143,7 +176,7 @@ export function applyMarkers(collected: Issue[], sources: SourceSnapshot, option
   }
 
   const issues = collected.map((issue) => {
-    if (issue.rule === null || issue.severity === "error" || issue.ignored !== undefined) return issue;
+    if (blocking(issue) !== null || issue.ignored !== undefined) return issue;
     const scanned = files.get(issue.path);
     if (scanned === undefined) return issue;
     const covering = scanned.markers.filter((marker) => {
@@ -159,37 +192,53 @@ export function applyMarkers(collected: Issue[], sources: SourceSnapshot, option
 
   const unused = (target: string, marker: Marker, code: string, message: string): Issue =>
     builtin(target, UNUSED, message, marker, { code, form: marker.form });
+  const forbidden = (target: string, marker: Marker, code: string, aimedAt: AimedAt, message: string): Issue =>
+    builtin(target, FORBIDDEN, message, marker, { code, form: marker.form, aimedAt }, "error");
 
-  if (options.complete) {
+  const judge = (target: string, marker: Marker & { used: Set<string> }, code: string, reported: Issue[]): Issue | null => {
+    const name = spelling(marker.form);
+    const at = marker.form === "file" ? null : marker.form === "line" ? marker.line : marker.line + 1;
+    const where = at === null ? "on this file" : `on line ${at}`;
+    const kinds = new Set(reported
+      .filter((issue) => issue.path === target && issue.code === code && issue.line === at)
+      .map(blocking));
+    const aimedAt = PRECEDENCE.find((kind) => kinds.has(kind));
+    if (aimedAt === "built-in") {
+      return forbidden(target, marker, code, aimedAt, `\`${code}\` is reported ${where} by espalier itself, and a built-in issue cannot be ignored; remove it from this ${name} marker`);
+    }
+    if (aimedAt === "error") {
+      return forbidden(target, marker, code, aimedAt, `\`${code}\` is reported ${where} as an error, and an error cannot be ignored; remove it from this ${name} marker`);
+    }
+    if (aimedAt === "unignorable") {
+      return forbidden(target, marker, code, aimedAt, `\`${code}\` is reported ${where} by a rule that forbids ignoring it; fix what it reports instead, and remove it from this ${name} marker`);
+    }
+    if (marker.used.has(code) || !options.complete) return null;
+    return unused(target, marker, code, `no warning or info \`${code}\` is reported ${at === null ? "on this file without a line" : where}; remove it from this ${name} marker`);
+  };
+
+  // About other markers: judged once those reports exist.
+  const later = (marker: Marker, code: string): boolean =>
+    marker.form !== "file" && (code === UNUSED || code === FORBIDDEN);
+
+  for (const pass of [false, true]) {
+    const reported = [...issues, ...reports];
     for (const [target, { markers }] of files) {
       for (const marker of markers) {
         for (const code of marker.codes) {
-          if (marker.used.has(code)) continue;
+          if (later(marker, code) !== pass) continue;
           if (marker.form === "file" && OWN.has(code)) continue;
-          const name = spelling(marker.form);
-          const at = marker.form === "file" ? null : marker.form === "line" ? marker.line : marker.line + 1;
-          const where = at === null ? "on this file" : `on line ${at}`;
-          const site = [...issues, ...reports].filter((issue) =>
-            issue.path === target && issue.code === code && issue.line === at);
-          let message: string;
-          if (site.some((issue) => issue.severity === "error")) {
-            message = `\`${code}\` is reported ${where} as an error, and errors cannot be ignored`;
-          } else if (site.some((issue) => issue.rule === null) || OWN.has(code)) {
-            message = OWN.has(code)
-              ? `built-in issues cannot be ignored; only a file marker can name \`${code}\`, to opt the whole file out`
-              : `\`${code}\` is reported ${where} by espalier itself, and built-in issues cannot be ignored`;
-          } else {
-            message = `no warning or info \`${code}\` is reported ${at === null ? "on this file without a line" : where}; remove it from this ${name} marker`;
-          }
-          reports.push(unused(target, marker, code, message));
+          const report = judge(target, marker, code, reported);
+          if (report !== null) reports.push(report);
         }
       }
     }
   }
 
   // The opt-out: a file that only mentions markers, such as the page
-  // documenting them, names the two built-in codes in a file marker.
+  // documenting them, names the two built-in codes in a file marker. It never
+  // covers `forbidden_ignore`.
   const settled = reports.map((report) => {
+    if (!OWN.has(report.code)) return report;
     const covering = (files.get(report.path)?.markers ?? [])
       .filter((candidate) => candidate.form === "file" && candidate.codes.includes(report.code));
     if (covering.length === 0) return report;
