@@ -490,7 +490,7 @@ configuration changes through repository permissions and code review.
 `espalier` is strict by default and provides exactly one escape hatch per concern.
 
 - The structural model is strict. Governed files not matching the espalier are violations. `ignoreFiles` defines which paths Espalier can see; `.espalierignore` documents repository paths that remain visible but sit outside the project layout.
-- Severity is decided by the rule, not by configuration. Reusable checks ship as library functions that expose severity as an argument; the project's rule file passes the value it wants. Policy lives where the rule lives.
+- Severity is decided by the rule, not by configuration. Reusable checks ship as library functions that expose severity as an argument; the project's rule file passes the value it wants. Policy lives where the rule lives. A warning or info can be ignored at the site with a marker that states the reason; an error cannot.
 - Issue codes are free-form strings. `espalier` does not validate uniqueness or namespace them automatically. Projects adopt their own conventions.
 
 Every additional knob is a place where deterministic behavior leaks. Repeatable feedback is preserved by keeping escape hatches few and coarse.

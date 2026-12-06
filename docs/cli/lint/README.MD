@@ -443,7 +443,7 @@ the report only points to validated code in the repository.
 
 ### `jsonl`
 
-One JSON object per line, nothing else. No header, no summary object, no wrapping array, so a consumer can process the stream without buffering it.
+One JSON object per line, nothing else. No header, no summary object, no wrapping array, so a consumer can process the stream without buffering it. The lines of one espalier are written together once its checks have finished, not as each issue is found.
 
 Every line carries a `kind` — `issue`, `warning`, or `failure`. A reader dispatches on one field rather than inferring from which keys happen to be present, and a line whose `kind` it does not recognize is one it can skip rather than one it misreads.
 
