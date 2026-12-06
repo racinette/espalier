@@ -5,7 +5,7 @@
 // disk — a renderer that could read a file could produce output that depends
 // on something other than the espalier.
 
-import { directoryFrozen, directoryLock, directorySealed, groupingAbstract, rootGrouping, type Constraint, type Espalier, type GroupInstance, type LoadedModule, type NodeDoc, type StructuralRule, type TrieNode } from "./compile.js";
+import { LEGACY_NODE_DESCRIPTION, NODE_DESCRIPTION, directoryFrozen, directoryLock, directorySealed, groupingAbstract, rootGrouping, type Constraint, type Espalier, type GroupInstance, type LoadedModule, type NodeDoc, type StructuralRule, type TrieNode } from "./compile.js";
 import path from "node:path";
 import { PROVENANCE } from "./files.js";
 import { CASE_STYLES, bindSegment, literalLooking, optionalCaptureNames, segmentName, specificity, matchSegment, unquote, type CaptureValue, type CaseStyle, backrefNames, isStrictSubset, type Part, type Segment } from "./pattern.js";
@@ -684,6 +684,8 @@ function bindingsAt(espalier: Espalier, at: string): Record<string, CaptureValue
  * generated document knows that only of a level a declaration makes one, and
  * explain also of one the repository occupies, which `instance` answers for a
  * level's repository path. docs/MATCHING.MD "The parent as a level".
+ * Beneath each `compact` directory, by authored path, the map leaves out what
+ * it only inherits; explain passes none.
  */
 export function mapEntries(
   espalier: Espalier,
@@ -691,12 +693,15 @@ export function mapEntries(
   at: string,
   stopAt: readonly string[] = [],
   instance: (level: string) => boolean = () => false,
+  compact: ReadonlySet<string> = new Set(),
 ): MapEntry[] {
   const entries: MapEntry[] = [];
   const display = new Map<string, string>();
   const segments = new Map<string, Segment>();
   const names = (parent: TrieNode, authored: string, rendered: string, captures: Record<string, CaptureValue>): void => {
-    for (const child of parent.children.values()) {
+    // A way back is named under its directory as the repository holds it too,
+    // so a literal name above it does not read as a second directory.
+    for (const child of [...parent.children.values(), ...(parent.wayBack === undefined ? [] : [parent.wayBack])]) {
       const segment = bindSegment(child.segment, captures);
       const key = under(authored, child.display);
       // A static name as the repository holds it, a pattern as authored.
@@ -716,6 +721,7 @@ export function mapEntries(
     // it. Intermediate directories without a document remain visible, so no
     // part of the structure disappears between two placement points.
     if (stopAt.some((boundary) => absolute.startsWith(`${boundary}/`))) continue;
+    if (inherited(espalier, compact, absolute)) continue;
 
     const directory = isDirectory(visit.node);
     const shown = display.get(visit.at) ?? visit.at;
@@ -762,6 +768,67 @@ export function mapEntries(
   }
 
   return entries;
+}
+
+/**
+ * Whether a map entry, by its authored path, is only what a compact instance
+ * or level inherits from its contract: beneath it, and on the way to no
+ * declared instance, named level or directory named at its real path. The
+ * nearest of those above the entry decides, so beneath a deeper one that is
+ * not compact everything shows. docs/cli/build/README.MD "Folding subtrees".
+ */
+function inherited(espalier: Espalier, compact: ReadonlySet<string>, absolute: string): boolean {
+  if (compact.size === 0) return false;
+  let nearest: string | null = null;
+  for (const boundary of [...espalier.steps.keys(), ...compact]) {
+    if (absolute.startsWith(`${boundary}/`) && (nearest === null || boundary.length > nearest.length)) nearest = boundary;
+  }
+  if (nearest === null || !compact.has(nearest)) return false;
+  return ![...espalier.steps.keys()].some((step) => step === absolute || step.startsWith(`${absolute}/`));
+}
+
+/**
+ * The folded instances and named levels a document renders compactly: those
+ * whose contract's section is in the same document and that say nothing of
+ * their own. Each keeps its row in the map and its line under the contract,
+ * and loses what it would only repeat: the contract's entries beneath its row
+ * and a section of generated sentences. Saying something of its own is any
+ * of guidance, a reference implementation, a `locked`, `frozen` or `sealed`
+ * export, a section or constraint of its own, or a module in its subtree
+ * outside the deeper instances and levels it holds. A description alone does
+ * not count: the row and the contract's list carry it.
+ * docs/cli/build/README.MD "Folding subtrees".
+ */
+function compactPlacements(espalier: Espalier, point: Placement, homes: ReadonlyMap<string, string>): Set<string> {
+  const compact = new Set<string>();
+  for (const folded of point.folded) {
+    const contract = sharedContract(espalier, folded);
+    if (contract === null || homes.get(contract) !== point.path) continue;
+    const doc = folded.doc!;
+    if (doc.body !== "" || doc.referenceImplementation !== undefined || doc.lockExport !== undefined || doc.frozenExport !== undefined || doc.sealed !== undefined) continue;
+    if (folded.sections.length > 0 || folded.constraints.length > 0) continue;
+    const deeper = [...espalier.steps.keys()].filter((step) => step.startsWith(`${folded.at}/`));
+    const own = [...espalier.modules.keys()].some((module) =>
+      module.startsWith(`${folded.at}/`)
+      && module !== `${folded.at}/${NODE_DESCRIPTION}` && module !== `${folded.at}/${LEGACY_NODE_DESCRIPTION}`
+      && !deeper.some((step) => module.startsWith(`${step}/`)));
+    if (!own) compact.add(folded.at);
+  }
+  return compact;
+}
+
+/**
+ * The contract whose section speaks for a placement that is an instance or a
+ * named level: a step's recursive contract, the child a declared instance of
+ * one of its children names, or a named instance's sibling contract. Null for
+ * any other directory, the one holding a `(0..)` contract among them.
+ */
+function sharedContract(espalier: Espalier, point: Placement): string | null {
+  if (point.node === null || point.doc === null || point.node.declaredLevel !== undefined) return null;
+  const step = espalier.steps.get(point.at);
+  if (step?.child !== undefined) return step.declared ? step.child : null;
+  if (step !== undefined) return step.contract;
+  return point.doc.instanceOf === undefined ? null : path.posix.normalize(path.posix.join(point.at, point.doc.instanceOf));
 }
 
 /**
@@ -1668,6 +1735,8 @@ interface Documents {
   homes: ReadonlyMap<string, string>;
   /** What its headings have shown so far, for its legends. */
   shown: Shown;
+  /** The folded instances and named levels it renders without a section, by authored path. */
+  compact: ReadonlySet<string>;
 }
 
 /**
@@ -1748,6 +1817,9 @@ function renderSections(espalier: Espalier, point: Placement, level: number, doc
           items.unshift(`- ${holder === "" ? "the project root" : codeSpan(`${holder}/`)}${described}, the directory holding it`);
         }
         if (items.length > 0 || abstract) blocks.push(items.length === 0 ? "No instances are declared yet." : `Concrete instances:\n${items.join("\n")}`);
+        // A compact instance's line here is all the document says of it.
+        // docs/cli/build/README.MD "Folding subtrees".
+        if (instances.some((at) => documents.compact.has(at))) blocks.push("An instance listed without a section of its own has exactly the contract's files.");
         if (recursive) {
           blocks.push(...addingSteps(node!.display, holder, abstract, level + 1, node!.segment.zero === true, declaredLevel, requiresAnything(node!)));
         } else {
@@ -2166,7 +2238,8 @@ function core(
   homes: ReadonlyMap<string, string> = new Map(),
 ): string[] {
   const blocks: string[] = [];
-  const documents: Documents = { below: stopAt, filename, current: point.path, homes, shown: { names: [], marks: new Set() } };
+  const compact = compactPlacements(espalier, point, homes);
+  const documents: Documents = { below: stopAt, filename, current: point.path, homes, shown: { names: [], marks: new Set() }, compact };
 
   blocks.push(...directoryProse(espalier, point, documents));
   if (espalierGuidance && nested && point.at === "") {
@@ -2175,7 +2248,7 @@ function core(
 ${architectureGuidance(espalier)}`);
   }
 
-  const entries = point.node === null ? [] : mapEntries(espalier, point.node, point.at, stopAt);
+  const entries = point.node === null ? [] : mapEntries(espalier, point.node, point.at, stopAt, undefined, compact);
   const map = renderMap(espalier, point, entries);
   const closed = renderClosedSet(point);
 
@@ -2188,6 +2261,8 @@ ${architectureGuidance(espalier)}`);
   blocks.push(...renderChildren(point.path, named, level));
   blocks.push(...renderSections(espalier, point, level, documents));
   for (const folded of point.folded) {
+    // Its row in the map and its line under its contract say it all.
+    if (compact.has(folded.at)) continue;
     const body: string[] = [...directoryProse(espalier, folded, documents)];
     body.push(...renderSections(espalier, folded, level + 1, documents));
     if (body.length === 0) continue;

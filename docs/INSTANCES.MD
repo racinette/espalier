@@ -76,7 +76,10 @@ composition and requiredness rules in full.
   with the contract's guidance stated once above. A directory gets a line
   under the contract and its own document, which opens by naming the
   contract and the document that states its guidance. That guidance is not
-  repeated. `explain` lists the inherited chain.
+  repeated. Folded into the contract's document, a directory that says
+  nothing of its own has only that line and its row in the layout; see
+  [Folding subtrees](cli/build/README.MD#folding-subtrees). `explain` lists
+  the inherited chain.
 - Every inherited check still runs, and findings keep the module that
   produced them.
 - It stays a member of the contract's groupings, with the captures the
@@ -158,7 +161,10 @@ such as `espalier/routes/referrals/hops/ESPALIER.mjs`.
 In generated guidance a declared instance appears in the layout at its path,
 marked as an instance of the contract, and gets its own document, which opens
 by naming the contract and the document that states its guidance. The
-contract's section lists every declared instance by its path.
+contract's section lists every declared instance by its path. Folded into the
+contract's document, an instance that says nothing of its own has no section
+there, and the layout draws nothing beneath it that it only inherits; see
+[Folding subtrees](cli/build/README.MD#folding-subtrees).
 
 ### Directories on the way
 
@@ -192,9 +198,11 @@ membership. The directory is not required, and under an abstract contract an
 occupied one is still undeclared. `optional` or `abstract` on it is
 `malformed_node_description`. Its document, when it has one, opens by calling
 it a named level of the contract and naming the document that states the
-contract's guidance. The layout above it marks it `(level of [segment]+/)`,
-as it marks a declared instance `(instance of [segment]+/)`, so it is not
-mistaken for an independent directory.
+contract's guidance. Folded into the contract's document, one that says
+nothing of its own has no section there. The layout above it marks it
+`(level of [segment]+/)`, as it marks a declared instance
+`(instance of [segment]+/)`, so it is not mistaken for an independent
+directory.
 
 Every directory on the way must be a step of the contract, so each of these is
 `invalid_instance`:

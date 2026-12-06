@@ -77,3 +77,37 @@ test('adopt respects folded document ownership and does not infer obsolete gener
     assert.equal(existsSync(path.join(root, 'espalier/other/main.ts.mjs')), false);
   });
 });
+
+test('an instance is compact only in the document that states its contract; unfolding restores its own document', () => {
+  scratch((root, put) => {
+    put('espalier/routes/ESPALIER.mjs', 'export const description = "the routes";\n');
+    put('espalier/routes/[segment]+/ESPALIER.mjs', 'export const description = "an endpoint";\nexport const guidance = "One endpoint per directory.";\n');
+    put('espalier/routes/[segment]+/route.ts.mjs', 'export const description = "the handler";\n');
+    put('espalier/routes/health/ESPALIER.mjs', 'export const instanceOf = "[segment]+";\nexport const description = "liveness";\n');
+    put('routes/health/route.ts', 'export {};\n');
+    const note = "An instance listed without a section of its own has exactly the contract's files.";
+
+    assert.equal(run(root, ['build']).status, 0);
+    const own = readFileSync(path.join(root, 'routes/health/AGENTS.MD'), 'utf8');
+    const contract = readFileSync(path.join(root, 'routes/AGENTS.MD'), 'utf8');
+    assert.match(own, /An instance of `routes\/\[segment\]\+\/`, whose guidance in `\.\.\/AGENTS\.MD` applies here\./);
+    assert.match(own, /└─ route\.ts {2,}the handler/);
+    assert.match(contract, /- `health\/` — liveness, in `health\/AGENTS\.MD`/);
+    assert.ok(!contract.includes(note), contract);
+
+    put('espalier/routes/ESPALIER.mjs', 'export const fold = true;\nexport const description = "the routes";\n');
+    assert.equal(run(root, ['build']).status, 0);
+    assert.equal(existsSync(path.join(root, 'routes/health/AGENTS.MD')), false);
+    const folded = readFileSync(path.join(root, 'AGENTS.MD'), 'utf8');
+    assert.ok(!folded.includes('## `routes/health/`'), folded);
+    assert.match(folded, /- `health\/` — liveness\n\nAn instance listed without/);
+    // The row stands alone: the contract's handler is drawn beneath the contract only.
+    assert.match(folded, /├─ health\/ +liveness \(instance of \[segment\]\+\/\)\n {4}│  │\n {4}│  └─ \[segment\]\+\/ 🔁/);
+    assert.equal(folded.match(/route\.ts/g)?.length, 1, folded);
+
+    put('espalier/routes/ESPALIER.mjs', 'export const description = "the routes";\n');
+    assert.equal(run(root, ['build']).status, 0);
+    assert.equal(readFileSync(path.join(root, 'routes/health/AGENTS.MD'), 'utf8'), own);
+    assert.equal(readFileSync(path.join(root, 'routes/AGENTS.MD'), 'utf8'), contract);
+  });
+});

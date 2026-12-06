@@ -219,6 +219,9 @@ maps overlap at exactly one row and the handoff is explicit.
 
 A folded branch has no deeper documents to continue into, so the receiving
 map expands through the entire branch. Root folding shows the whole espalier.
+Beneath a compact instance it draws only what leads to a deeper declaration,
+not the entries the instance inherits from its contract; see
+[Folding subtrees](#folding-subtrees).
 
 Branches are drawn with box-drawing characters: `├─ ` for an entry with siblings still to come, `└─ ` for the last one, and, under each of those, `│  ` and three spaces respectively for everything nested inside.
 
@@ -688,6 +691,12 @@ Concrete instances:
 A `[group]/` directory needs no declaration. Declaring one gives it its own guidance; see `espalier help instances`.
 ```
 
+An instance folded into the contract's document that says nothing of its own
+is [compact](#folding-subtrees): it has no section there, and its line in
+this list is all the document says of it. The list is then followed by "An
+instance listed without a section of its own has exactly the contract's
+files."
+
 A file declared in an instance directory that takes over an inherited static
 file has no dynamic contract to nest under. Its section opens with "Inherits
 `app/[route]/loading.tsx`, whose guidance in `../AGENTS.MD` applies here.",
@@ -696,7 +705,7 @@ same way: "An instance of `[group]/`, whose guidance in `../AGENTS.MD` applies
 here." The contract is named by its path from the repository root. When there
 is no guidance to point to, the sentence ends after the name: "An instance of
 `[group]/`." When the guidance is in the same document, as after folding, it
-says "in this document".
+says "in this document", for an instance that is not compact.
 
 ### Recursive directories
 
@@ -783,6 +792,10 @@ Each directory inside it that the layout does not name is one more level of `rou
 ```markdown
 A named level of `routes/[segment]+/`, whose guidance is in `../AGENTS.MD`. None of the contract's files is required in it until it holds one, which makes it an instance.
 ```
+
+Folded into the contract's document, a declared instance or named level that
+says nothing of its own is [compact](#folding-subtrees): it has no section,
+so neither sentence appears.
 
 Folding decides placement as for any other document. A
 [constraint beneath the contract](../../MATCHING.MD#constraints-beneath-the-contract)
@@ -1240,6 +1253,35 @@ heading relative to the receiving document. Rule headings inside that section
 remain relative to their original placement. Constraints retain their explicit
 selection scope. A section with no prose or rule content is omitted.
 
+A directory instance folded into the document that states its contract is
+compact when it says nothing of its own. This holds for a named instance of a
+dynamic directory, a declared instance of a recursive directory at any depth,
+a declared instance of a child that leads back to one, and a named level with
+a directory module. A compact instance keeps its row in the map, with its
+description and its `(instance of …)` or `(level of …)` suffix, and, unless
+it is a named level, its line in the contract's list of instances. The map
+draws nothing beneath its row that it only inherits from the contract, such
+as the contract's files and child directories. It has no section: every
+sentence one would hold is generated, and the contract's section already says
+it. What the rule tree names beneath it is still drawn: a deeper declared
+instance or named level, a child that leads back named at its real path, and
+the directories on the way to them. Each deeper one is rendered by the same
+rule. When the contract's list includes a compact instance, it is followed by
+"An instance listed without a section of its own has exactly the contract's
+files."
+
+An instance says something of its own, and keeps its section and every entry
+beneath its row, when its directory module carries `guidance`, a
+`referenceImplementation`, or a `locked`, `frozen` or `sealed` export. It does
+too when the rule tree holds any module beneath it other than those of the
+deeper instances and levels it holds, such as a restated file, an independent
+directory or a constraint, and when anything else gives it a section of its
+own, such as a contract inherited into it. A `description` or
+`optional = true` alone does not count, because its row carries both. The
+directory holding a `(0..)` contract, declared an instance of it, is never
+compact. Compaction applies only when the instance and its contract share a
+document. An instance with a document of its own is rendered in full there.
+
 The receiving document has one map, expanded through folded directories and
 stopping at retained documentation boundaries. Folded sections follow its own
 rules, before Other repository paths and the complete-account sentence.
@@ -1263,7 +1305,8 @@ Every operational failure code is listed in [ERRORS.MD](../../ERRORS.MD).
 ## Named instances
 
 A directory declaring `instanceOf` has inherited structure and locally authored
-domain guidance. Its concrete layout includes inherited files. Its document
+domain guidance. Its concrete layout includes inherited files, unless it is
+[compact](#folding-subtrees) in a folded document. Its document
 opens by naming its contract and the document where the contract's guidance is stated, and a
 contract inherited into it gets a section there when something inside is
 declared an instance of it, as described under [Contracts](#contracts).

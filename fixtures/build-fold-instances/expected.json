@@ -1,0 +1,51 @@
+{
+  "exit": 0,
+  "issues": [],
+  "ownership": {
+    "features/cart/model.ts": "features/[feature]/model.ts.mjs",
+    "features/checkout/model.ts": "features/[feature]/model.ts.mjs",
+    "routes/catalog/[sku]/detail/route.ts": "routes/[segment@kebab]+/route.ts.mjs",
+    "routes/catalog/[sku]/detail/schema.ts": "routes/[segment@kebab]+/schema.ts.mjs",
+    "routes/health/deep/route.ts": "routes/[segment@kebab]+/route.ts.mjs",
+    "routes/health/deep/schema.ts": "routes/[segment@kebab]+/schema.ts.mjs",
+    "routes/health/route.ts": "routes/[segment@kebab]+/route.ts.mjs",
+    "routes/health/schema.ts": "routes/[segment@kebab]+/schema.ts.mjs",
+    "routes/legacy/route.ts": "routes/[segment@kebab]+/route.ts.mjs",
+    "routes/legacy/schema.ts": "routes/[segment@kebab]+/schema.ts.mjs",
+    "routes/markets/[address]/candles/route.ts": "routes/[segment@kebab]+/route.ts.mjs",
+    "routes/markets/[address]/candles/schema.ts": "routes/[segment@kebab]+/schema.ts.mjs",
+    "routes/orders/route.ts": "routes/[segment@kebab]+/route.ts.mjs",
+    "routes/orders/schema.ts": "routes/[segment@kebab]+/schema.ts.mjs",
+    "routes/users/route.ts": "routes/users/route.ts.mjs",
+    "routes/users/schema.ts": "routes/[segment@kebab]+/schema.ts.mjs"
+  },
+  "explain": {
+    "routes/health/": {
+      "exit": 0,
+      "object": {
+        "prefix": "routes/health/",
+        "instanceOf": "routes/[segment@kebab]+/",
+        "map": [
+          { "path": "deep/" },
+          { "path": "deep/'['[param@camel]']'/" },
+          { "path": "deep/'['[param@camel]']'/{segment}(0..)/" },
+          { "path": "deep/route.ts" },
+          { "path": "deep/schema.ts" },
+          { "path": "'['[param@camel]']'/" },
+          { "path": "'['[param@camel]']'/{segment}(0..)/" },
+          { "path": "route.ts" },
+          { "path": "schema.ts" }
+        ]
+      }
+    }
+  },
+  "build": {
+    "exit": 0,
+    "report": [
+      {
+        "kind": "written",
+        "path": "AGENTS.MD"
+      }
+    ]
+  }
+}
