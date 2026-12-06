@@ -2048,13 +2048,15 @@ function planSteps(root: TrieNode, docs: Map<string, NodeDoc>, entries: string[]
   /**
    * The child of `children` that would take a static name rather than one
    * more step, if any. `step` is the contract when a name none of them takes
-   * is a step, and null where it is not.
+   * is a step, and null where it is not. The step competes only for a name
+   * its own mask admits: a name it does not admit is a child's if one takes
+   * it, however broad that child is.
    */
   const claimant = (children: ReadonlyMap<string, TrieNode>, segment: Segment, step: TrieNode | null): TrieNode | null => {
     const name = segmentName(segment);
     const exact = children.get(trieKey(segment));
     if (exact !== undefined && !exact.segment.dynamic && !exact.segment.resolved && isDirectoryNode(exact)) return exact;
-    let winner: TrieNode | null = step;
+    let winner: TrieNode | null = step !== null && matchSegment(step.segment, name) !== null ? step : null;
     for (const child of children.values()) {
       if (!child.segment.dynamic || !isDirectoryNode(child) || matchSegment(child.segment, name) === null) continue;
       if (winner === null) { winner = child; continue; }

@@ -1213,3 +1213,36 @@ test("create refuses a slot an abstract child has not declared, naming the modul
     assert.equal(run(root, ["lint"]).status, 0);
   });
 });
+
+test("a child takes a name its contract's mask does not admit, so an instance beneath a parameter directory is declared under a masked segment", async () => {
+  for (const contract of ["[segment@kebab]+", "[segment@kebab](0..)"]) {
+    for (const back of ["{segment}(0..)", "{segment}+"]) {
+      await scratch(async (root, put) => {
+        const parameter = `espalier/routes/${contract}/'['[param@camel]']'`;
+        put(`espalier/routes/${contract}/ESPALIER.mjs`, "export const abstract = true;\n");
+        put(`espalier/routes/${contract}/route.ts.mjs`);
+        put(`${parameter}/${back}/ESPALIER.mjs`, "");
+        put("routes/markets/[address]/candles/route.ts", "");
+        const undeclared = await check({ cwd: root, jobs: 1 });
+        assert.deepEqual(undeclared.map((issue) => `${issue.code} ${issue.path}`), ["undeclared_instance routes/markets/[address]/candles/"], `${contract} ${back}`);
+        assert.match(undeclared[0]!.message, /espalier\/routes\/markets\/'\[address\]'\/candles\/ESPALIER\.mjs/);
+        put("espalier/routes/markets/'[address]'/candles/ESPALIER.mjs", `export const instanceOf = ${JSON.stringify(contract)};\n`);
+        assert.deepEqual(await check({ cwd: root, jobs: 1 }), [], `${contract} ${back}`);
+        const explained = run(root, ["explain", "routes/markets/[address]/candles/route.ts"]);
+        assert.match(explained.stdout, /param = "address"/);
+        // The parameter directory declared too, by its own segment.
+        put("espalier/routes/markets/'[address]'/ESPALIER.mjs", `export const instanceOf = "'['[param@camel]']'";\n`);
+        assert.deepEqual(await check({ cwd: root, jobs: 1 }), [], `${contract} ${back}, parameter declared`);
+      });
+    }
+  }
+});
+
+test("a name neither the contract's mask nor a child admits is still refused as a step", async () => {
+  await scratch(async (root, put) => {
+    put("espalier/routes/[segment@kebab]+/ESPALIER.mjs", "export const abstract = true;\n");
+    put("espalier/routes/[segment@kebab]+/route.ts.mjs");
+    put("espalier/routes/markets/Not_Kebab/candles/ESPALIER.mjs", 'export const instanceOf = "[segment@kebab]+";\n');
+    await assert.rejects(check({ cwd: root, jobs: 1 }), { code: "invalid_instance", message: /"Not_Kebab" is not a name \[segment@kebab\]\+ admits/ });
+  });
+});
