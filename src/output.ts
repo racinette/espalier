@@ -88,6 +88,29 @@ interface Destination {
 }
 
 /**
+ * Writes all of `text`, however long the descriptor takes to accept it.
+ *
+ * A piped standard stream is non-blocking once Node has touched it, which
+ * starting a lint worker does. A write to a full pipe then fails with EAGAIN
+ * instead of waiting, and one larger than the room left is cut short without
+ * failing at all. A slow reader delays the run; it does not end it or shorten
+ * its report.
+ */
+const pause = new Int32Array(new SharedArrayBuffer(4));
+function writeAll(descriptor: number, text: string): void {
+  const bytes = Buffer.from(text, "utf8");
+  let offset = 0;
+  while (offset < bytes.length) {
+    try {
+      offset += writeSync(descriptor, bytes, offset, bytes.length - offset);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EAGAIN") throw error;
+      Atomics.wait(pause, 0, 0, 5);
+    }
+  }
+}
+
+/**
  * A standard stream. A reader that leaves early, as `head` does, ends the
  * output and not the run: later writes are dropped, and the exit code still
  * reports the result.
@@ -98,7 +121,7 @@ function streamDestination(descriptor: number): Destination {
     write: (text) => {
       if (!open) return;
       try {
-        writeSync(descriptor, text);
+        writeAll(descriptor, text);
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "EPIPE") throw error;
         open = false;
@@ -114,7 +137,7 @@ function openDestination(out: string, root: string): Destination {
 
   const handle = openSync(path.resolve(root, out), "w");
   return {
-    write: (text) => void writeSync(handle, text),
+    write: (text) => writeAll(handle, text),
     close: () => closeSync(handle),
   };
 }

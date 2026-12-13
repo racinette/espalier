@@ -78,6 +78,41 @@ test("a reader that leaves early ends the output, not the run or its exit code",
   }
 });
 
+test("a reader slower than the run delays it, and still receives the whole report", async () => {
+  const root = repo();
+  try {
+    // Enough findings to overfill a pipe (64 KB on Linux) several times over
+    // while nothing is reading it.
+    for (let index = 0; index < 1500; index += 1) {
+      writeFileSync(path.join(root, `stray-with-a-fairly-long-name-${index}.txt`), "stray\n");
+    }
+    for (const format of ["jsonl", "human"]) {
+      const child = spawn(process.execPath, [cli, "lint", "--format", format], {
+        cwd: root,
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      let stdout = "";
+      let stderr = "";
+      child.stdout.pause();
+      child.stdout.on("data", (chunk) => { stdout += chunk; });
+      child.stderr.on("data", (chunk) => { stderr += chunk; });
+      setTimeout(() => child.stdout.resume(), 1500);
+      const status = await new Promise<number | null>((resolve) => child.on("close", resolve));
+      assert.equal(stderr, "", format);
+      assert.equal(status, 1, format);
+      if (format === "jsonl") {
+        const lines = stdout.trimEnd().split("\n");
+        assert.equal(lines.length, 1501);
+        for (const line of lines) assert.equal(JSON.parse(line).kind, "issue");
+      } else {
+        assert.match(stdout, /\n1501 errors\n$/);
+      }
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("no command prints usage and refuses", () => {
   scratch((root) => {
     const bare = run(root, []);
