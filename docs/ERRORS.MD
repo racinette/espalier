@@ -51,6 +51,13 @@ See [CONFIG.MD](CONFIG.MD).
 | `unknown_language` | `init --lang` only: no shipped list by that name. The available names are reported with it |
 | `contradictory_flags` | two flags that cannot both be honoured — `init --no-ignore-file` with `--ignore-file` |
 
+`build` also reads the configurations of the espaliers enclosing this one,
+and the ignore files they name, to decide whether this espalier is nested. A
+config an enclosing espalier ignores as content is not read. When a read fails
+it reports the code above that the failure carries, or `unreadable_path`, with
+a message naming that configuration's path. See
+[cli/build/README.MD](cli/build/README.MD#nested-espaliers).
+
 ## The espalier tree
 
 See [MATCHING.MD](MATCHING.MD). These are compilation failures, detected before

@@ -2,9 +2,9 @@
 // and the set of files espalier can see.
 
 import { startImplementations } from "./implementation.js";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { findChildren } from "./children.js";
+import { findChildren, isBoundary } from "./children.js";
 import {
   compile,
   NODE_DESCRIPTION,
@@ -14,9 +14,16 @@ import {
   type StructuralRule,
   type TrieNode,
 } from "./compile.js";
-import { IGNORE_FILENAME, loadConfig, type Config } from "./config.js";
-import { fail } from "./errors.js";
-import { collectCandidates, isGenerated } from "./files.js";
+import { CONFIG_FILENAME, IGNORE_FILENAME, loadConfig, ancestorConfigs, type Config } from "./config.js";
+import { fail, OperationalError } from "./errors.js";
+import {
+  collectCandidates,
+  gate,
+  identify,
+  isGenerated,
+  type IgnoreLoader,
+  type VisibilityLoader,
+} from "./files.js";
 import { compileIgnore, excludedBy, ignores, type IgnoreRule } from "./ignore.js";
 import {
   contractEquivalent,
@@ -231,20 +238,146 @@ function readNestedIgnoreFile(root: string, entry: string): string[] {
   }
 }
 
+/**
+ * The rules an espalier's walk starts from, and the loaders that add each
+ * directory's own as the walk enters it. `openConfig` walks the whole tree with
+ * them and `discovery` walks one path, so both read the same files the same
+ * way.
+ *
+ * External ignore files define the repository presented to Espalier.
+ * `.espalierignore` is a separate, subsequent governance decision and alone
+ * supplies the exclusions `build` explains to readers.
+ */
+function walkRules(config: Config): {
+  visibilityRules: VisibilityRules[];
+  ignoreRules: IgnoreRule[];
+  loadIgnore: IgnoreLoader;
+  loadVisibility: VisibilityLoader;
+} {
+  const visibilityRules = config.ignoreFiles.map((entry) =>
+    compileVisibility(readIgnoreFile(config.root, entry), entry),
+  );
+  const ignoreRules = compileIgnore(config.ignore);
+  const discoverGitignores = config.ignoreFiles.includes(".gitignore");
+
+  return {
+    visibilityRules,
+    ignoreRules,
+    loadIgnore: (absolute, at) => {
+      const origin = `${at}/${IGNORE_FILENAME}`;
+      if (!existsSync(path.join(absolute, IGNORE_FILENAME))) return [];
+      if (hiddenBy(visibilityRules, origin) !== null) return [];
+      return compileIgnore(readNestedIgnoreFile(config.root, origin), origin, at);
+    },
+    loadVisibility: (absolute, at) => {
+      if (!discoverGitignores || !existsSync(path.join(absolute, ".gitignore"))) return [];
+      const origin = `${at}/.gitignore`;
+      return [compileVisibility(readNestedIgnoreFile(config.root, origin), origin, at)];
+    },
+  };
+}
+
+/**
+ * Whether the espalier rooted at `root` is nested: its enclosing espalier would
+ * find its config as a child. An enclosing espalier that excludes it leaves it
+ * standalone, so the child and the parent give the same answer whichever of
+ * them is asked. docs/CONFIG.MD "Suppressing discovery".
+ *
+ * The enclosing espalier is the nearest config above that is not data. A
+ * config is data when the espalier enclosing it walks into its directory and
+ * finds the file there as content rather than a boundary; it is an espalier
+ * for nothing beneath it, and the question passes to the one that ignored it.
+ * A config whose directory that walk never reaches stays an espalier. Data is
+ * decided by the espalier above, so a data config is never read, and one that
+ * is invalid cannot fail anything.
+ *
+ * Every config that is consulted must be readable: guessing either answer
+ * would write a document that says the wrong thing about who governs the
+ * subtree, so a failure is reported naming the config that could not be read.
+ */
+export function isDelegated(root: string): boolean {
+  const ancestors = ancestorConfigs(root);
+  const loaded = new Map<string, Config>();
+  const ask = (configPath: string, at: string): Discovery => {
+    try {
+      let config = loaded.get(configPath);
+      if (config === undefined) {
+        config = loadConfig(configPath, at);
+        loaded.set(configPath, config);
+      }
+      return discovery(config, at);
+    } catch (cause) {
+      const code = cause instanceof OperationalError
+        ? cause.code
+        : typeof (cause as NodeJS.ErrnoException).code === "string" ? "unreadable_path" : null;
+      if (code === null) throw cause;
+      fail(
+        code,
+        `the enclosing espalier's configuration ${configPath} could not be read while deciding whether this espalier is nested: ${(cause as Error).message}`,
+      );
+    }
+  };
+
+  // From the farthest config inward, `enclosing` is the espalier enclosing the
+  // next config's directory: the nearest one above it that is not data. Each
+  // config is decided only by that one, so each is read at most once.
+  let enclosing: string | null = null;
+  for (const configPath of [...ancestors].reverse()) {
+    const data = enclosing !== null && ask(enclosing, path.dirname(configPath)) === "content";
+    if (!data) enclosing = configPath;
+  }
+  return enclosing !== null && ask(enclosing, path.resolve(root)) === "boundary";
+}
+
+/**
+ * What `config`'s walk makes of the config in `root`: never reaching the
+ * directory, finding the file as content, or finding it as a child's boundary.
+ */
+type Discovery = "unreached" | "content" | "boundary";
+
+/**
+ * `config`'s walk, asked only of the directories on the way down to `root` and
+ * then of the config in it, in the order `collectCandidates` asks, and
+ * `findChildren`'s test of the result. Nothing else is walked.
+ */
+function discovery(config: Config, root: string): Discovery {
+  const { visibilityRules, ignoreRules, loadIgnore, loadVisibility } = walkRules(config);
+  const decide = gate(ignoreRules, config.espalierRoot, loadIgnore, undefined, visibilityRules, loadVisibility);
+  const ancestors = new Set<string>([identify(config.root)]);
+
+  let prefix = "";
+  for (const name of path.relative(config.root, root).split(path.sep)) {
+    const relative = prefix === "" ? name : `${prefix}/${name}`;
+    const absolute = path.join(config.root, ...relative.split("/"));
+    if (decide.leftOut(relative, lstatSync(absolute).isSymbolicLink())) return "unreached";
+    if (decide.refuseDirectory(absolute, relative) !== null) return "unreached";
+    const id = identify(absolute);
+    if (ancestors.has(id)) return "unreached";
+    ancestors.add(id);
+    decide.enter(absolute, relative);
+    prefix = relative;
+  }
+
+  // Run with `--config` naming a file by another name, the directory may hold
+  // no config the walk would find, and nothing there is a boundary.
+  const candidate = `${prefix}/${CONFIG_FILENAME}`;
+  const absolute = path.join(root, CONFIG_FILENAME);
+  const link = lstatSync(absolute, { throwIfNoEntry: false });
+  if (link === undefined) return "content";
+  if (decide.leftOut(candidate, link.isSymbolicLink())) return "content";
+  if (!statSync(absolute).isFile()) return "content";
+  if (!decide.admitsFile(candidate)) return "content";
+  const configRelative = path.relative(config.root, config.configPath).split(path.sep).join("/");
+  return isBoundary(candidate, configRelative, ignoreRules) ? "boundary" : "content";
+}
+
 export async function openConfig(config: Config, options: CompileOptions = {}): Promise<Repository> {
   const session = startImplementations(config.root, config.espalierRoot, config.addons);
   let espalier: Espalier;
   try { espalier = await compile(config.root, config.espalierRoot, config.skip, config, options); }
   finally { session.close(); }
 
-  // External ignore files define the repository presented to Espalier.
-  // `.espalierignore` is a separate, subsequent governance decision and alone
-  // supplies the exclusions `build` explains to readers.
-  const visibilityRules = config.ignoreFiles.map((entry) =>
-    compileVisibility(readIgnoreFile(config.root, entry), entry),
-  );
-  const ignoreRules = compileIgnore(config.ignore);
-  const discoverGitignores = config.ignoreFiles.includes(".gitignore");
+  const { visibilityRules, ignoreRules, loadIgnore, loadVisibility } = walkRules(config);
 
   const espalierPrefix = `${config.espalierRoot}/`;
   const configRelative = path.relative(config.root, config.configPath).split(path.sep).join("/");
@@ -255,19 +388,10 @@ export async function openConfig(config: Config, options: CompileOptions = {}): 
     config.root,
     ignoreRules,
     config.espalierRoot,
-    (absolute, at) => {
-      const origin = `${at}/${IGNORE_FILENAME}`;
-      if (!existsSync(path.join(absolute, IGNORE_FILENAME))) return [];
-      if (hiddenBy(visibilityRules, origin) !== null) return [];
-      return compileIgnore(readNestedIgnoreFile(config.root, origin), origin, at);
-    },
+    loadIgnore,
     observedIgnoreRules,
     visibilityRules,
-    (absolute, at) => {
-      if (!discoverGitignores || !existsSync(path.join(absolute, ".gitignore"))) return [];
-      const origin = `${at}/.gitignore`;
-      return [compileVisibility(readNestedIgnoreFile(config.root, origin), origin, at)];
-    },
+    loadVisibility,
     worktrees,
   );
   const children = findChildren(candidates, configRelative, ignoreRules);

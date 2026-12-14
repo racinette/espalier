@@ -1135,10 +1135,27 @@ The outer run places no document inside a child's subtree and sweeps nothing the
 
 Each child renders exactly as if it had been run alone: its `source:` marker,
 governance boundary and complete account are all relative to the child's own
-root, because that is the frame a reader standing in the package is in. Nested
-status comes from the ancestor configuration, not from which command discovered
-the child. Only the report is re-rooted — its paths are relative to where the
-command was invoked, and each line's `espalier` names the run that produced it.
+root, because that is the frame a reader standing in the package is in. Only
+the report is re-rooted — its paths are relative to where the command was
+invoked, and each line's `espalier` names the run that produced it.
+
+Nested status comes from whether the enclosing espalier actually delegates
+the subtree, not from which command discovered the child. An espalier is
+nested when its enclosing espalier would discover it as a child: its config
+not ignored, hidden or inside that espalier's root, and no directory on the
+way excluded. An enclosing configuration that excludes it leaves it
+standalone, as described in
+[CONFIG.MD](../../CONFIG.MD#suppressing-discovery).
+
+The enclosing espalier is the nearest config above that is not content. A
+config the espalier above it reaches but ignores as content is an espalier for
+nothing beneath it, so the question passes to the espalier that ignored it,
+and the ignored config is never read. A config whose directory the espalier
+above never reaches, because the directory itself is excluded, is a
+standalone espalier and is asked. Each config consulted this way must be
+readable: if one, or an ignore file it names, cannot be read, `build` refuses
+with exit `2`, under the code that reading would have failed with, and the
+message names that configuration's path.
 
 **Nothing is written unless every espalier planned successfully.** Each one is rendered in memory, the whole set is checked, and only then does anything reach the filesystem. A child that will not compile means no documents at all — not the root's, not a healthy sibling's.
 

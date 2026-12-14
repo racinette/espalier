@@ -185,7 +185,9 @@ the filesystem. See `docs/cli/build/README.MD` "Nested espaliers",
 Decides where one espalier's authority ends, for `repository.ts` and for
 `migrate.ts`, which finds children without opening a repository. Keeping that
 decision in this one function is what stops the two from disagreeing about a
-boundary. Ignore rules are consulted first, so an ignored config is plain
+boundary. `isBoundary` is its test of one candidate, and `repository.ts`
+asks it too when a child decides whether it is nested, so the child and the
+parent agree. Ignore rules are consulted first, so an ignored config is plain
 content rather than a boundary; that is how this repository keeps its
 `fixtures/` configs. Only the nearest children are returned, and the function
 relies on candidates arriving sorted. Depth comes from each child's own run
@@ -313,8 +315,11 @@ Walks the repository and supplies the entry primitives that `compile.ts` walks
 the rule tree with. The decisions of `docs/CONFIG.MD` "What counts as a file",
 "Symlinks" and "Linked worktrees" are made here once, for every command. It
 does not decide which ignore files exist: the rules it applies in each
-directory come from loaders its callers pass. Visibility is loaded before
-governance, so a hidden `.espalierignore` governs nothing. Exclusion is
+directory come from loaders its callers pass. What the walk decides about each
+entry is `gate`, which `repository.ts` also asks along a single path to
+say whether an enclosing espalier would find a child; keep every such decision
+there, or the two answers drift. Visibility is loaded before governance, so a
+hidden `.espalierignore` governs nothing. Exclusion is
 decided before a link is resolved, so a broken link can still be excluded, and
 an excluded directory is never opened. Ignored files are still returned, so
 `explain` can name the rule. `inspect` and `readEntries` fail with
@@ -539,7 +544,12 @@ Author text is never the exception.
 ### `repository.ts` — what lint and explain both work from
 
 Joins the config, the walk and the compiled espalier into one object: the
-visible set, what excluded everything else, and who owns each path. Nothing
+visible set, what excluded everything else, and who owns each path. It also
+answers whether an espalier is nested, by asking the enclosing espalier's walk
+about the one path down to it with the same rules and loaders `openConfig`
+uses, never by walking that espalier's whole tree. A config the espalier above
+it ignores as content is skipped and never read, so whether a config is data
+is always decided by the espalier above it, not by the config. Nothing
 below it reaches back up, and a change that would need it to is a change to
 think about twice.
 

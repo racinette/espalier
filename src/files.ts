@@ -113,10 +113,87 @@ export function readEntries(absolute: string, relativePath: string): Dirent[] {
   }
 }
 
-/** The identity of a directory that is known to be readable — the walk root. */
-function identify(absolute: string): string {
+/** The identity of a directory that is known to be readable, as `dev:ino`. */
+export function identify(absolute: string): string {
   const stats = statSync(absolute);
   return `${stats.dev}:${stats.ino}`;
+}
+
+export type IgnoreLoader = (absolute: string, relativePath: string) => IgnoreRule[];
+export type VisibilityLoader = (absolute: string, relativePath: string) => VisibilityRules[];
+
+/** Why the walk does not enter a directory it reached. */
+export type DirectoryRefusal = "hidden" | "worktree" | "ignored";
+
+/**
+ * The walk's decisions about the entries of one directory, apart from the
+ * walk. `collectCandidates` asks them of every entry, and `isDelegated` in
+ * `repository.ts` asks them along one path only, to say whether an enclosing
+ * espalier would find a config as its child without walking everything around
+ * it. One set of decisions, so the two cannot disagree. The rule lists grow as
+ * directories are entered.
+ */
+export interface Gate {
+  /**
+   * Loads the rules a directory below the root brings. Visibility is
+   * established first: a gitignored `.espalierignore` is not part of
+   * Espalier's input and therefore cannot govern the directory.
+   */
+  enter(absolute: string, prefix: string): void;
+  /**
+   * Whether an entry is left out before it is resolved: the espalier root, or
+   * a link that is hidden or ignored under either interpretation.
+   */
+  leftOut(relative: string, isSymbolicLink: boolean): boolean;
+  /** Why a resolved directory is not entered, or null when it is. */
+  refuseDirectory(absolute: string, relative: string): DirectoryRefusal | null;
+  /** Whether a resolved file is a candidate. Ignored files still are. */
+  admitsFile(relative: string): boolean;
+}
+
+export function gate(
+  rules: IgnoreRule[],
+  skip?: string,
+  loadIgnore?: IgnoreLoader,
+  observed?: Set<IgnoreRule>,
+  visibility: VisibilityRules[] = [],
+  loadVisibility?: VisibilityLoader,
+): Gate {
+  const ignored = (relative: string, asDirectory = false): boolean =>
+    excludedBy(rules, relative, asDirectory, observed) !== null;
+  const hidden = (relative: string, asDirectory = false): boolean =>
+    hiddenBy(visibility, relative, asDirectory) !== null;
+
+  return {
+    enter(absolute, prefix) {
+      if (prefix === "") return;
+      if (loadVisibility !== undefined) visibility.push(...loadVisibility(absolute, prefix));
+      if (loadIgnore !== undefined) rules.push(...loadIgnore(absolute, prefix));
+    },
+    leftOut(relative, isSymbolicLink) {
+      if (relative === skip) return true;
+      // An ignored path is never read, and resolving a link is a read that can
+      // fail. The rules are consulted first, under both interpretations: which
+      // one applies is precisely what resolving would have answered, and a
+      // broken link nobody can fix must stay excludable.
+      return isSymbolicLink &&
+        (hidden(relative, true) || hidden(relative) || ignored(relative, true) || ignored(relative));
+    },
+    refuseDirectory(absolute, relative) {
+      if (hidden(relative, true)) return "hidden";
+      if (isLinkedWorktree(absolute)) return "worktree";
+      if (ignored(relative, true)) return "ignored";
+      return null;
+    },
+    admitsFile(relative) {
+      if (hidden(relative)) return false;
+      // Ignored files remain candidates so `explain` can name the rule that
+      // excluded them. Observing the decision here also drives build's concise
+      // exclusion table without a second filesystem walk.
+      ignored(relative);
+      return true;
+    },
+  };
 }
 
 /**
@@ -133,9 +210,6 @@ function identify(absolute: string): string {
  * could only produce paths to discard. Rule-tree validation belongs to the
  * compiler, independently of the governed source walk.
  */
-export type IgnoreLoader = (absolute: string, relativePath: string) => IgnoreRule[];
-export type VisibilityLoader = (absolute: string, relativePath: string) => VisibilityRules[];
-
 export function collectCandidates(
   root: string,
   rules: IgnoreRule[],
@@ -151,44 +225,22 @@ export function collectCandidates(
   // cycle exactly when it lands on one of them, and seeding the root is what
   // makes a link straight back to it a cycle rather than a second repository.
   const ancestors = new Set<string>([identify(root)]);
-  const ignored = (relative: string, asDirectory = false): boolean =>
-    excludedBy(rules, relative, asDirectory, observed) !== null;
-  const hidden = (relative: string, asDirectory = false): boolean =>
-    hiddenBy(visibility, relative, asDirectory) !== null;
+  const decide = gate(rules, skip, loadIgnore, observed, visibility, loadVisibility);
 
   const descend = (absolute: string, prefix: string): void => {
-    // Visibility is established first. A gitignored `.espalierignore` is not
-    // part of Espalier's input and therefore cannot govern the directory.
-    if (prefix !== "" && loadVisibility !== undefined) {
-      visibility.push(...loadVisibility(absolute, prefix));
-    }
-    if (prefix !== "" && loadIgnore !== undefined) rules.push(...loadIgnore(absolute, prefix));
+    decide.enter(absolute, prefix);
 
     for (const entry of readEntries(absolute, prefix)) {
       const relative = prefix === "" ? entry.name : `${prefix}/${entry.name}`;
-      if (relative === skip) continue;
+      if (decide.leftOut(relative, entry.isSymbolicLink())) continue;
       const at = path.join(absolute, entry.name);
-
-      // An ignored path is never read, and resolving a link is a read that can
-      // fail. The rules are consulted first, under both interpretations: which
-      // one applies is precisely what resolving would have answered, and a
-      // broken link nobody can fix must stay excludable.
-      if (
-        entry.isSymbolicLink() &&
-        (hidden(relative, true) || hidden(relative) || ignored(relative, true) || ignored(relative))
-      ) {
-        continue;
-      }
 
       const resolved = inspect(entry, at, relative);
 
       if (resolved.kind === "directory") {
-        if (hidden(relative, true)) continue;
-        if (isLinkedWorktree(at)) {
-          worktrees?.add(relative);
-          continue;
-        }
-        if (ignored(relative, true)) continue;
+        const refused = decide.refuseDirectory(at, relative);
+        if (refused === "worktree") worktrees?.add(relative);
+        if (refused !== null) continue;
         // Only an ancestor is refused, not every directory reached twice.
         // Two links to one directory are two paths, and both of them exist —
         // reporting the file under whichever the walk happened to arrive by
@@ -199,12 +251,7 @@ export function collectCandidates(
         descend(at, relative);
         ancestors.delete(resolved.id!);
       } else if (resolved.kind === "file") {
-        if (hidden(relative)) continue;
-        // Ignored files remain candidates so `explain` can name the rule that
-        // excluded them. Observing the decision here also drives build's concise
-        // exclusion table without a second filesystem walk.
-        ignored(relative);
-        found.push(relative);
+        if (decide.admitsFile(relative)) found.push(relative);
       }
     }
   };

@@ -18,7 +18,7 @@ import {
   type GeneratedArtifact,
 } from "./artifacts.js";
 import { fail } from "./errors.js";
-import { hasAncestorConfig, IGNORE_FILENAME } from "./config.js";
+import { IGNORE_FILENAME } from "./config.js";
 import { collectCandidates, PROVENANCE } from "./files.js";
 import { ignores, type IgnoreRule } from "./ignore.js";
 import type { Reporter } from "./output.js";
@@ -33,7 +33,7 @@ import {
   type Outside,
   type Placement,
 } from "./render.js";
-import { open, type Repository } from "./repository.js";
+import { isDelegated, open, type Repository } from "./repository.js";
 
 export interface BuildOptions {
   cwd: string;
@@ -278,7 +278,7 @@ function planFor(
   reporter: Reporter,
 ): Plan {
   const { root, build: settings } = repository.config;
-  const nested = hasAncestorConfig(root);
+  const nested = isDelegated(root);
 
   const points = plan(repository.espalier).filter((point) => {
     const excluded = repository.ungoverned(point.path, true);

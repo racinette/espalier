@@ -24,14 +24,9 @@ export function findChildren(
   const found: string[] = [];
 
   for (const candidate of candidates) {
-    if (candidate === configRelative) continue;
-    if (path.basename(candidate) !== CONFIG_FILENAME) continue;
-    if (ignores(ignoreRules, candidate)) continue;
+    if (!isBoundary(candidate, configRelative, ignoreRules)) continue;
 
     const at = path.dirname(candidate);
-    // A second config in the root directory itself, reachable only when
-    // `--config` named a file by another name. There is no subtree to give up.
-    if (at === ".") continue;
     // Candidates are sorted, so a child is always seen before its own children.
     if (found.some((child) => at === child || at.startsWith(`${child}/`))) continue;
 
@@ -39,4 +34,18 @@ export function findChildren(
   }
 
   return found;
+}
+
+/**
+ * Whether one candidate file is a config that marks a boundary: named
+ * `espalier.config.yaml`, not this espalier's own, not ignored, and not in the
+ * root directory itself, where it is reachable only when `--config` named a
+ * file by another name and there is no subtree to give up. `findChildren` and
+ * `isDelegated` in `repository.ts` both decide through it.
+ */
+export function isBoundary(candidate: string, configRelative: string, ignoreRules: IgnoreRule[]): boolean {
+  if (candidate === configRelative) return false;
+  if (path.basename(candidate) !== CONFIG_FILENAME) return false;
+  if (ignores(ignoreRules, candidate)) return false;
+  return path.dirname(candidate) !== ".";
 }

@@ -5,8 +5,11 @@ export const guidance = `Walks the repository and supplies the entry primitives 
 the rule tree with. The decisions of \`docs/CONFIG.MD\` "What counts as a file",
 "Symlinks" and "Linked worktrees" are made here once, for every command. It
 does not decide which ignore files exist: the rules it applies in each
-directory come from loaders its callers pass. Visibility is loaded before
-governance, so a hidden \`.espalierignore\` governs nothing. Exclusion is
+directory come from loaders its callers pass. What the walk decides about each
+entry is \`gate\`, which \`repository.ts\` also asks along a single path to
+say whether an enclosing espalier would find a child; keep every such decision
+there, or the two answers drift. Visibility is loaded before governance, so a
+hidden \`.espalierignore\` governs nothing. Exclusion is
 decided before a link is resolved, so a broken link can still be excluded, and
 an excluded directory is never opened. Ignored files are still returned, so
 \`explain\` can name the rule. \`inspect\` and \`readEntries\` fail with

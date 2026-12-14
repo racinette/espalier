@@ -119,6 +119,20 @@ runs independently of the root lint. Ignoring the config file alone is enough
 to demote a child to plain content, though ignoring the directory is usually
 what is wanted.
 
+The excluded espalier, run on its own, is standalone. Its `build` asks the
+espalier enclosing it whether that one would discover it, by that espalier's
+own `.espalierignore` files, `ignoreFiles` and espalier root, and an espalier
+that would not leaves its root document with **Working with Espalier** rather
+than **Governance boundary**. Both sides give the same answer. See
+[cli/build/README.MD](cli/build/README.MD#nested-espaliers).
+
+A config demoted to content is not an espalier for anything beneath it
+either. A real child below it belongs to the espalier that ignored the config,
+which discovers it the ordinary way, and that is the espalier the child asks;
+the demoted config is never read, so it may be invalid. A config whose whole
+directory is excluded is different: the outer espalier never looks inside, so
+that config is a standalone espalier and is the one its own children ask.
+
 Patterns from `ignoreFiles` count here too, which is worth knowing before it surprises someone: a `.gitignore` entry covering a package directory stops that package's espalier from being discovered. Usually that is right — a directory git does not track is not a subtree anyone is governing — but it means a child can disappear from a change made in another tool's file. `espalier explain <dir>` says which pattern did it.
 
 ### Making one

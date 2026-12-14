@@ -113,15 +113,21 @@ export function readConfigFile(configPath: string): { text: string; values: Reco
   return { text, values: raw as Record<string, unknown> };
 }
 
-/** Whether the config rooted at `from` sits beneath another Espalier config. */
-export function hasAncestorConfig(from: string): boolean {
+/**
+ * Every config in a directory above `from`, nearest first, up to the
+ * filesystem root or a linked worktree. Which of them encloses `from`, and
+ * whether it delegates it, is `isDelegated` in `repository.ts`.
+ */
+export function ancestorConfigs(from: string): string[] {
+  const found: string[] = [];
   let at = path.resolve(from);
   for (;;) {
-    if (isLinkedWorktree(at)) return false;
+    if (isLinkedWorktree(at)) return found;
     const up = path.dirname(at);
-    if (up === at) return false;
+    if (up === at) return found;
     at = up;
-    if (existsSync(path.join(at, CONFIG_FILENAME))) return true;
+    const candidate = path.join(at, CONFIG_FILENAME);
+    if (existsSync(candidate)) found.push(candidate);
   }
 }
 
