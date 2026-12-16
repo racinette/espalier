@@ -13,10 +13,19 @@ the design keeps a link to it, so the two never say the same thing twice.
 ## Project layout
 
     design/
+    ├─ LAYERS.MD     layered rule trees: why they have this shape, and what is
+    │                deferred
+    │
     ├─ QUOTING.MD    quoted literals: what the migration to them leaves open
     │
     └─ RECURSION.MD  recursive directories: why they have this shape, and what
                      is not built
+
+## `LAYERS.MD` — layered rule trees: why they have this shape, and what is deferred
+
+Layered rule trees (`extends`) are built and specified in `docs/`, and only
+linked from here. This document keeps the reason for each choice, what is left
+out under **Deferred**, and what is undecided under **Open**.
 
 ## `QUOTING.MD` — quoted literals: what the migration to them leaves open
 

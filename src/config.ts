@@ -1,7 +1,8 @@
 // docs/CONFIG.MD, docs/AUTHORING.MD. Discovery, validation, and the shape
 // everything else reads.
 
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
@@ -23,6 +24,25 @@ export function parseLegacyGuidanceMode(value: unknown): "evolving" | "fixed" {
   return value;
 }
 
+export interface Layer {
+  /** Display label: the `extends` specifier for base layers, or `espalierRoot` for local. */
+  label: string;
+  /** Absolute path to this layer's configuration file. */
+  configPath: string;
+  /** Absolute path of the directory containing this layer's configuration file. */
+  root: string;
+  /** Layer-relative directory holding this layer's rule tree. */
+  espalierRoot: string;
+  /** Absolute path to this layer's rule tree directory (may not exist for an extending layer). */
+  rulesDir: string;
+  /** Gitignore-syntax skip patterns for walking this layer's rule tree. */
+  skip: string[];
+  /** Absolute path to this layer's addons module, or null. */
+  addon: string | null;
+  /** True only for the consuming repository's own layer. */
+  local: boolean;
+}
+
 export interface Config {
   /** Absolute path of the directory containing the config file. */
   root: string;
@@ -30,24 +50,30 @@ export interface Config {
   configPath: string;
   /** What the project is called, and what heads every generated document. */
   name: string | null;
-  /** Repo-relative directory holding the espalier tree. */
+  /** The `extends` specifier written in this config, or null. */
+  extends: string | null;
+  /** Ordered layers from base to local; always contains at least the local layer. */
+  layers: Layer[];
+  /** Repo-relative directory holding the local espalier tree. */
   espalierRoot: string;
   /** Repo-relative paths holding further ignore patterns, in order. */
   ignoreFiles: string[];
   /**
-   * Gitignore-syntax patterns relative to the espalier root. Matching files
+   * Gitignore-syntax patterns relative to the local espalier root. Matching files
    * are not compiled. docs/CONFIG.MD "`skip`".
    */
   skip: string[];
   /** Lines of `.espalierignore`, or none when the file is not there. */
   ignore: string[];
-  /** Repo-relative path to the addons module, or null. */
+  /** Repo-relative path to the local addons module, or null. */
   addons: string | null;
+  /** Absolute paths to all configured addon modules across layers, base to local. */
+  addonPaths: string[];
   lint: { jobs: number | "auto" };
   build: { filename: string; espalierGuidance: boolean };
 }
 
-const KNOWN = new Set(["name", "root", "ignoreFiles", "skip", "addons", "build", "lint"]);
+const KNOWN = new Set(["name", "extends", "root", "ignoreFiles", "skip", "addons", "build", "lint"]);
 const KNOWN_BUILD = new Set(["filename", "espalierGuidance"]);
 
 /** Instruction files `init` and `migrate` write into `skip`. docs/CONFIG.MD "`skip`". */
@@ -162,6 +188,60 @@ export function parseLintConfig(value: unknown): Config["lint"] {
   return { jobs };
 }
 
+function canonicalConfigPath(configPath: string): string {
+  try { return realpathSync(configPath); }
+  catch { return path.resolve(configPath); }
+}
+
+export function isRelativeExtends(specifier: string): boolean {
+  return specifier === "." || specifier === ".." || specifier.startsWith("./") || specifier.startsWith("../");
+}
+
+/**
+ * Resolves an `extends` specifier relative to the config file naming it.
+ * Every extended target is an `espalier.config.yaml`: a relative directory
+ * resolves to `<dir>/espalier.config.yaml`, and a package specifier resolves
+ * via Node module resolution anchored at `fromConfigPath`.
+ */
+export function resolveExtends(specifier: string, fromConfigPath: string): string {
+  if (path.isAbsolute(specifier)) {
+    fail("config_invalid_value", "extends must be a relative path or package specifier");
+  }
+  if (isRelativeExtends(specifier)) {
+    const resolved = path.resolve(path.dirname(fromConfigPath), specifier);
+    if (!existsSync(resolved)) {
+      fail("extends_not_found", `extends "${specifier}" could not be resolved from ${fromConfigPath}`, { specifier });
+    }
+    const stats = statSync(resolved);
+    if (stats.isDirectory()) {
+      const inside = path.join(resolved, CONFIG_FILENAME);
+      if (!existsSync(inside) || !statSync(inside).isFile()) {
+        fail("extends_not_found", `extends "${specifier}" directory contains no ${CONFIG_FILENAME}`, { specifier });
+      }
+      return inside;
+    }
+    if (stats.isFile()) return resolved;
+    fail("extends_not_found", `extends "${specifier}" is not a configuration file or directory`, { specifier });
+  }
+
+  let resolved: string;
+  try {
+    resolved = createRequire(fromConfigPath).resolve(specifier);
+  } catch (cause) {
+    fail("extends_not_found", `extends "${specifier}" could not be resolved: ${(cause as Error).message}`, { specifier });
+  }
+  const stats = statSync(resolved, { throwIfNoEntry: false });
+  if (stats?.isDirectory()) {
+    const inside = path.join(resolved, CONFIG_FILENAME);
+    if (!existsSync(inside) || !statSync(inside).isFile()) {
+      fail("extends_not_found", `extends "${specifier}" directory contains no ${CONFIG_FILENAME}`, { specifier });
+    }
+    return inside;
+  }
+  if (stats?.isFile()) return resolved;
+  fail("extends_not_found", `extends "${specifier}" did not resolve to a configuration file`, { specifier });
+}
+
 /**
  * Reads and validates a repository's configuration. A base revision is read
  * with `ignoreRemoved`: it predates the change being checked, so it may still
@@ -172,6 +252,22 @@ export function parseLintConfig(value: unknown): Config["lint"] {
  */
 export function loadConfig(explicit: string | undefined, cwd: string, options: { ignoreRemoved?: boolean } = {}): Config {
   const configPath = locateConfig(explicit, cwd);
+  return loadConfigChain(configPath, new Set<string>(), options, null);
+}
+
+function loadConfigChain(
+  configPath: string,
+  visited: Set<string>,
+  options: { ignoreRemoved?: boolean },
+  label: string | null,
+): Config {
+  const canonical = canonicalConfigPath(configPath);
+  if (visited.has(canonical)) {
+    fail("extends_cycle", `circular extends involving ${label ?? configPath}`, { specifier: label ?? configPath });
+  }
+  const nextVisited = new Set(visited);
+  nextVisited.add(canonical);
+
   const root = path.dirname(configPath);
   const { values } = readConfigFile(configPath);
 
@@ -188,8 +284,21 @@ export function loadConfig(explicit: string | undefined, cwd: string, options: {
     }
   }
 
+  let extendsSpecifier: string | null = null;
+  if ("extends" in values && values["extends"] !== null) {
+    const raw = asString(values["extends"], "extends").trim();
+    if (raw === "" || raw.includes("\n")) {
+      fail("config_invalid_value", "extends must be a single non-empty string");
+    }
+    extendsSpecifier = raw;
+  }
+
+  const base = extendsSpecifier === null
+    ? null
+    : loadConfigChain(resolveExtends(extendsSpecifier, configPath), nextVisited, options, extendsSpecifier);
+
   // A name rather than a description, so it is not re-wrapped, and one line
-  // because a heading is one line. docs/CONFIG.MD "`name`".
+  // because a heading is one line. docs/CONFIG.MD "`name`". Never inherited.
   let name: string | null = null;
   if ("name" in values) {
     name = asString(values["name"], "name").trim();
@@ -216,30 +325,34 @@ export function loadConfig(explicit: string | undefined, cwd: string, options: {
     fail("config_invalid_value", "root must name a directory inside the repository");
   }
 
-  const ignoreFiles = requiredPathList(values, "ignoreFiles");
-  const skip = requiredPathList(values, "skip");
+  const ignoreFiles = base !== null && !("ignoreFiles" in values)
+    ? base.ignoreFiles
+    : requiredPathList(values, "ignoreFiles");
+  const skip = base !== null && !("skip" in values)
+    ? base.skip
+    : requiredPathList(values, "skip");
   refuseSkipHidingGrammar(skip);
 
   // docs/CONFIG.MD "`.espalierignore`". Beside the config rather than inside
   // it, because entries carry comments and `build` reads those into the
-  // documentation. Optional: a repository excluding nothing writes no file, and
-  // an absent one is an empty list rather than a failure — unlike `ignoreFiles`
-  // and `skip`, which fail when omitted because omit is not a decision, and
-  // unlike a named `ignoreFiles` entry, which fails when the file is not there
-  // because the config claimed it exists.
+  // documentation. Local only: never inherited from a base layer.
   let ignore: string[] = [];
-  const ignorePath = path.join(root, IGNORE_FILENAME);
-  if (existsSync(ignorePath)) {
-    ignore = readFileSync(ignorePath, "utf8").split("\n");
+  if (label === null) {
+    const ignorePath = path.join(root, IGNORE_FILENAME);
+    if (existsSync(ignorePath)) {
+      ignore = readFileSync(ignorePath, "utf8").split("\n");
+    }
   }
 
   let addons: string | null = null;
   if ("addons" in values && values["addons"] !== null) {
     addons = asString(values["addons"], "addons");
   }
+  const resolvedAddon = addons === null ? null : path.resolve(root, addons);
+  const addonPaths = [...(base?.addonPaths ?? []), ...(resolvedAddon === null ? [] : [resolvedAddon])];
 
-  let filename = "AGENTS.MD";
-  let espalierGuidance = true;
+  let filename = base?.build.filename ?? "AGENTS.MD";
+  let espalierGuidance = base?.build.espalierGuidance ?? true;
   if ("build" in values && values["build"] !== null) {
     const build = values["build"];
     if (typeof build !== "object" || Array.isArray(build)) {
@@ -263,21 +376,46 @@ export function loadConfig(explicit: string | undefined, cwd: string, options: {
     }
   }
 
+  const lint = base !== null && values["lint"] === undefined
+    ? base.lint
+    : parseLintConfig(values["lint"]);
+
   const espalierAbsolute = path.join(root, espalierRoot);
-  if (!existsSync(espalierAbsolute) || !statSync(espalierAbsolute).isDirectory()) {
+  if (existsSync(espalierAbsolute)) {
+    if (!statSync(espalierAbsolute).isDirectory()) {
+      fail("espalier_root_missing", `the espalier root "${espalierRoot}" is not a directory`);
+    }
+  } else if (base === null) {
     fail("espalier_root_missing", `the espalier root "${espalierRoot}" is not a directory`);
   }
+
+  const currentLayer: Layer = {
+    label: label ?? espalierRoot,
+    configPath,
+    root,
+    espalierRoot,
+    rulesDir: espalierAbsolute,
+    skip,
+    addon: resolvedAddon,
+    local: label === null,
+  };
+  const baseLayers = base === null
+    ? []
+    : base.layers.map((layer) => (layer.local ? { ...layer, local: false } : layer));
 
   return {
     root,
     configPath,
     name,
+    extends: extendsSpecifier,
+    layers: [...baseLayers, currentLayer],
     espalierRoot,
     ignoreFiles,
     skip,
     ignore,
     addons,
-    lint: parseLintConfig(values["lint"]),
+    addonPaths,
+    lint,
     build: { filename, espalierGuidance },
   };
 }

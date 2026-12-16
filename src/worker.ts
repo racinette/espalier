@@ -6,7 +6,7 @@ import { executeJob, failure, setupAddons, type Job, type WorkerInputs } from ".
 const port = parentPort!;
 const data = workerData as WorkerInputs;
 try {
-  const resource = await setupAddons(data.addon, data.prepared);
+  const resource = await setupAddons(data.addons, data.prepared);
   // Serial handling also queues disposal after any active invocation finishes.
   let pending = Promise.resolve();
   port.on("message", (message: { id: number; type: "run" | "dispose"; job: Job }) => {

@@ -56,43 +56,84 @@ async function loadAddon(filename: string | null): Promise<AddonModule> {
   return addon;
 }
 
-export async function prepareAddons(filename: string | null, sources: SourceSnapshot): Promise<unknown> {
-  const addon = await loadAddon(filename);
-  let prepared: unknown;
-  try { prepared = await addon.prepare?.(inputs(sources, "addons prepare")); }
-  catch (cause) {
-    if (cause instanceof OperationalError) throw cause;
-    fail("addons_prepare_failed", `addons prepare threw: ${(cause as Error).message}`);
+async function disposeAddon(addons: Record<string, unknown>): Promise<void> {
+  try {
+    const disposable = addons as Record<symbol, unknown>;
+    if (typeof disposable[Symbol.asyncDispose] === "function") {
+      await (disposable[Symbol.asyncDispose] as () => unknown).call(addons);
+    } else if (typeof disposable[Symbol.dispose] === "function") {
+      (disposable[Symbol.dispose] as () => unknown).call(addons);
+    }
+  } catch (cause) {
+    fail("addons_dispose_failed", `addons disposal threw: ${(cause as Error).message}`);
   }
-  try { return structuredClone(prepared); }
-  catch (cause) { fail("addons_invalid_prepared", `addons prepare must return cloneable data: ${(cause as Error).message}`); }
 }
 
-export async function setupAddons(filename: string | null, prepared: unknown): Promise<{
+async function disposeAll(initialized: readonly Record<string, unknown>[]): Promise<void> {
+  let firstError: unknown;
+  for (let i = initialized.length - 1; i >= 0; i -= 1) {
+    try { await disposeAddon(initialized[i]!); }
+    catch (cause) { if (firstError === undefined) firstError = cause; }
+  }
+  if (firstError !== undefined) throw firstError;
+}
+
+export async function prepareAddons(filenames: readonly string[], sources: SourceSnapshot): Promise<unknown[]> {
+  const results: unknown[] = [];
+  for (const filename of filenames) {
+    const addon = await loadAddon(filename);
+    let prepared: unknown;
+    try { prepared = await addon.prepare?.(inputs(sources, "addons prepare")); }
+    catch (cause) {
+      if (cause instanceof OperationalError) throw cause;
+      fail("addons_prepare_failed", `addons prepare threw: ${(cause as Error).message}`);
+    }
+    try { results.push(structuredClone(prepared)); }
+    catch (cause) { fail("addons_invalid_prepared", `addons prepare must return cloneable data: ${(cause as Error).message}`); }
+  }
+  return results;
+}
+
+export async function setupAddons(filenames: readonly string[], prepared: readonly unknown[]): Promise<{
   addons: Record<string, unknown>; dispose(): Promise<void>;
 }> {
-  const addon = await loadAddon(filename);
-  let result: unknown;
-  try { result = await addon.setup?.(prepared); }
-  catch (cause) { fail("addons_setup_failed", `addons setup threw: ${(cause as Error).message}`); }
-  if (result !== undefined && (result === null || typeof result !== "object" || Array.isArray(result))) {
-    fail("addons_invalid_export", "addons setup must return an object or undefined");
-  }
-  const addons = (result ?? {}) as Record<string, unknown>;
-  return { addons, async dispose() {
-    try {
-      const disposable = addons as Record<symbol, unknown>;
-      if (typeof disposable[Symbol.asyncDispose] === "function") {
-        await (disposable[Symbol.asyncDispose] as () => unknown).call(addons);
-      } else if (typeof disposable[Symbol.dispose] === "function") {
-        (disposable[Symbol.dispose] as () => unknown).call(addons);
+  const initialized: Record<string, unknown>[] = [];
+  const merged: Record<string, unknown> = {};
+  try {
+    for (let i = 0; i < filenames.length; i += 1) {
+      const addon = await loadAddon(filenames[i]!);
+      let result: unknown;
+      try { result = await addon.setup?.(prepared[i]); }
+      catch (cause) {
+        if (cause instanceof OperationalError) throw cause;
+        fail("addons_setup_failed", `addons setup threw: ${(cause as Error).message}`);
       }
-    } catch (cause) { fail("addons_dispose_failed", `addons disposal threw: ${(cause as Error).message}`); }
-  } };
+      if (result !== undefined && (result === null || typeof result !== "object" || Array.isArray(result))) {
+        fail("addons_invalid_export", "addons setup must return an object or undefined");
+      }
+      const part = (result ?? {}) as Record<string, unknown>;
+      initialized.push(part);
+      for (const key of Object.keys(part)) {
+        if (Object.prototype.hasOwnProperty.call(merged, key)) {
+          fail("addons_key_conflict", `addons setup returned duplicate key "${key}" across layers`, { key });
+        }
+        merged[key] = part[key];
+      }
+    }
+  } catch (cause) {
+    try { await disposeAll(initialized); } catch { /* preserve setup failure */ }
+    throw cause;
+  }
+  return {
+    addons: merged,
+    async dispose() { await disposeAll(initialized); },
+  };
 }
 
 export interface Invocation {
   modulePath: string;
+  /** Absolute physical file path of the layer module to import. */
+  moduleFile: string;
   pattern: string;
   path: string;
   captures: Record<string, CaptureValue>;
@@ -108,9 +149,8 @@ export interface Invocation {
 }
 export type Job = Invocation[];
 export interface WorkerInputs {
-  ruleRoot: string;
-  addon: string | null;
-  prepared: unknown;
+  addons: string[];
+  prepared: unknown[];
   sources: SourceSnapshot;
 }
 export interface Failure { code: string; message: string; detail: Record<string, unknown> }
@@ -122,7 +162,7 @@ export function failure(cause: unknown): Failure {
 
 export async function executeJob(data: WorkerInputs, job: Job, addons: Record<string, unknown>, record: (issue: Issue) => void): Promise<void> {
   for (const invocation of job) {
-    const module = await import(pathToFileURL(path.join(data.ruleRoot, invocation.modulePath)).href);
+    const module = await import(pathToFileURL(invocation.moduleFile).href);
     const context = inputs(data.sources, invocation.modulePath);
     const { emit, settle } = createEmit({ ...invocation, record });
     try {

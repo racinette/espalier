@@ -320,7 +320,14 @@ export async function guard(options: GuardOptions, reporter: Reporter): Promise<
         : slot.scope.kind === "rule" ? espalier.modules.get(module)?.contract === slot.module
           : false));
     for (const module of below) {
-      const values = await exported(rulesRoot, module);
+      const localFile = path.join(rulesRoot, module);
+      const localExists = existsSync(localFile);
+      const record = espalier.modules.get(module);
+      const values = localExists
+        ? await exported(rulesRoot, module)
+        : (record?.sources && record.sources.length > 0
+          ? await exported(path.dirname(record.sources.at(-1)!.file), path.basename(record.sources.at(-1)!.file))
+          : {});
       for (const protection of CLOSING[flag]) {
         if (values[protection] !== false) continue;
         // Only a directory reopens a seal, and a lock follows directories, not contracts.
@@ -328,7 +335,8 @@ export async function guard(options: GuardOptions, reporter: Reporter): Promise<
         if (protection === "sealed" && !directoryModule) continue;
         if (protection === "locked" && (slot.scope.kind !== "directory" || !beneath(espalier, module, (slot.scope as { at: string }).at, false))) continue;
         const reopening = entry({ target, module, scope: { kind: "member" } });
-        if (reopening.settings[protection] === undefined) reopening.settings[protection] = null;
+        // Strip a local reopening (`null`); tighten a base reopening (`true`) via local overlay.
+        if (reopening.settings[protection] === undefined) reopening.settings[protection] = localExists ? null : true;
       }
     }
   }

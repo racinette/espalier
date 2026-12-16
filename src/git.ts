@@ -39,13 +39,19 @@ export function resolveRevision(root: string, revision: string): string {
   return spawned.stdout.trim();
 }
 
+/** The git repository toplevel and the prefix from toplevel to `root` (with trailing slash when nested). */
+export function repoLocation(root: string): { toplevel: string; prefix: string } {
+  const [toplevel, prefix = ""] = git(root, ["rev-parse", "--show-toplevel", "--show-prefix"]).toString("utf8").split("\n");
+  return { toplevel: toplevel!, prefix };
+}
+
 /**
- * Every tracked file under `root` at a commit, by path relative to `root`.
- * Submodules are another repository's business and are left out.
+ * Every tracked file under `subpath` (relative to `root`) at a commit, by path
+ * relative to `root`. Submodules are another repository's business and are left out.
  */
-export function listTree(root: string, commit: string): Map<string, TreeEntry> {
+export function listTree(root: string, commit: string, subpath = "."): Map<string, TreeEntry> {
   const entries = new Map<string, TreeEntry>();
-  for (const line of git(root, ["ls-tree", "-r", "-z", commit, "--", "."]).toString("utf8").split("\0")) {
+  for (const line of git(root, ["ls-tree", "-r", "-z", commit, "--", subpath]).toString("utf8").split("\0")) {
     if (line === "") continue;
     const tab = line.indexOf("\t");
     const [mode, type, object] = line.slice(0, tab).split(" ");

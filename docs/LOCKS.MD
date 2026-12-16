@@ -278,8 +278,9 @@ consults git, and its answer depends on the working tree alone.
 
 | Issue | When |
 |---|---|
-| `locked_module_changed` | a locked module, or a repository file it imports, changed; or a locked module was removed |
+| `locked_module_changed` | a locked module, a local overlay on a locked base module, or a repository file it imports, changed; or a locked module or overlay was removed |
 | `locked_directory_changed` | a module was added to a locked directory |
+| `locked_config_changed` | `extends`, `root` or `addons` changed in `espalier.config.yaml` while locks were in force at the base |
 | `lock_changed` | a `locked` export was added, removed or changed |
 | `untraceable_import` | a locked module, or a repository file it imports, imports a computed path: an expression, or a template with a substitution |
 | `frozen_file_changed` | a file frozen at the base changed, or was removed or renamed |
@@ -333,6 +334,14 @@ them is a `lock_changed`. Anything that keeps the base from being
 read stops the run with `base_unreadable`: no git, a revision that is not
 there, or a module that the installed version cannot load. A base with no configuration has no locks, frozen
 files or seals, and nothing is reported.
+
+With [`extends`](CONFIG.MD#extends), creating, editing or removing a local
+overlay at a path that was locked in the base revision is reported as
+`locked_module_changed` (or `locked_directory_changed` when adding a local
+`ESPALIER.mjs` to a locked base directory that had none at the base). When
+`extends` names a relative path inside the same git repository outside a nested
+project root, `loadBase` materializes that extended directory from the same base
+commit. Base packages inside `node_modules/` remain pinned by the lockfile.
 
 What counts as authorization is the project's decision, because no diff can
 show it. A typical setup runs the check on every pull request and requires an

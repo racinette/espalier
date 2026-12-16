@@ -1,13 +1,13 @@
 // Reading the espalier tree into a matcher. docs/MATCHING.MD "Node kinds",
 // "Classification", "Ambiguity is rejected".
 
-import { readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { parse as parseYaml } from "yaml";
-import type { Config } from "./config.js";
-import { fail } from "./errors.js";
+import type { Config, Layer } from "./config.js";
+import { fail, OperationalError } from "./errors.js";
 import { inspect, readEntries } from "./files.js";
 import { compileIgnore, ignores, type IgnoreRule } from "./ignore.js";
 import {
@@ -95,6 +95,24 @@ export interface RuleModule {
   sealed?: unknown;
 }
 
+/** One layer's physical file contribution to a virtual espalier module. */
+export interface LayerSource {
+  /** Display label: the `extends` specifier for base layers, or `espalierRoot` for local. */
+  layer: string;
+  /** Absolute physical file path on disk. */
+  file: string;
+  /** True when this contribution comes from the consuming repository's own layer. */
+  local: boolean;
+}
+
+/** One layer's executable lint check on a rule, constraint or grouping. */
+export interface LayerCheck {
+  layer: string;
+  file: string;
+  local: boolean;
+  lint?: (context: unknown) => unknown;
+}
+
 /**
  * One named grouping of a dynamic rule's files, by a subset of its captures.
  * docs/TYPES.MD "groups". The lint function stays on the module; workers
@@ -120,6 +138,8 @@ export interface Grouping {
    * tightens. docs/INSTANCES.MD "Adding to an inherited grouping".
    */
   extends?: Grouping | null;
+  /** Physical layer files that define `groups[name].lint`, ordered base to local. */
+  checks?: LayerCheck[];
 }
 
 /**
@@ -176,6 +196,14 @@ export interface LoadedModule {
   frozenExport?: boolean;
   /** No file joins or leaves the module's files. docs/LOCKS.MD "Sealed collections". */
   sealed?: true;
+  /** Contributing layer files for this module, ordered base to local. */
+  sources?: LayerSource[];
+  /** Contributing layer lint checks for this module, ordered base to local. */
+  checks?: LayerCheck[];
+  /** True when a non-local base layer explicitly froze this module. */
+  baseFrozen?: boolean;
+  /** True when a non-local base layer explicitly sealed this module. */
+  baseSealed?: boolean;
 }
 
 /** A module's lock and the module that set it. docs/LOCKS.MD "Which lock applies". */
@@ -465,6 +493,8 @@ export interface NodeDoc {
    * when the repository opens. docs/TYPES.MD "referenceImplementation".
    */
   referenceImplementation?: string;
+  /** Contributing layer files for this directory module, ordered base to local. */
+  sources?: LayerSource[];
 }
 
 /**
@@ -480,6 +510,8 @@ export interface ModuleRecord {
   lockedBy: string | null;
   /** The module path of the contract it declares an instance or group of. */
   contract?: string;
+  /** Contributing layer files for this module, ordered base to local. */
+  sources?: LayerSource[];
 }
 
 export interface Espalier {
@@ -495,6 +527,8 @@ export interface Espalier {
    * a module also has a node of its own. docs/MATCHING.MD "Node kinds".
    */
   nodes: Map<string, NodeDoc>;
+  /** Merged directory modules from non-local base layers only (present when `extends` is set). */
+  baseNodes?: Map<string, NodeDoc>;
   /** Every declared instance and named level of a recursive contract, by rule-tree path. */
   steps: Map<string, StepDirectory>;
 }
@@ -662,6 +696,7 @@ async function loadModule(
   kind: ModuleKind,
   root: string,
   imported?: RuleModule,
+  source?: LayerSource,
 ): Promise<LoadedModule> {
   const structural = kind !== "constraint";
   const loaded = imported ?? await importRuleModule(absolute, modulePath, root);
@@ -788,7 +823,7 @@ async function loadModule(
       `${modulePath}: \`targets\` is available only to constraint modules; structural rules define ownership`
     );
   }
-  const groups = loaded.groups === undefined ? [] : parseGroups(loaded.groups, modulePath, kind);
+  const groups = loaded.groups === undefined ? [] : parseGroups(loaded.groups, modulePath, kind, source);
 
   return {
     description: typeof loaded.description === "string" ? loaded.description : null,
@@ -816,6 +851,12 @@ async function loadModule(
     ...(loaded.locked === undefined ? {} : { lockExport: loaded.locked as boolean }),
     ...(loaded.frozen === undefined ? {} : { frozenExport: loaded.frozen as boolean }),
     ...(loaded.sealed === true ? { sealed: true as const } : {}),
+    ...(source === undefined ? {} : {
+      sources: [source],
+      checks: loaded.lint === undefined ? [] : [{ ...source, lint: loaded.lint as (context: unknown) => unknown }],
+      ...(!source.local && loaded.frozen === true ? { baseFrozen: true } : {}),
+      ...(!source.local && loaded.sealed === true ? { baseSealed: true } : {}),
+    }),
     // Resolved once every directory module is read. docs/LOCKS.MD.
     locked: false,
     lockedBy: null,
@@ -829,7 +870,7 @@ const GROUP_NAME = /^[A-Za-z_][A-Za-z0-9_-]*$/;
  * exist is checked where the path is parsed, so a wrong name is reported
  * beside the names that do exist.
  */
-function parseGroups(raw: unknown, modulePath: string, kind: ModuleKind): Grouping[] {
+function parseGroups(raw: unknown, modulePath: string, kind: ModuleKind, source?: LayerSource): Grouping[] {
   const bad = (reason: string): never => fail("module_invalid_export", `${modulePath}: \`groups\` ${reason}`);
   if (kind !== "dynamic") bad("has meaning only on a dynamic structural rule, whose captures identify the groups");
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) bad("must be an object naming each grouping");
@@ -872,6 +913,9 @@ function parseGroups(raw: unknown, modulePath: string, kind: ModuleKind): Groupi
       guidance: typeof grouping["guidance"] === "string" ? grouping["guidance"] : "",
       abstract: grouping["abstract"] === true, sealed: grouping["sealed"] === true, instances: [],
       ...(extending ? { extends: null } : {}),
+      ...(source !== undefined && typeof grouping["lint"] === "function"
+        ? { checks: [{ ...source, lint: grouping["lint"] as (context: unknown) => unknown }] }
+        : {}),
     });
   }
   return groups;
@@ -1076,28 +1120,387 @@ export interface CompileOptions {
   predatesDeclaringModules?: boolean;
 }
 
+interface ExplicitDirectoryExports {
+  fold: boolean;
+  optional: boolean;
+  description: boolean;
+  referenceImplementation: boolean;
+  abstract?: boolean;
+}
+
+function joinGuidance(first: string, second: string): string {
+  return [first.trim(), second.trim()].filter(Boolean).join("\n\n");
+}
+
+function composeDirectoryGuidance(
+  baseDoc: NodeDoc,
+  overDoc: NodeDoc,
+): { body: string; render?: (context: DirectoryGuidanceContext) => unknown } {
+  if (!baseDoc.render && !overDoc.render) {
+    return { body: joinGuidance(baseDoc.body, overDoc.body) };
+  }
+  const baseRender = baseDoc.render;
+  const baseBody = baseDoc.body;
+  const overRender = overDoc.render;
+  const overBody = overDoc.body;
+  return {
+    body: "",
+    render: async (context: DirectoryGuidanceContext): Promise<string> => {
+      const first = baseRender ? await baseRender(structuredClone(context)) : baseBody;
+      if (typeof first !== "string") throw new TypeError("guidance must return a string");
+      const second = overRender ? await overRender(structuredClone(context)) : overBody;
+      if (typeof second !== "string") throw new TypeError("guidance must return a string");
+      return joinGuidance(first, second);
+    },
+  };
+}
+
+function composeRuleGuidance(
+  baseMod: LoadedModule,
+  overMod: LoadedModule,
+  modulePath: string,
+): { guidance: string; guidanceRenderer?: (context: RuleGuidanceContext) => unknown } {
+  if (!baseMod.guidanceRenderer && !overMod.guidanceRenderer) {
+    return { guidance: joinGuidance(baseMod.guidance, overMod.guidance) };
+  }
+  const baseRender = baseMod.guidanceRenderer;
+  const baseText = baseMod.guidance;
+  const overRender = overMod.guidanceRenderer;
+  const overText = overMod.guidance;
+  return {
+    guidance: "",
+    guidanceRenderer: async (context: RuleGuidanceContext): Promise<string> => {
+      const first = baseRender ? await renderRuleText(baseRender, context, modulePath) : baseText;
+      const second = overRender ? await renderRuleText(overRender, context, modulePath) : overText;
+      return joinGuidance(first ?? "", second ?? "");
+    },
+  };
+}
+
+function mergeDirectoryDocs(
+  at: string,
+  modulePath: string,
+  baseDoc: NodeDoc,
+  overDoc: NodeDoc,
+  explicit: ExplicitDirectoryExports,
+  priorNodes: ReadonlyMap<string, NodeDoc>,
+  sourceEntry: LayerSource,
+): NodeDoc {
+  const baseLock = directoryLock(priorNodes, at);
+  if (baseLock.locked && overDoc.lockExport === false) {
+    fail("layer_weakens_base", `${modulePath}: cannot unlock directory locked by ${baseLock.by ?? "base"}`);
+  }
+  const baseFreeze = directoryFrozen(priorNodes, at);
+  if (baseFreeze.locked && overDoc.frozenExport === false) {
+    fail("layer_weakens_base", `${modulePath}: cannot unfreeze directory frozen by ${baseFreeze.by ?? "base"}`);
+  }
+  const baseSeal = directorySealed(priorNodes, at);
+  if (baseSeal.locked && overDoc.sealed === false) {
+    fail("layer_weakens_base", `${modulePath}: cannot unseal directory sealed by ${baseSeal.by ?? "base"}`);
+  }
+  if (baseDoc.abstract === true && explicit.abstract === false) {
+    fail("layer_weakens_base", `${modulePath}: cannot remove \`abstract\` from a base directory module`);
+  }
+  if (overDoc.instanceOf !== undefined && overDoc.instanceOf !== baseDoc.instanceOf) {
+    fail("layer_weakens_base", `${modulePath}: cannot change \`instanceOf\` on a base directory module`);
+  }
+  if (baseDoc.instanceOf !== undefined && !baseDoc.optional && explicit.optional && overDoc.optional === true) {
+    fail("layer_weakens_base", `${modulePath}: cannot make a required base directory instance optional`);
+  }
+
+  const guidance = composeDirectoryGuidance(baseDoc, overDoc);
+  const lockExport = overDoc.lockExport ?? baseDoc.lockExport;
+  const frozenExport = overDoc.frozenExport ?? baseDoc.frozenExport;
+  const sealed = overDoc.sealed ?? baseDoc.sealed;
+  const abstract = overDoc.abstract === true || baseDoc.abstract === true;
+  const optional = explicit.optional ? overDoc.optional : baseDoc.optional;
+  const source = baseDoc.source === NODE_DESCRIPTION || overDoc.source === NODE_DESCRIPTION
+    ? NODE_DESCRIPTION
+    : LEGACY_NODE_DESCRIPTION;
+
+  const description = explicit.description ? overDoc.description : baseDoc.description;
+  const renderDescription = explicit.description ? overDoc.renderDescription : baseDoc.renderDescription;
+  const referenceImplementation = explicit.referenceImplementation
+    ? overDoc.referenceImplementation
+    : baseDoc.referenceImplementation;
+
+  return {
+    description,
+    ...(renderDescription ? { renderDescription } : {}),
+    fold: explicit.fold ? overDoc.fold : baseDoc.fold,
+    body: guidance.body,
+    ...(guidance.render ? { render: guidance.render } : {}),
+    source,
+    ...(baseDoc.instanceOf !== undefined ? { instanceOf: baseDoc.instanceOf } : {}),
+    ...(optional !== undefined ? { optional } : {}),
+    ...(abstract ? { abstract: true } : {}),
+    ...(lockExport !== undefined ? { lockExport } : {}),
+    ...(frozenExport !== undefined ? { frozenExport } : {}),
+    ...(sealed !== undefined ? { sealed } : {}),
+    ...(referenceImplementation !== undefined ? { referenceImplementation } : {}),
+    sources: [...(baseDoc.sources ?? []), sourceEntry],
+  };
+}
+
+function mergeRuleModules(
+  modulePath: string,
+  kind: ModuleKind,
+  baseMod: LoadedModule,
+  overMod: LoadedModule,
+  overRaw: RuleModule,
+  priorNodes: ReadonlyMap<string, NodeDoc>,
+  overSource: LayerSource,
+): LoadedModule {
+  const dir = modulePath.includes("/") ? modulePath.slice(0, modulePath.lastIndexOf("/")) : "";
+  const baseLock = moduleLock(priorNodes, modulePath, baseMod.lockExport);
+  if (baseLock.locked && overRaw.locked === false) {
+    fail("layer_weakens_base", `${modulePath}: cannot unlock module locked by ${baseLock.by ?? "base"}`);
+  }
+  const baseFrozenEffective = baseMod.frozenExport !== undefined
+    ? baseMod.frozenExport
+    : directoryFrozen(priorNodes, dir).locked;
+  if (baseFrozenEffective && overRaw.frozen === false) {
+    fail("layer_weakens_base", `${modulePath}: cannot unfreeze module frozen by base`);
+  }
+  if (baseMod.sealed === true && overRaw.sealed === false) {
+    fail("layer_weakens_base", `${modulePath}: cannot unseal collection sealed by base`);
+  }
+  if (baseMod.abstract && overRaw.abstract === false) {
+    fail("layer_weakens_base", `${modulePath}: cannot remove \`abstract\` from a base rule`);
+  }
+  if ((kind === "static" || kind === "group") && !baseMod.optional && overRaw.optional === true) {
+    fail("layer_weakens_base", `${modulePath}: cannot make a required base rule optional`);
+  }
+  if (kind === "dynamic" && overRaw.minMatches !== undefined && (overRaw.minMatches as number) < (baseMod.minMatches ?? 0)) {
+    fail("layer_weakens_base", `${modulePath}: minMatches cannot weaken the base minimum (${baseMod.minMatches ?? 0})`);
+  }
+  if (kind === "constraint") {
+    if (overMod.targets !== null && (baseMod.targets === null || JSON.stringify(overMod.targets) !== JSON.stringify(baseMod.targets))) {
+      fail("layer_weakens_base", `${modulePath}: cannot change \`targets\` on a base constraint`);
+    }
+    if (overRaw.aggregate !== undefined && overRaw.aggregate !== baseMod.aggregate) {
+      fail("layer_weakens_base", `${modulePath}: cannot change \`aggregate\` on a base constraint`);
+    }
+  }
+  if (overRaw.instanceOf !== undefined && overRaw.instanceOf !== baseMod.instanceOf) {
+    fail("layer_weakens_base", `${modulePath}: cannot change \`instanceOf\` on a base module`);
+  }
+
+  // Merge groupings monotonically.
+  const mergedGroups = baseMod.groups.map((g) => ({
+    ...g,
+    by: [...g.by],
+    instances: [...g.instances],
+    checks: g.checks ? [...g.checks] : [],
+  }));
+  const rawGroups = (overRaw.groups ?? {}) as Record<string, Record<string, unknown>>;
+  for (const og of overMod.groups) {
+    const rawGroup = rawGroups[og.name] ?? {};
+    const existing = mergedGroups.find((bg) => bg.name === og.name);
+    if (existing !== undefined) {
+      if (og.extends !== null) {
+        if (JSON.stringify([...og.by].sort()) !== JSON.stringify([...existing.by].sort())) {
+          fail("layer_weakens_base", `${modulePath}: \`groups.${og.name}.by\` cannot change the base grouping's captures`);
+        }
+      }
+      if (existing.abstract && rawGroup["abstract"] === false) {
+        fail("layer_weakens_base", `${modulePath}: \`groups.${og.name}\` cannot weaken \`abstract\` from base`);
+      }
+      if (existing.sealed && rawGroup["sealed"] === false) {
+        fail("layer_weakens_base", `${modulePath}: \`groups.${og.name}\` cannot weaken \`sealed\` from base`);
+      }
+      existing.abstract = existing.abstract || og.abstract;
+      existing.sealed = existing.sealed || og.sealed;
+      existing.guidance = joinGuidance(existing.guidance, og.guidance);
+      if (rawGroup["description"] !== undefined && og.description !== null) {
+        existing.description = og.description;
+      }
+      if (og.checks && og.checks.length > 0) {
+        existing.checks.push(...og.checks);
+      }
+    } else {
+      if (og.extends !== null) {
+        const key = JSON.stringify([...og.by].sort());
+        const twin = mergedGroups.find((bg) => bg.extends !== null && JSON.stringify([...bg.by].sort()) === key);
+        if (twin !== undefined) {
+          fail("module_invalid_export", `${modulePath}: \`groups.${og.name}\` and \`groups.${twin.name}\` group by the same captures; one grouping can carry both rules`);
+        }
+      }
+      mergedGroups.push({
+        ...og,
+        by: [...og.by],
+        instances: [...og.instances],
+        checks: og.checks ? [...og.checks] : [],
+      });
+    }
+  }
+
+  const guidance = composeRuleGuidance(baseMod, overMod, modulePath);
+  const minMatches = kind === "dynamic"
+    ? (overRaw.minMatches !== undefined ? overMod.minMatches : baseMod.minMatches)
+    : undefined;
+  const optional = kind === "dynamic"
+    ? (minMatches ?? 0) === 0
+    : (overRaw.optional !== undefined ? overMod.optional : baseMod.optional);
+  const lockExport = overMod.lockExport ?? baseMod.lockExport;
+  const frozenExport = overMod.frozenExport ?? baseMod.frozenExport;
+  const sealed = baseMod.sealed === true || overMod.sealed === true ? true as const : undefined;
+  const hasDescription = overRaw.description !== undefined;
+  const checks = [
+    ...(baseMod.checks ?? []),
+    ...(overMod.lint === undefined ? [] : [{ ...overSource, lint: overMod.lint }]),
+  ];
+
+  return {
+    description: hasDescription ? overMod.description : baseMod.description,
+    ...(hasDescription
+      ? (overMod.descriptionRenderer ? { descriptionRenderer: overMod.descriptionRenderer } : {})
+      : (baseMod.descriptionRenderer ? { descriptionRenderer: baseMod.descriptionRenderer } : {})),
+    guidance: guidance.guidance,
+    ...(guidance.guidanceRenderer ? { guidanceRenderer: guidance.guidanceRenderer } : {}),
+    ...(overMod.lint ?? baseMod.lint ? { lint: overMod.lint ?? baseMod.lint } : {}),
+    abstract: baseMod.abstract || overMod.abstract,
+    referenceImplementation: overRaw.referenceImplementation !== undefined
+      ? overMod.referenceImplementation
+      : baseMod.referenceImplementation,
+    optional,
+    minMatches,
+    instanceOf: baseMod.instanceOf,
+    aggregate: baseMod.aggregate,
+    targets: baseMod.targets,
+    template: overRaw.template !== undefined ? overMod.template : baseMod.template,
+    groups: mergedGroups,
+    ...(lockExport !== undefined ? { lockExport } : {}),
+    ...(frozenExport !== undefined ? { frozenExport } : {}),
+    ...(sealed ? { sealed } : {}),
+    sources: [...(baseMod.sources ?? []), overSource],
+    checks,
+    ...(baseMod.baseFrozen || (!overSource.local && overRaw.frozen === true) ? { baseFrozen: true } : {}),
+    ...(baseMod.baseSealed || (!overSource.local && overRaw.sealed === true) ? { baseSealed: true } : {}),
+    locked: false,
+    lockedBy: null,
+  };
+}
+
+function addAncestorDirs(dirs: Set<string>, modulePath: string): void {
+  dirs.add("");
+  const parts = modulePath.split("/");
+  for (let i = 1; i < parts.length; i += 1) {
+    dirs.add(parts.slice(0, i).join("/"));
+  }
+}
+
 export async function compile(root: string, espalierRoot: string, skip: string[], config: Config, options: CompileOptions = {}): Promise<Espalier> {
-  const absolute = path.join(root, espalierRoot);
+  const layers: Layer[] = config.layers ?? [{
+    label: espalierRoot,
+    configPath: config.configPath,
+    root,
+    espalierRoot,
+    rulesDir: path.join(root, espalierRoot),
+    skip,
+    addon: config.addons === null ? null : path.resolve(root, config.addons),
+    local: true,
+  }];
   const trie = emptyNode("", parseSegment("", "the espalier root"));
   const constraints: Constraint[] = [];
   const nodes = new Map<string, NodeDoc>();
-  const skipRules = compileIgnore(skip, "skip");
-
-  const entries = listEntries(absolute, skipRules);
   const isDescription = (leaf: string): boolean => leaf === NODE_DESCRIPTION || leaf === LEGACY_NODE_DESCRIPTION;
 
-  // Directory modules first: a module's lock depends on the directories above it.
-  for (const modulePath of entries) {
-    const segments = modulePath.split("/");
-    const leaf = segments[segments.length - 1]!;
-    if (!isDescription(leaf)) continue;
-    const at = segments.slice(0, -1).join("/");
-    if (nodes.has(at)) fail("malformed_node_description", `${at}: declare only one directory guidance source`);
-    const doc = leaf === LEGACY_NODE_DESCRIPTION
-      ? readLegacyNodeDoc(path.join(absolute, modulePath), modulePath)
-      : await readDirectoryModule(path.join(absolute, modulePath), modulePath);
-    nodes.set(at, { ...doc, source: leaf });
+  interface RuleContribution {
+    layer: Layer;
+    layerIndex: number;
+    file: string;
   }
+  const mergedRuleEntries = new Map<string, RuleContribution[]>();
+  const allEntries = new Set<string>();
+  const baseDirs = new Set<string>();
+  const nodesAfterLayer: Map<string, NodeDoc>[] = [];
+
+  for (let layerIndex = 0; layerIndex < layers.length; layerIndex += 1) {
+    const layer = layers[layerIndex]!;
+    const priorNodes = layerIndex === 0 ? new Map<string, NodeDoc>() : nodesAfterLayer[layerIndex - 1]!;
+    const layerEntries = existsSync(layer.rulesDir)
+      ? listEntries(layer.rulesDir, compileIgnore(layer.skip, "skip"))
+      : [];
+
+    // Directory modules first: a module's lock depends on the directories above it.
+    const seenDirsInLayer = new Set<string>();
+    for (const modulePath of layerEntries) {
+      allEntries.add(modulePath);
+      const segments = modulePath.split("/");
+      const leaf = segments[segments.length - 1]!;
+      if (!isDescription(leaf)) continue;
+      const at = segments.slice(0, -1).join("/");
+      if (seenDirsInLayer.has(at)) fail("malformed_node_description", `${at}: declare only one directory guidance source`);
+      seenDirsInLayer.add(at);
+
+      const file = path.join(layer.rulesDir, modulePath);
+      const sourceEntry: LayerSource = { layer: layer.label, file, local: layer.local };
+      const baseDoc = priorNodes.get(at);
+      const read = leaf === LEGACY_NODE_DESCRIPTION
+        ? readLegacyLayerDoc(file, modulePath)
+        : await readDirectoryLayerModule(file, modulePath, baseDoc?.instanceOf !== undefined);
+
+      if (baseDoc !== undefined) {
+        nodes.set(at, mergeDirectoryDocs(at, modulePath, baseDoc, { ...read.doc, source: leaf }, read.explicit, priorNodes, sourceEntry));
+      } else {
+        if (layerIndex > 0) {
+          const baseLock = directoryLock(priorNodes, at);
+          if (baseLock.locked) {
+            if (!baseDirs.has(at)) {
+              fail("locked_base_directory", `${modulePath}: cannot add directory module inside locked base directory (locked by ${baseLock.by})`);
+            }
+            if (read.doc.lockExport === false) {
+              fail("layer_weakens_base", `${modulePath}: cannot unlock directory locked by ${baseLock.by}`);
+            }
+            if (read.doc.instanceOf !== undefined || read.doc.abstract === true) {
+              fail("locked_base_directory", `${modulePath}: cannot declare an instance or abstract contract inside locked base directory (locked by ${baseLock.by})`);
+            }
+          }
+          const baseFreeze = directoryFrozen(priorNodes, at);
+          if (baseFreeze.locked && read.doc.frozenExport === false) {
+            fail("layer_weakens_base", `${modulePath}: cannot unfreeze directory frozen by ${baseFreeze.by ?? "base"}`);
+          }
+          const baseSeal = directorySealed(priorNodes, at);
+          if (baseSeal.locked && read.doc.sealed === false) {
+            fail("layer_weakens_base", `${modulePath}: cannot unseal directory sealed by ${baseSeal.by ?? "base"}`);
+          }
+        }
+        nodes.set(at, { ...read.doc, source: leaf, sources: [sourceEntry] });
+      }
+    }
+
+    // Non-directory entries for this layer: check disjoint additions against prior base locks.
+    for (const modulePath of layerEntries) {
+      const segments = modulePath.split("/");
+      const leaf = segments[segments.length - 1]!;
+      if (isDescription(leaf)) continue;
+      if (!leaf.endsWith(".mjs")) {
+        fail(
+          "invalid_espalier_entry",
+          `${modulePath}: everything in the espalier is a rule module or an ${NODE_DESCRIPTION}`,
+        );
+      }
+      const existing = mergedRuleEntries.get(modulePath);
+      if (existing === undefined && layerIndex > 0) {
+        const dir = modulePath.includes("/") ? modulePath.slice(0, modulePath.lastIndexOf("/")) : "";
+        const baseLock = directoryLock(priorNodes, dir);
+        if (baseLock.locked) {
+          fail("locked_base_directory", `${modulePath}: cannot add module inside locked base directory (locked by ${baseLock.by})`);
+        }
+      }
+      const contribution: RuleContribution = { layer, layerIndex, file: path.join(layer.rulesDir, modulePath) };
+      if (existing === undefined) mergedRuleEntries.set(modulePath, [contribution]);
+      else existing.push(contribution);
+    }
+
+    for (const modulePath of layerEntries) addAncestorDirs(baseDirs, modulePath);
+    nodesAfterLayer.push(new Map(nodes));
+  }
+
+  const entries = [...allEntries].sort();
+  const baseNodes = layers.length > 1 ? nodesAfterLayer[layers.length - 2] : undefined;
+
   // Each rule-tree directory by its canonical spelling, so one written twice,
   // `'src'/` beside `src/`, is caught. docs/MATCHING.MD "Literal names".
   const directories = new Map<string, string>();
@@ -1119,6 +1522,7 @@ export async function compile(root: string, espalierRoot: string, skip: string[]
       ...(module.instanceOf === undefined ? {} : {
         contract: `${modulePath.slice(0, cut + 1)}${module.instanceOf.replace(/^\.\//, "").replace(/\.mjs$/, "")}.mjs`,
       }),
+      ...(module.sources === undefined ? {} : { sources: module.sources }),
     });
     return module;
   };
@@ -1135,26 +1539,25 @@ export async function compile(root: string, espalierRoot: string, skip: string[]
       ...(doc.instanceOf === undefined || isRecursiveReference(doc.instanceOf) ? {} : {
         contract: `${path.posix.normalize(path.posix.join(at, doc.instanceOf))}/${NODE_DESCRIPTION}`,
       }),
+      ...(doc.sources === undefined ? {} : { sources: doc.sources }),
     });
   }
 
-  for (const modulePath of entries) {
+  for (const modulePath of [...mergedRuleEntries.keys()].sort()) {
+    const contributions = mergedRuleEntries.get(modulePath)!;
     const segments = modulePath.split("/");
     const leaf = segments[segments.length - 1]!;
-    if (isDescription(leaf)) continue;
-
-    if (!leaf.endsWith(".mjs")) {
-      fail(
-        "invalid_espalier_entry",
-        `${modulePath}: everything in the espalier is a rule module or an ${NODE_DESCRIPTION}`,
-      );
-    }
-
     const authored = [...segments.slice(0, -1), leaf.slice(0, -".mjs".length)];
-    const absoluteModule = path.join(absolute, modulePath);
-
-    const imported = await importRuleModule(absoluteModule, modulePath, root);
-    if (imported.literalName !== undefined) literalNameRemoved("module_invalid_export", modulePath, authored.at(-1)!, imported.literalName);
+    const importedList: Array<{ contribution: RuleContribution; imported: RuleModule; source: LayerSource }> = [];
+    for (const contribution of contributions) {
+      const imported = await importRuleModule(contribution.file, modulePath, contribution.layer.root);
+      if (imported.literalName !== undefined) literalNameRemoved("module_invalid_export", modulePath, authored.at(-1)!, imported.literalName);
+      importedList.push({
+        contribution,
+        imported,
+        source: { layer: contribution.layer.label, file: contribution.file, local: contribution.layer.local },
+      });
+    }
     const last = authored.length - 1;
 
     // A constraint leaf or dynamic structural leaf can list exact extensions.
@@ -1199,7 +1602,7 @@ export async function compile(root: string, espalierRoot: string, skip: string[]
       if (repeats.length > 1) {
         fail("multiple_recursive_placeholders", `${modulePath}: "${repeats[0]!.source}" and "${repeats[1]!.source}" are two recursive directories, and a path holds at most one`);
       }
-      if (imported.abstract === true) {
+      if (importedList.some((entry) => entry.imported.abstract === true)) {
         fail("module_invalid_export", `${modulePath}: \`abstract\` beneath the recursive directory "${repeats[0]!.source}" is not supported yet`);
       }
     }
@@ -1242,12 +1645,31 @@ export async function compile(root: string, espalierRoot: string, skip: string[]
       );
     }
 
+    const loadMerged = async (kind: ModuleKind): Promise<LoadedModule> => {
+      const first = importedList[0]!;
+      let current = await loadModule(first.contribution.file, modulePath, kind, first.contribution.layer.root, first.imported, first.source);
+      if (first.contribution.layerIndex > 0) {
+        const priorNodes = nodesAfterLayer[first.contribution.layerIndex - 1]!;
+        const dir = modulePath.includes("/") ? modulePath.slice(0, modulePath.lastIndexOf("/")) : "";
+        if (directoryFrozen(priorNodes, dir).locked && first.imported.frozen === false) {
+          fail("layer_weakens_base", `${modulePath}: cannot unfreeze module inside directory frozen by base`);
+        }
+      }
+      for (let i = 1; i < importedList.length; i += 1) {
+        const next = importedList[i]!;
+        const over = await loadModule(next.contribution.file, modulePath, kind, next.contribution.layer.root, next.imported, next.source);
+        const priorNodes = nodesAfterLayer[next.contribution.layerIndex - 1]!;
+        current = mergeRuleModules(modulePath, kind, current, over, next.imported, priorNodes, next.source);
+      }
+      return settleLock(current, modulePath);
+    };
+
     // A path containing `[...name]` is a constraint. Its selector comes from
     // the filename or `targets`; `aggregate` changes only the invocation.
     if (recursive.length === 1) {
       const directory = parsed.slice(0, -1);
       const leaf = authored[authored.length - 1]!;
-      const module = settleLock(await loadModule(absoluteModule, modulePath, "constraint", root, imported), modulePath);
+      const module = await loadMerged("constraint");
 
       const { name, extensions } = splitConstraintLeaf(leaf, modulePath);
       if (extensions === null && module.targets === null) {
@@ -1275,13 +1697,13 @@ export async function compile(root: string, espalierRoot: string, skip: string[]
 
     // A dynamic name naming a contract is not a rule of its own: it declares
     // one group of that contract's files. docs/INSTANCES.MD "Declaring a group".
-    if (leafSegment.dynamic && imported.instanceOf !== undefined) {
-      const module = settleLock(await loadModule(absoluteModule, modulePath, "group", root, imported), modulePath);
+    if (leafSegment.dynamic && importedList[0]!.imported.instanceOf !== undefined) {
+      const module = await loadMerged("group");
       groupDeclarations.push({ modulePath, directory: parsed.slice(0, -1), name: authored[last]!, module });
       continue;
     }
 
-    const module = settleLock(await loadModule(absoluteModule, modulePath, leafSegment.dynamic ? "dynamic" : "static", root, imported), modulePath);
+    const module = await loadMerged(leafSegment.dynamic ? "dynamic" : "static");
     for (const grouping of module.groups) {
       if (grouping.extends === null) {
         extensions.push({ modulePath, grouping });
@@ -1409,7 +1831,7 @@ export async function compile(root: string, espalierRoot: string, skip: string[]
       else doc.body = result.trim();
     }
   }
-  return { root: trie, constraints, nodes, modules, steps };
+  return { root: trie, constraints, nodes, ...(baseNodes === undefined ? {} : { baseNodes }), modules, steps };
 }
 
 export interface DirectoryGuidanceContext {
@@ -1460,6 +1882,7 @@ export async function renderRuleText(value: unknown, context: RuleGuidanceContex
   let result: unknown;
   try { result = await value(structuredClone(context)); }
   catch (cause) {
+    if (cause instanceof OperationalError) throw cause;
     fail("rule_guidance_failed", `${source}: ${field} guidance failed: ${cause instanceof Error ? cause.message : String(cause)}`, { path: source });
   }
   if (typeof result !== "string") fail("module_invalid_export", `${source}: ${field} guidance must return a string`, { path: source });
@@ -1472,9 +1895,26 @@ function directoryReference(value: string): string {
   return trimmed === "" || trimmed === "." ? "./" : `${trimmed}/`;
 }
 
-async function readDirectoryModule(
-  absolute: string, source: string,
-): Promise<NodeDoc> {
+function readLegacyLayerDoc(absolute: string, modulePath: string): { doc: NodeDoc; explicit: ExplicitDirectoryExports } {
+  const text = readFileSync(absolute, "utf8");
+  const framed = /^---[^\S\n]*\r?\n(?:([\s\S]*?)\r?\n)?---[^\S\n]*(?:\r?\n|$)/.exec(text);
+  const doc = readLegacyNodeDoc(absolute, modulePath);
+  let fold = false;
+  let description = false;
+  if (framed !== null) {
+    const front = parseYaml(framed[1] ?? "");
+    if (front !== null && typeof front === "object" && !Array.isArray(front)) {
+      const entries = front as Record<string, unknown>;
+      fold = "fold" in entries && entries["fold"] !== undefined;
+      description = "description" in entries && entries["description"] !== undefined;
+    }
+  }
+  return { doc, explicit: { fold, optional: false, description, referenceImplementation: false } };
+}
+
+async function readDirectoryLayerModule(
+  absolute: string, source: string, hasBaseInstanceOf = false,
+): Promise<{ doc: NodeDoc; explicit: ExplicitDirectoryExports }> {
   let module: Record<string, unknown>;
   try { module = await import(moduleUrl(absolute)); }
   catch (cause) { fail("module_import_failed", `${source} could not be imported: ${(cause as Error).message}`); }
@@ -1493,7 +1933,7 @@ async function readDirectoryModule(
       fail("malformed_node_description", `${source}: ${key} must be a boolean`);
     }
   }
-  if (module.optional !== undefined && module.instanceOf === undefined) {
+  if (module.optional !== undefined && module.instanceOf === undefined && !hasBaseInstanceOf) {
     fail("malformed_node_description", `${source}: optional applies only to a named directory instance`);
   }
   for (const key of ["description", "guidance"] as const) {
@@ -1504,7 +1944,7 @@ async function readDirectoryModule(
   if (module.referenceImplementation !== undefined && (typeof module.referenceImplementation !== "string" || module.referenceImplementation === "")) {
     fail("malformed_node_description", `${source}: \`referenceImplementation\` must be a nonempty string, the path of one directory`);
   }
-  return {
+  const doc: NodeDoc = {
     ...(typeof module.referenceImplementation === "string" ? { referenceImplementation: directoryReference(module.referenceImplementation) } : {}),
     description: typeof module.description === "string" ? module.description : null,
     fold: module.fold === true, body: typeof module.guidance === "string" ? module.guidance.trim() : "",
@@ -1515,6 +1955,16 @@ async function readDirectoryModule(
     ...(typeof module.sealed === "boolean" ? { sealed: module.sealed } : {}),
     ...(typeof module.guidance === "function" ? { render: module.guidance as (context: DirectoryGuidanceContext) => unknown } : {}),
     ...(typeof module.description === "function" ? { renderDescription: module.description as (context: DirectoryGuidanceContext) => unknown } : {}),
+  };
+  return {
+    doc,
+    explicit: {
+      fold: module.fold !== undefined,
+      optional: module.optional !== undefined,
+      description: module.description !== undefined,
+      referenceImplementation: module.referenceImplementation !== undefined,
+      ...(typeof module.abstract === "boolean" ? { abstract: module.abstract } : {}),
+    },
   };
 }
 

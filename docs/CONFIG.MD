@@ -157,6 +157,39 @@ The espalier root is invisible to matching. Rule modules are not themselves gove
 
 The value is a directory path, and is read as one: `espalier`, `./espalier` and `espalier/` all name the same place. A path naming the repository root itself is refused — every path would then be invisible, which is not a configuration with a meaning.
 
+When [`extends`](#extends) is set, an absent local `root` directory is treated as an empty overlay rather than failing with `espalier_root_missing`.
+
+## `extends`
+
+Extends another espalier configuration and overlays the local rule tree on top, so shared architectures can be distributed as packages or sibling workspace directories while each consuming project keeps only its own member declarations, refinements and generated documentation.
+
+```yaml
+name: my-app
+extends: "@scope/react-framework/espalier"
+```
+
+`extends` is an optional single string, followed transitively (`base0 → … → local`); cycles fail with `extends_cycle`. Every extended target is an `espalier.config.yaml`:
+
+- **Relative paths** (starting with `./`, `../`, `.` or `..`) resolve relative to the config file's directory; if the target is a directory, Espalier reads `espalier.config.yaml` inside it.
+- **Package specifiers** resolve through Node module resolution anchored at the config file (for example, a base package exporting `"./espalier": "./espalier.config.yaml"`).
+
+### Config inheritance
+
+- `name` and `.espalierignore` are local-only and never inherited.
+- `root` and `skip` apply per layer when walking each layer's rule tree; omitting `skip` locally inherits the base's `skip`.
+- `ignoreFiles`, `build.*` and `lint.*` inherit from the base when omitted locally and are overridable locally. `ignoreFiles` always resolve against the consuming repository's root.
+- `addons` compose in order (`base0 → … → local`), each path resolved relative to its own layer's config directory. Duplicate keys returned by `setup` across layers fail with `addons_key_conflict`, and initialized addons dispose in reverse order.
+- Nested espaliers remain independent: a parent's `extends` does not reach its children.
+
+### Layer merging
+
+Layers merge into one virtual rule tree while each module keeps its physical location on disk for ESM imports. Cross-layer `instanceOf` resolves against the merged tree.
+
+- **Matching virtual paths** merge monotonically on top of the base module (even when the base module is locked): `guidance` appends, `lint` runs for every contributing layer, and enforcement flags (`locked`, `frozen`, `sealed`, `abstract`, `optional`, `minMatches`, `targets`, `aggregate`, `instanceOf`, `groups`) can only tighten (weakening fails with `layer_weakens_base`). Presentation and scaffolding exports (`description`, `template`, `fold`, `referenceImplementation`) inherit when omitted and override when explicitly exported.
+- **Disjoint virtual paths** are allowed inside unlocked base directories (such as a directory reopened with `locked = false` in the base) and refused inside locked base directories (`locked_base_directory`), except for a local `ESPALIER.mjs` adding guidance to a directory that already exists in the base tree without its own `ESPALIER.mjs`.
+
+Generated documents from `espalier build` mark base-supplied directories as read-only using the `extends` label instead of linking into `node_modules/`. `espalier explain` reports layer provenance when `extends` is set. `espalier guard` writes marks strictly into the local espalier root and refuses opening targets frozen or sealed by a base layer.
+
 ## `.espalierignore`
 
 Paths `espalier` does not govern, one per line, in a file beside `espalier.config.yaml`. Gitignore syntax — leading `!` negates, later patterns win, a trailing `/` matches directories only, `#` at the start of a line opens a comment, `[a-z]` is a character class and a backslash escapes. The patterns are read by the same code that reads [`ignoreFiles`](#ignorefiles), so a line means the same thing in both. A real name holding brackets, such as a Next.js `app/[slug]/` route, is written `app/\[slug\]/`, as in git.

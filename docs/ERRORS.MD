@@ -11,9 +11,9 @@ run. Exit `2` means that output cannot establish conformance. Programmatic
 Six codes are **issues** rather than failures and are not listed here:
 `unexpected_path`, `missing_required_file`, `missing_required_directory`,
 `missing_required_match`, `missing_required_group` and `undeclared_instance`. They come from matching, exit `1`, and are documented in [MATCHING.MD](MATCHING.MD#built-in-issues) and [cli/lint/README.MD](cli/lint/README.MD#built-in-issues).
-Six more come from checking a change against a base revision and are documented
+Seven more come from checking a change against a base revision and are documented
 in [LOCKS.MD](LOCKS.MD#checking-against-a-base-revision): `locked_module_changed`,
-`locked_directory_changed`, `lock_changed`, `untraceable_import`,
+`locked_directory_changed`, `locked_config_changed`, `lock_changed`, `untraceable_import`,
 `frozen_file_changed` and `sealed_collection_changed`.
 One more, `guard_in_place`, is a warning that a module still carries a guard,
 documented in [cli/guard/README.MD](cli/guard/README.MD#one-guard-at-a-time).
@@ -46,6 +46,8 @@ See [CONFIG.MD](CONFIG.MD).
 | `skip_hides_grammar` | a `skip` pattern would individually hide a `.mjs` rule module or an `ESPALIER.mjs` in an inspected directory |
 | `config_invalid_value` | a key holds the wrong type, or `root` escapes the repository |
 | `espalier_root_missing` | the configured `root` is not a directory |
+| `extends_not_found` | `extends` names a path or package specifier that cannot be resolved to a configuration file |
+| `extends_cycle` | `extends` forms a circular chain of configurations |
 | `ignore_file_missing` | a path in `ignoreFiles` is not there. A config that names a file depends on it |
 | `config_exists` | `init` only: a configuration is already here, and it will not be overwritten |
 | `unknown_language` | `init --lang` only: no shipped list by that name. The available names are reported with it |
@@ -77,6 +79,8 @@ repository linting begins.
 | `ambiguous_siblings` | overlapping siblings in one tier without a provably strictly narrower winner; names one file both match when it can, in its message and as `detail.name` beside `detail.left` and `detail.right`; also a dynamic child directory of a recursive directory, or of a child that leads back to one, that one more step could match, when it is not strictly narrower, and in the directory holding a `[name](0..)` contract, a dynamic leaf or directory of its own and one of the contract's that overlap the same way, or are equivalent; see [The parent as a level](MATCHING.MD#the-parent-as-a-level) |
 | `inconsistent_capture_names` | one dynamic directory described under two names |
 | `duplicate_structural_rule` | two modules governing the same path, such as `'main'.ts.mjs` beside `main.ts.mjs`, or one directory written two ways, such as `'src'/` beside `src/`, by rule modules or directory modules |
+| `locked_base_directory` | an overlay layer adds a new module inside a directory locked by an extended base layer |
+| `layer_weakens_base` | an overlay module attempts to weaken a lock, freeze, seal, requirement, minimum, `abstract`, `instanceOf`, `targets`, `aggregate` or grouping from an extended base layer |
 
 ## Rule modules
 
@@ -119,6 +123,7 @@ See [CONFIG.MD](CONFIG.MD#addons).
 | `addons_prepare_failed` | addon preparation threw an ordinary exception; context validation failures retain their specific codes |
 | `addons_invalid_prepared` | preparation returned data that cannot be cloned to workers |
 | `addons_setup_failed` | `setup` threw; no lint invocations start in that project |
+| `addons_key_conflict` | two addon modules across extended layers returned the same key on `context.addons` |
 | `addons_dispose_failed` | worker-local addon disposal threw |
 
 ## Parallel execution

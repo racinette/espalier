@@ -18,6 +18,7 @@ import {
   type GeneratedArtifact,
 } from "./artifacts.js";
 import { fail } from "./errors.js";
+import { directoryLock } from "./compile.js";
 import { IGNORE_FILENAME } from "./config.js";
 import { collectCandidates, PROVENANCE } from "./files.js";
 import { ignores, type IgnoreRule } from "./ignore.js";
@@ -209,9 +210,25 @@ function generatedReason(repository: Repository, point: Placement): string {
   const filename = point.doc?.source ?? "ESPALIER.mjs";
   // From where the document is written to where its source is authored.
   const href = linkFrom(point.path, `${source}/${filename}`);
-  return point.doc === null
-    ? `${fixed} Create [\`${filename}\`](${href}) to add persistent guidance to this document.`
-    : `${fixed} Modify [\`${filename}\`](${href}) to change this document's persistent guidance.`;
+  const sources = point.doc?.sources ?? [];
+  const baseSources = sources.filter((entry) => !entry.local);
+  const hasLocal = sources.some((entry) => entry.local);
+
+  if (baseSources.length > 0) {
+    const baseLabel = baseSources.map((entry) => `\`${entry.layer}\``).join(", ");
+    if (!hasLocal) {
+      return `${fixed} Guidance comes from read-only base architecture ${baseLabel}.`;
+    }
+    return `${fixed} Base guidance comes from read-only ${baseLabel}; modify [\`${filename}\`](${href}) to change this project's persistent guidance.`;
+  }
+
+  if (point.doc === null) {
+    if (repository.espalier.baseNodes !== undefined && directoryLock(repository.espalier.baseNodes, point.at).locked) {
+      return fixed;
+    }
+    return `${fixed} Create [\`${filename}\`](${href}) to add persistent guidance to this document.`;
+  }
+  return `${fixed} Modify [\`${filename}\`](${href}) to change this document's persistent guidance.`;
 }
 
 function outsideAt(
@@ -222,7 +239,8 @@ function outsideAt(
   const { root, espalierRoot, configPath } = repository.config;
   const configRelative = path.relative(root, configPath).split(path.sep).join("/");
   const MACHINERY = "Sources used to generate and check this repository guidance.";
-  const machinery = new Set([configRelative, espalierRoot, ...repository.config.ignoreFiles]);
+  const machinery = new Set([configRelative, ...repository.config.ignoreFiles]);
+  if (existsSync(path.join(root, espalierRoot))) machinery.add(espalierRoot);
   if (existsSync(path.join(root, IGNORE_FILENAME))) machinery.add(IGNORE_FILENAME);
 
   const exclusions = new Map<string, ExclusionGroup[]>();

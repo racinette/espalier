@@ -30,7 +30,10 @@ export async function unguard(options: UnguardOptions, reporter: Reporter): Prom
   const shown = (module: string): string => `${config.espalierRoot}/${module}`;
 
   const restores: { module: string; contents: string | null }[] = [];
-  for (const module of listEntries(rulesRoot, compileIgnore(config.skip, "skip")).filter((entry) => entry.endsWith(".mjs"))) {
+  const entries = existsSync(rulesRoot)
+    ? listEntries(rulesRoot, compileIgnore(config.skip, "skip")).filter((entry) => entry.endsWith(".mjs"))
+    : [];
+  for (const module of entries) {
     const source = readFileSync(path.join(rulesRoot, module), "utf8");
     const created = createdIntact(source);
     if (created === false) {

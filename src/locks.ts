@@ -11,12 +11,13 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSy
 import os from "node:os";
 import path from "node:path";
 import { directoryLock, type Espalier, type ModuleRecord } from "./compile.js";
-import { loadConfig, type Config } from "./config.js";
-import { hashFiles, ignoredEntries, listTree, readObjects, resolveRevision, type TreeEntry } from "./git.js";
+import { CONFIG_FILENAME, isRelativeExtends, loadConfig, type Config } from "./config.js";
+import { hashFiles, ignoredEntries, listTree, readObjects, repoLocation, resolveRevision, type TreeEntry } from "./git.js";
 import { fileFrozen, fileSeals, isOwnership } from "./match.js";
 import { openConfig, type Repository } from "./repository.js";
 import { fail, OperationalError } from "./errors.js";
 import { init, parse } from "es-module-lexer";
+import { parse as parseYaml } from "yaml";
 
 /** One change a lock forbids without explicit authorization. */
 export interface LockViolation {
@@ -42,6 +43,17 @@ export interface ImportViolation {
   lockedBy: string[];
 }
 
+/**
+ * A configuration change that could weaken or bypass locks in force at the base
+ * (editing `extends`, `addons` or `root` in `espalier.config.yaml`).
+ */
+export interface ConfigViolation {
+  /** Repository-relative path of the config file. */
+  configFile: string;
+  code: "locked_config_changed";
+  message: string;
+  lockedBy: string[];
+}
 /** Both sides of the comparison: an espalier and where its files live. */
 interface Side {
   config: Config;
@@ -73,6 +85,65 @@ function packagesAbove(from: string): string[] {
   }
 }
 
+function readExtendsFromYaml(text: string): string | null {
+  try {
+    const raw = parseYaml(text);
+    if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return null;
+    const value = (raw as Record<string, unknown>)["extends"];
+    return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Collects git-relative directories of any relative `extends` targets that live
+ * outside `prefix` but still inside the same git repository, so `loadBase` can
+ * materialize them from the same commit.
+ */
+function collectRelativeExtendsDirs(
+  toplevel: string,
+  commit: string,
+  prefix: string,
+  rootConfigText: string,
+): string[] {
+  const startDir = prefix.replace(/\/+$/, "");
+  const first = readExtendsFromYaml(rootConfigText);
+  if (first === null || !isRelativeExtends(first)) return [];
+
+  const dirs: string[] = [];
+  const seen = new Set<string>();
+  let currentDir = startDir;
+  let specifier: string | null = first;
+  while (specifier !== null && isRelativeExtends(specifier)) {
+    const joined = path.posix.normalize(path.posix.join(currentDir || ".", specifier));
+    if (joined === ".." || joined.startsWith("../")) break;
+    // Check whether `joined` is a config file or a directory containing one in the commit.
+    const fileTree = listTree(toplevel, commit, joined === "." ? "." : joined);
+    let configRel: string | null = null;
+    let targetDir: string;
+    if (fileTree.has(joined)) {
+      configRel = joined;
+      targetDir = path.posix.dirname(joined);
+      if (targetDir === ".") targetDir = "";
+    } else {
+      const candidate = joined === "." || joined === "" ? CONFIG_FILENAME : `${joined}/${CONFIG_FILENAME}`;
+      if (!fileTree.has(candidate)) break;
+      configRel = candidate;
+      targetDir = joined === "." ? "" : joined;
+    }
+    if (seen.has(configRel)) break;
+    seen.add(configRel);
+    // Only need to materialize directories outside the project's own prefix.
+    const insideOwn = startDir === "" || targetDir === startDir || targetDir.startsWith(`${startDir}/`);
+    if (!insideOwn) dirs.push(targetDir);
+    const configBlob = readObjects(toplevel, [fileTree.get(configRel)!.object]).get(fileTree.get(configRel)!.object)!;
+    currentDir = targetDir;
+    specifier = readExtendsFromYaml(configBlob.toString("utf8"));
+  }
+  return dirs;
+}
+
 /**
  * Opens a git revision of this repository as a repository of its own. Its
  * tracked files are written to a temporary directory, and the project's
@@ -89,23 +160,40 @@ export async function loadBase(root: string, revision: string): Promise<Base | n
   // each is linked where resolution reaches it in the project's own order:
   // the nearest beside the copy, the next beside the folder that holds it.
   const packages = packagesAbove(root);
-  const mirror = path.join(holder, ...packages.slice(1).map(() => "above"), "repository");
+  const mirrorRoot = path.join(holder, ...packages.slice(1).map(() => "above"), "repository");
   const dispose = (): void => rmSync(holder, { recursive: true, force: true });
   try {
     const contents = readObjects(root, [...tree.values()].map((entry) => entry.object));
-    for (const [file, entry] of tree) {
-      const target = path.join(mirror, file);
-      mkdirSync(path.dirname(target), { recursive: true });
-      const data = contents.get(entry.object)!;
-      if (entry.mode === "120000") symlinkSync(data.toString("utf8"), target);
-      else writeFileSync(target, data, { mode: entry.mode === "100755" ? 0o755 : 0o644 });
+    const configText = contents.get(tree.get("espalier.config.yaml")!.object)!.toString("utf8");
+    const { toplevel, prefix } = repoLocation(root);
+    const extraDirs = prefix === "" ? [] : collectRelativeExtendsDirs(toplevel, commit, prefix, configText);
+    const mirror = extraDirs.length === 0
+      ? mirrorRoot
+      : path.join(mirrorRoot, ...prefix.split("/").filter(Boolean));
+
+    const writeEntries = (targetRoot: string, entries: Map<string, TreeEntry>, blobs: Map<string, Buffer>): void => {
+      for (const [file, entry] of entries) {
+        const target = path.join(targetRoot, file);
+        mkdirSync(path.dirname(target), { recursive: true });
+        const data = blobs.get(entry.object)!;
+        if (entry.mode === "120000") symlinkSync(data.toString("utf8"), target);
+        else writeFileSync(target, data, { mode: entry.mode === "100755" ? 0o755 : 0o644 });
+      }
+    };
+
+    writeEntries(mirror, tree, contents);
+    for (const extDir of extraDirs) {
+      const extTree = listTree(toplevel, commit, extDir === "" ? "." : extDir);
+      const extBlobs = readObjects(toplevel, [...extTree.values()].map((entry) => entry.object));
+      writeEntries(mirrorRoot, extTree, extBlobs);
     }
+
     // Installed packages are linked beside the copy, where resolution finds
     // them and no walk does. Other ignored build output, which a module may
     // import by the package's own name, is linked into the copy, where the
     // base's own ignore files keep it out of governance as they do here.
     packages.forEach((folder, index) => {
-      const beside = path.join(mirror, ...Array<string>(index + 1).fill(".."));
+      const beside = path.join(mirrorRoot, ...Array<string>(index + 1).fill(".."));
       symlinkSync(folder, path.join(beside, "node_modules"), "dir");
     });
     for (const entry of ignoredEntries(root)) {
@@ -282,29 +370,87 @@ function differs(before: Closure, after: Closure): string[] {
 /** "locked by src/core/ESPALIER.mjs", or "locked" when the module locks itself. */
 const lockedBy = (module: string, by: string | null): string => by === null || by === module ? "locked" : `locked by ${by}`;
 
+function isInsideNodeModules(file: string): boolean {
+  return file.split(path.sep).includes("node_modules");
+}
+
+function localFileOf(side: Side, record: ModuleRecord | undefined, module: string): string | null {
+  if (record === undefined) return null;
+  if (record.sources !== undefined) {
+    return record.sources.find((source) => source.local)?.file ?? null;
+  }
+  const fallback = path.join(side.rules, module);
+  return existsSync(fallback) ? fallback : null;
+}
+
+function nonPackageBaseFiles(record: ModuleRecord | undefined): Array<{ layer: string; file: string }> {
+  if (record?.sources === undefined) return [];
+  return record.sources
+    .filter((source) => !source.local && !isInsideNodeModules(source.file))
+    .map((source) => ({ layer: source.layer, file: source.file }));
+}
+
+function baseSourcesDiffer(before: ModuleRecord, after: ModuleRecord): boolean {
+  const beforeFiles = nonPackageBaseFiles(before);
+  const afterFiles = nonPackageBaseFiles(after);
+  if (beforeFiles.length !== afterFiles.length) return true;
+  for (let i = 0; i < beforeFiles.length; i += 1) {
+    if (beforeFiles[i]!.layer !== afterFiles[i]!.layer) return true;
+    const was = existsSync(beforeFiles[i]!.file) ? readFileSync(beforeFiles[i]!.file, "utf8") : null;
+    const now = existsSync(afterFiles[i]!.file) ? readFileSync(afterFiles[i]!.file, "utf8") : null;
+    if (was !== now) return true;
+  }
+  return false;
+}
+
 /**
  * Every change between the base's espalier and this one that a base lock
  * covers, and every lock export added, removed or changed.
  */
-export async function lockViolations(base: Side, head: Side): Promise<Array<LockViolation | ImportViolation>> {
+export async function lockViolations(base: Side, head: Side): Promise<Array<LockViolation | ImportViolation | ConfigViolation>> {
   await init;
-  const violations: Array<LockViolation | ImportViolation> = [];
+  const violations: Array<LockViolation | ImportViolation | ConfigViolation> = [];
   const importers = new Map<string, Array<{ module: string; lockedBy: string | null }>>();
   const addons = (side: Side): string[] => side.config.addons === null ? [] : [path.resolve(side.config.root, side.config.addons)];
   const record = (side: Side, module: string): ModuleRecord | undefined => side.espalier.modules.get(module);
   const isRule = (module: string): boolean => !/(^|\/)ESPALIER\.(mjs|MD)$/.test(module);
-  const closureOf = (side: Side, module: string): Closure =>
-    closure(path.join(side.rules, module), side.config.root, isRule(module) ? addons(side) : []);
+  const closureOfFile = (side: Side, file: string, module: string): Closure =>
+    closure(file, side.config.root, isRule(module) ? addons(side) : []);
   const directoryOf = (module: string): string => {
     // A directory module is added to its directory, which its parent's lock governs.
     const cut = module.lastIndexOf("/");
     return cut === -1 ? "" : module.slice(0, cut);
   };
 
+  // If the base revision had any locked module, guard `extends`, `root` and
+  // `addons` in `espalier.config.yaml` so a PR cannot drop or repoint layers.
+  const baseLockHolders = [...new Set(
+    [...base.espalier.modules.values()]
+      .filter((entry) => entry.locked)
+      .map((entry) => entry.lockedBy ?? entry.path),
+  )].sort();
+  if (baseLockHolders.length > 0) {
+    const changedKeys: string[] = [];
+    if (base.config.extends !== head.config.extends) changedKeys.push("extends");
+    if (base.config.espalierRoot !== head.config.espalierRoot) changedKeys.push("root");
+    if (base.config.addons !== head.config.addons) changedKeys.push("addons");
+    if (changedKeys.length > 0) {
+      const configFile = path.relative(head.config.root, head.config.configPath).split(path.sep).join("/");
+      violations.push({
+        configFile,
+        code: "locked_config_changed",
+        lockedBy: baseLockHolders,
+        message: `${configFile} changes ${changedKeys.map((k) => `\`${k}\``).join(", ")} while the espalier has locks in force`,
+      });
+    }
+  }
+
   const all = new Set([...base.espalier.modules.keys(), ...head.espalier.modules.keys()]);
   for (const module of [...all].sort()) {
     const before = record(base, module);
     const after = record(head, module);
+    const beforeLocal = localFileOf(base, before, module);
+    const afterLocal = localFileOf(head, after, module);
 
     if (before?.lockExport !== after?.lockExport) {
       violations.push({
@@ -314,23 +460,44 @@ export async function lockViolations(base: Side, head: Side): Promise<Array<Lock
     }
 
     if (before !== undefined && after !== undefined) {
-      const was = closureOf(base, module);
-      const now = closureOf(head, module);
-      const changed = differs(was, now);
-      const itself = path.relative(base.config.root, path.join(base.rules, module)).split(path.sep).join("/");
-      if (changed.length > 0 && before.locked) {
-        // The module's own edit is its own; an imported file's is reported once, on that file.
-        if (changed.includes(itself)) {
-          violations.push({ module, code: "locked_module_changed", lockedBy: before.lockedBy, message: `${module} is ${lockedBy(module, before.lockedBy)} and changed` });
+      if (beforeLocal === null && afterLocal !== null) {
+        if (before.locked) {
+          violations.push({
+            module, code: "locked_module_changed", lockedBy: before.lockedBy,
+            message: `${module} is ${lockedBy(module, before.lockedBy)} and adds a local overlay`,
+          });
         }
-        // A file it imports counts when that file itself changed or went away;
-        // one it merely stopped or started importing is its own edit's doing.
-        const touched = changed.filter((file) => file !== itself && (now.files.has(file)
-          ? was.files.has(file)
-          : !existsSync(path.join(head.config.root, file))));
-        for (const file of touched) {
-          importers.set(file, [...importers.get(file) ?? [], { module, lockedBy: before.lockedBy }]);
+      } else if (beforeLocal !== null && afterLocal === null) {
+        if (before.locked) {
+          violations.push({
+            module, code: "locked_module_changed", lockedBy: before.lockedBy,
+            message: `${module} is ${lockedBy(module, before.lockedBy)} and removes its local overlay`,
+          });
         }
+      } else if (beforeLocal !== null && afterLocal !== null) {
+        const was = closureOfFile(base, beforeLocal, module);
+        const now = closureOfFile(head, afterLocal, module);
+        const changed = differs(was, now);
+        const itself = path.relative(base.config.root, beforeLocal).split(path.sep).join("/");
+        if (changed.length > 0 && before.locked) {
+          // The module's own edit is its own; an imported file's is reported once, on that file.
+          if (changed.includes(itself)) {
+            violations.push({ module, code: "locked_module_changed", lockedBy: before.lockedBy, message: `${module} is ${lockedBy(module, before.lockedBy)} and changed` });
+          }
+          // A file it imports counts when that file itself changed or went away;
+          // one it merely stopped or started importing is its own edit's doing.
+          const touched = changed.filter((file) => file !== itself && (now.files.has(file)
+            ? was.files.has(file)
+            : !existsSync(path.join(head.config.root, file))));
+          for (const file of touched) {
+            importers.set(file, [...importers.get(file) ?? [], { module, lockedBy: before.lockedBy }]);
+          }
+        }
+      } else if (before.locked && baseSourcesDiffer(before, after)) {
+        violations.push({
+          module, code: "locked_module_changed", lockedBy: before.lockedBy,
+          message: `${module} is ${lockedBy(module, before.lockedBy)} and changed in its extended base layer`,
+        });
       }
     } else {
       const added = before === undefined;
@@ -347,7 +514,7 @@ export async function lockViolations(base: Side, head: Side): Promise<Array<Lock
     }
 
     // A lock is only as good as the reading of what the module depends on.
-    if (after !== undefined && after.locked && closureOf(head, module).untraceable) {
+    if (after !== undefined && after.locked && afterLocal !== null && closureOfFile(head, afterLocal, module).untraceable) {
       violations.push({
         module, code: "untraceable_import", lockedBy: after.lockedBy,
         message: `${module} is ${lockedBy(module, after.lockedBy)} and imports a computed path, which no check can follow; import with a literal path`,

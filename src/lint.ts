@@ -41,7 +41,7 @@ export interface LintOptions {
 export async function lint(options: LintOptions, reporter: Reporter): Promise<number> {
   const config = loadConfig(options.config, options.cwd);
   const limit = jobLimit(options.jobs === undefined ? config.lint.jobs : options.jobs);
-  const implementations = startImplementations(config.root, config.espalierRoot, config.addons);
+  const implementations = startImplementations(config.layers.map((layer) => layer.rulesDir), config.addonPaths);
   let repository: Repository;
   let here: number;
   try {
@@ -220,6 +220,11 @@ async function collect(
       try {
         const head = { config, espalier, rules: path.join(config.root, config.espalierRoot) };
         for (const violation of await lockViolations(base.side, head)) {
+          if ("configFile" in violation) {
+            if (!inScope(violation.configFile)) continue;
+            builtin(violation.configFile, violation.code, violation.message, { lockedBy: violation.lockedBy });
+            continue;
+          }
           if ("file" in violation) {
             if (!inScope(violation.file)) continue;
             builtin(violation.file, violation.code, violation.message, { via: violation.file, modules: violation.modules, lockedBy: violation.lockedBy });
@@ -299,17 +304,28 @@ async function collect(
 
   const sources = snapshot(config.root, repository.visible);
   run.sources = sources;
-  const addon = config.addons === null ? null : path.resolve(config.root, config.addons);
-  const prepared = await prepareAddons(addon, sources);
+  const prepared = await prepareAddons(config.addonPaths, sources);
   const jobs: Job[] = [];
+  const checkFiles = (module: StructuralRule["module"], modulePath: string): string[] => {
+    if (module.checks !== undefined) return module.checks.map((entry) => entry.file);
+    if (module.lint === undefined) return [];
+    const fallback = module.sources?.at(-1)?.file ?? path.join(config.root, config.espalierRoot, modulePath);
+    return [fallback];
+  };
   const invocation = (
-    modulePath: string, module: StructuralRule["module"], pattern: string,
+    modulePath: string, moduleFile: string, module: StructuralRule["module"], pattern: string,
     target: string, captures: Record<string, CaptureValue>,
   ): Invocation => ({
-    modulePath, pattern, path: target, captures,
+    modulePath, moduleFile, pattern, path: target, captures,
     guidance: options.guidance ? module.guidance : null,
     description: module.description, referenceImplementation: module.referenceImplementation,
   });
+  const invocationsFor = (
+    modulePath: string, module: StructuralRule["module"], pattern: string,
+    target: string, captures: Record<string, CaptureValue>,
+  ): Invocation[] =>
+    checkFiles(module, modulePath).map((moduleFile) =>
+      invocation(modulePath, moduleFile, module, pattern, target, captures));
 
   interface AggregateInvocation {
     modulePath: string;
@@ -422,9 +438,10 @@ async function collect(
     });
 
   for (const file of owned) {
-    const job: Job = structuralChecks(file.rule, file.path, file.captures).map(({ rule, captures }) => invocation(rule.modulePath, rule.module, rule.pattern, file.path, captures));
+    const job: Job = structuralChecks(file.rule, file.path, file.captures).flatMap(({ rule, captures }) =>
+      invocationsFor(rule.modulePath, rule.module, rule.pattern, file.path, captures));
     for (const { constraint, captures } of applicable(file)) {
-      job.push(invocation(constraint.modulePath, constraint.module, constraint.pattern, file.path, captures));
+      job.push(...invocationsFor(constraint.modulePath, constraint.module, constraint.pattern, file.path, captures));
     }
     const selected = job.filter((item) => options.rule === undefined || options.rule === item.modulePath);
     if (selected.length > 0) jobs.push(selected);
@@ -472,24 +489,31 @@ async function collect(
     }
     const job: Job = [];
     if (options.rule === undefined || options.rule === group.rule.modulePath) {
-      job.push({
-        ...invocation(group.rule.modulePath, group.rule.module, group.rule.pattern, at, group.captures),
-        guidance: options.guidance ? group.grouping.guidance : null,
-        description: group.grouping.description,
-        group: group.grouping.name,
-        matches,
-      });
+      const groupFiles = group.grouping.checks !== undefined
+        ? group.grouping.checks.map((entry) => entry.file)
+        : [group.rule.module.sources?.at(-1)?.file ?? path.join(config.root, config.espalierRoot, group.rule.modulePath)];
+      for (const moduleFile of groupFiles) {
+        job.push({
+          ...invocation(group.rule.modulePath, moduleFile, group.rule.module, group.rule.pattern, at, group.captures),
+          guidance: options.guidance ? group.grouping.guidance : null,
+          description: group.grouping.description,
+          group: group.grouping.name,
+          matches,
+        });
+      }
     }
     // A declared group's own check runs beside the grouping's, over the same
     // members; a group the contract and the instance both declare runs both.
     for (const declared of declaredGroups(group.grouping, group.directory, group.captures)) {
       if (declared.module.lint === undefined || (options.rule !== undefined && options.rule !== declared.modulePath)) continue;
-      job.push({
-        ...invocation(declared.modulePath, declared.module, declared.pattern, at, group.captures),
-        group: group.grouping.name,
-        declaredGroup: true,
-        matches,
-      });
+      for (const moduleFile of checkFiles(declared.module, declared.modulePath)) {
+        job.push({
+          ...invocation(declared.modulePath, moduleFile, declared.module, declared.pattern, at, group.captures),
+          group: group.grouping.name,
+          declaredGroup: true,
+          matches,
+        });
+      }
     }
     if (job.length > 0) jobs.push(job);
   }
@@ -513,13 +537,14 @@ async function collect(
     if (!aggregateInScope(aggregate)) continue;
     const patterns = [...new Set(aggregate.constraints.flatMap((constraint) => admissionGlobs(constraint, aggregate.instance ?? null)))].sort();
     const target = aggregate.prefix === "" ? "." : `${aggregate.prefix}/`;
-    jobs.push([{
-      ...invocation(aggregate.modulePath, aggregate.module, aggregate.constraints[0]!.pattern, target, {}),
+    const aggJobs = checkFiles(aggregate.module, aggregate.modulePath).map((moduleFile) => ({
+      ...invocation(aggregate.modulePath, moduleFile, aggregate.module, aggregate.constraints[0]!.pattern, target, {}),
       patterns,
       matches: [...aggregate.matches.values()].sort((left, right) => left.path.localeCompare(right.path)),
-    }]);
+    }));
+    if (aggJobs.length > 0) jobs.push(aggJobs);
   }
-  await runJobs({ ruleRoot: path.resolve(config.root, config.espalierRoot), addon, prepared, sources }, jobs, limit, record);
+  await runJobs({ addons: config.addonPaths, prepared, sources }, jobs, limit, record);
 
   run.inScope = inScope;
   // A rule may attach an issue to any path, so a marker's issue can come from

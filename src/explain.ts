@@ -8,7 +8,7 @@
 import path from "node:path";
 import { fail } from "./errors.js";
 import type { ConstraintAnswer, DeclaredGroupAnswer, RecursiveAnswer, RuleAnswer } from "./explainText.js";
-import { declaredGroup, directoryLock, rootGrouping, type Espalier, type GroupInstance, type Grouping, type Lock, type StructuralRule } from "./compile.js";
+import { declaredGroup, directoryLock, rootGrouping, type Espalier, type GroupInstance, type Grouping, type LayerSource, type Lock, type StructuralRule } from "./compile.js";
 import {
   isDirectoryOwnership,
   directoryFreeze,
@@ -78,6 +78,11 @@ export async function explain(options: ExplainOptions, reporter: Reporter): Prom
     );
   }
 
+  const layered = repository.config.extends !== null;
+  const layersOf = (sources: LayerSource[] | undefined): { layers?: string[] } =>
+    layered && sources !== undefined && sources.length > 0
+      ? { layers: sources.map((entry) => entry.layer) }
+      : {};
   const groups = constraintGroups(espalier);
   const directoryAnswer = resolveDirectory(espalier, target);
   const found = isDirectoryOwnership(directoryAnswer) ? directoryAnswer : null;
@@ -197,6 +202,7 @@ export async function explain(options: ExplainOptions, reporter: Reporter): Prom
           rule: rule.modulePath, pattern: rule.pattern, description: rule.module.description, guidance: rule.module.guidance.trim(),
         })) } : {}),
         rule: visit.node.rule!.modulePath,
+        ...layersOf(visit.node.rule!.module.sources),
         ...(visit.node.rule!.module.abstract ? { abstract: true } : {}),
         ...(visit.node.rule!.module.locked ? { locked: true as const } : {}),
         description: visit.node.rule!.module.description,
@@ -216,6 +222,7 @@ export async function explain(options: ExplainOptions, reporter: Reporter): Prom
       kind: "explanation",
       espalier: null,
       prefix,
+      ...layersOf(doc?.sources),
       description: doc?.description ?? null,
       body: doc?.body ?? "",
       referenceImplementation: doc?.referenceImplementation ?? null,
@@ -240,8 +247,9 @@ export async function explain(options: ExplainOptions, reporter: Reporter): Prom
         .sort((left, right) => (left < right ? -1 : left > right ? 1 : 0)),
       constraints: groups
         .filter((group) => reaches(group.prefix, target))
-        .map(({ members: _members, prefix: _prefix, aggregate, targets, ...summary }) => ({
+        .map(({ members, prefix: _prefix, aggregate, targets, ...summary }) => ({
           ...summary,
+          ...layersOf(members[0]?.module.sources),
           ...(aggregate ? { aggregate: true as const } : {}),
           ...(targets === null ? {} : { targets }),
         })),
@@ -292,6 +300,7 @@ export async function explain(options: ExplainOptions, reporter: Reporter): Prom
       if (captures === null) continue;
       constraints.push({
         ...summary,
+        ...layersOf(member.module.sources),
         captures,
         ...(aggregate ? { aggregate: true as const } : {}),
         ...(targets === null ? {} : { targets }),
@@ -333,6 +342,7 @@ export async function explain(options: ExplainOptions, reporter: Reporter): Prom
     })) } : {}),
     ...(memberships.length > 0 ? { groups: memberships } : {}),
     rule: owner.rule.modulePath,
+    ...layersOf(owner.rule.module.sources),
     ...(owner.rule.module.abstract ? { abstract: true } : {}),
     ...lockAnswer({ locked: owner.rule.module.locked, by: owner.rule.module.lockedBy }),
     ...frozenAnswer((({ frozen, by }) => ({ locked: frozen, by }))(fileFrozen(espalier, target, owner))),

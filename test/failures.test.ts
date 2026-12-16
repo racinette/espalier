@@ -944,6 +944,51 @@ export async function lint(context) {
     },
     args: ["build"],
   },
+  {
+    what: "extends naming a missing base configuration",
+    code: "extends_not_found",
+    config: "extends: ./no-such-base\n",
+  },
+  {
+    what: "circular extends chain",
+    code: "extends_cycle",
+    config: "extends: ./espalier.config.yaml\n",
+  },
+  {
+    what: "overlay adding a module inside a locked base directory",
+    code: "locked_base_directory",
+    config: "extends: ./base\n",
+    files: {
+      "base/espalier.config.yaml": "root: espalier\nignoreFiles: []\nskip: []\n",
+      "base/espalier/ESPALIER.mjs": "export const locked = true;\n",
+      ".espalierignore": "base/\n",
+    },
+    espalier: { "extra.ts.mjs": INERT },
+  },
+  {
+    what: "overlay weakening a base module lock",
+    code: "layer_weakens_base",
+    config: "extends: ./base\n",
+    files: {
+      "base/espalier.config.yaml": "root: espalier\nignoreFiles: []\nskip: []\n",
+      "base/espalier/ESPALIER.mjs": "export const locked = true;\n",
+      ".espalierignore": "base/\n",
+    },
+    espalier: { "ESPALIER.mjs": "export const locked = false;\n" },
+  },
+  {
+    what: "two layered addons returning the same key",
+    code: "addons_key_conflict",
+    config: "extends: ./base\naddons: ./local-addon.mjs\n",
+    files: {
+      "base/espalier.config.yaml": "root: espalier\nignoreFiles: []\nskip: []\naddons: ./base-addon.mjs\n",
+      "base/espalier/a.ts.mjs": INERT,
+      "base/base-addon.mjs": "export function setup() { return { shared: 1 }; }\n",
+      "local-addon.mjs": "export function setup() { return { shared: 2 }; }\n",
+      ".espalierignore": "base/\nlocal-addon.mjs\n",
+      "a.ts": "export const a = 1;\n",
+    },
+  },
 ];
 
 // `read_failed` needs a file that is a candidate and still will not open, which

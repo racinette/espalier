@@ -5,7 +5,7 @@ import { registerHooks } from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-interface Session { token: string; ruleRoot: string; addon: string | null; tracked: Set<string> }
+interface Session { token: string; ruleRoots: string[]; addons: Set<string>; tracked: Set<string> }
 const sessions = new Set<Session>();
 let registration: ReturnType<typeof registerHooks> | null = null;
 let nextToken = 1;
@@ -84,7 +84,19 @@ function inside(parent: string, child: string): boolean {
 
 
 /** Fresh ES imports for coordinator checks; worker lifetimes isolate their imports. */
-export function startImplementations(root: string, espalierRoot: string, addon: string | null): { close(): void } {
+export function startImplementations(
+  rootOrRuleRoots: string | readonly string[],
+  espalierRootOrAddons?: string | readonly string[],
+  addon: string | null = null,
+): { close(): void } {
+  const ruleRoots = typeof rootOrRuleRoots === "string"
+    ? [path.resolve(rootOrRuleRoots, espalierRootOrAddons as string)]
+    : rootOrRuleRoots.map((entry) => path.resolve(entry));
+  const addons = new Set(
+    typeof rootOrRuleRoots === "string"
+      ? (addon === null ? [] : [path.resolve(rootOrRuleRoots, addon)])
+      : (espalierRootOrAddons as readonly string[]).map((entry) => path.resolve(entry)),
+  );
   if (registration === null) registration = registerHooks({
     resolve(specifier, context, nextResolve) {
       const result = nextResolve(specifier, context);
@@ -94,7 +106,7 @@ export function startImplementations(root: string, espalierRoot: string, addon: 
       const filename = fileOf(child);
       if (filename === null) return result;
       for (const session of sessions) {
-        if (!inside(session.ruleRoot, filename) && filename !== session.addon &&
+        if (!session.ruleRoots.some((ruleRoot) => inside(ruleRoot, filename)) && !session.addons.has(filename) &&
             (parent === null || !session.tracked.has(parent))) continue;
         session.tracked.add(child);
         const url = new URL(result.url);
@@ -105,8 +117,7 @@ export function startImplementations(root: string, espalierRoot: string, addon: 
     },
   });
   const session: Session = {
-    token: String(nextToken++), ruleRoot: path.resolve(root, espalierRoot),
-    addon: addon === null ? null : path.resolve(root, addon), tracked: new Set(),
+    token: String(nextToken++), ruleRoots, addons, tracked: new Set(),
   };
   sessions.add(session);
   return { close() { sessions.delete(session); } };

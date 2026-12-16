@@ -372,7 +372,7 @@ function discovery(config: Config, root: string): Discovery {
 }
 
 export async function openConfig(config: Config, options: CompileOptions = {}): Promise<Repository> {
-  const session = startImplementations(config.root, config.espalierRoot, config.addons);
+  const session = startImplementations(config.layers.map((layer) => layer.rulesDir), config.addonPaths);
   let espalier: Espalier;
   try { espalier = await compile(config.root, config.espalierRoot, config.skip, config, options); }
   finally { session.close(); }

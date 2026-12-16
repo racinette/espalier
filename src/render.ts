@@ -5,7 +5,7 @@
 // disk — a renderer that could read a file could produce output that depends
 // on something other than the espalier.
 
-import { LEGACY_NODE_DESCRIPTION, NODE_DESCRIPTION, constraintScopedDirectories, directoryFrozen, directoryLock, directorySealed, groupingAbstract, rootGrouping, type Constraint, type Espalier, type GroupInstance, type LoadedModule, type NodeDoc, type StructuralRule, type TrieNode } from "./compile.js";
+import { LEGACY_NODE_DESCRIPTION, NODE_DESCRIPTION, constraintScopedDirectories, directoryFrozen, directoryLock, directorySealed, groupingAbstract, rootGrouping, type Constraint, type Espalier, type GroupInstance, type LayerSource, type LoadedModule, type NodeDoc, type StructuralRule, type TrieNode } from "./compile.js";
 import path from "node:path";
 import { PROVENANCE } from "./files.js";
 import { CASE_STYLES, bindSegment, literalLooking, optionalCaptureNames, segmentName, specificity, matchSegment, unquote, type CaptureValue, type CaseStyle, backrefNames, isStrictSubset, type Part, type Segment } from "./pattern.js";
@@ -1922,8 +1922,15 @@ function renderSections(espalier: Espalier, point: Placement, level: number, doc
   return blocks;
 }
 
-function marker(espalierRoot: string, at: string): string {
-  const source = at === "" ? espalierRoot : `${espalierRoot}/${at}`;
+function marker(espalierRoot: string, at: string, sources?: LayerSource[]): string {
+  const localSource = at === "" ? espalierRoot : `${espalierRoot}/${at}`;
+  const baseSources = sources?.filter((entry) => !entry.local) ?? [];
+  if (baseSources.length === 0) {
+    return `${PROVENANCE} — do not edit — source: ${localSource} -->`;
+  }
+  const hasLocal = sources?.some((entry) => entry.local) === true;
+  const baseLabel = baseSources.map((entry) => (at === "" ? entry.layer : `${entry.layer}/${at}`)).join(" + ");
+  const source = hasLocal ? `${baseLabel} + ${localSource}` : `${baseLabel} (read-only)`;
   return `${PROVENANCE} — do not edit — source: ${source} -->`;
 }
 
@@ -2320,7 +2327,7 @@ export function renderDocument(
     }
   }
   const blocks = [
-    marker(espalierRoot, point.at),
+    marker(espalierRoot, point.at, point.doc?.sources),
     ...heading(name, point.path),
     ...core(espalier, point, 2, named, outside, stopAt, nested, espalierGuidance, filename, homes),
   ];

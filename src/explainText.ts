@@ -19,6 +19,8 @@ const WIDTH = 78;
 export interface ConstraintAnswer {
   name: string;
   rule: string;
+  /** Contributing layers, ordered base to local (present when `extends` is set). */
+  layers?: string[];
   patterns: string[];
   description: string;
   guidance: string;
@@ -31,6 +33,8 @@ export interface ConstraintAnswer {
 /** One declared group: a module at the rule's name with the grouping's captures written in. */
 export interface DeclaredGroupAnswer {
   rule: string;
+  /** Contributing layers for the owning rule, ordered base to local (present when `extends` is set). */
+  layers?: string[];
   pattern: string;
   captures: Record<string, string>;
   description: string | null;
@@ -65,6 +69,8 @@ export interface RuleAnswer {
   path: string;
   pattern: string;
   rule: string;
+  /** Contributing layers, ordered base to local (present when `extends` is set). */
+  layers?: string[];
   description: string | null;
   guidance: string;
   referenceImplementation: string | null;
@@ -83,6 +89,8 @@ export interface PrefixAnswer {
   prefix: string;
   /** The espalier that answered, or null for the one the command loaded. */
   espalier?: string | null;
+  /** Contributing layers for this directory module, ordered base to local (present when `extends` is set). */
+  layers?: string[];
   description: string | null;
   body: string;
   /** For a named instance directory, its contract, e.g. \`[group]/\`; its guidance is the contract's to state. */
@@ -133,6 +141,8 @@ export interface OwnedAnswer {
   /** Beneath a recursive contract: the contract, the instance the file occupies, and what declares it. */
   recursive?: RecursiveAnswer;
   rule: string;
+  /** Contributing layers for the owning rule, ordered base to local (present when `extends` is set). */
+  layers?: string[];
   pattern: string;
   captures: Record<string, CaptureValue>;
   description: string | null;
@@ -303,6 +313,7 @@ function constraintBlocks(
     blocks.push(
       [
         `  ${column(constraint.name, COLUMN - 2)}${constraint.patterns.join(", ")}`,
+        ...(constraint.layers === undefined ? [] : [`    Layer  ${constraint.layers.join(" + ")}`]),
         ...constraint.guidance.split("\n").map((line) => `    ${line}`),
       ].join("\n"),
     );
@@ -371,7 +382,10 @@ export function renderExplanation(answer: Explanation, concise = false): string 
     if (answeredBy !== null) blocks.push(answeredBy);
     if (answer.recursive !== undefined) blocks.push(wrap(stepLine(answer.recursive, answer.prefix)));
     else if (answer.instanceOf !== undefined) blocks.push(`  An instance of ${answer.instanceOf}`);
-    const protectedBy = labelled(protections(answer)).lines;
+    const protectedBy = labelled([
+      answer.layers === undefined ? null : ["Layer", answer.layers.join(" + ")],
+      ...protections(answer),
+    ]).lines;
     if (protectedBy.length > 0) blocks.push(protectedBy.join("\n"));
     if (!concise && answer.body !== "") blocks.push(answer.body);
     blocks.push(...body("", answer.referenceImplementation));
@@ -418,6 +432,7 @@ export function renderExplanation(answer: Explanation, concise = false): string 
       for (const rule of answer.rules) {
         blocks.push(section(rule.path));
         if (rule.description !== null) blocks.push(`  ${rule.description}`);
+        if (rule.layers !== undefined) blocks.push(`  Layer  ${rule.layers.join(" + ")}`);
         blocks.push(
           ...body(rule.guidance, rule.referenceImplementation),
           ...groupBlocks(rule.groups ?? [], false),
@@ -468,6 +483,7 @@ export function renderExplanation(answer: Explanation, concise = false): string 
   if (answeredBy !== null) blocks.push(answeredBy);
   const owner = labelled([
     ["Owned by", answer.rule.replace(/\.mjs$/, "")],
+    answer.layers === undefined ? null : ["Layer", answer.layers.join(" + ")],
     answer.recursive?.instance != null
       ? ["Instance", `${answer.recursive.instance || "./"}${answer.recursive.declaredBy === null ? "" : `, declared in ${answer.recursive.declaredBy}`}`]
       : null,
