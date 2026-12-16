@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { check, OperationalError } from "../src/api.js";
+import { check, OperationalError, runAggregate, runGroup, runRule } from "../src/api.js";
 
 function withTemp(body: (dir: string) => Promise<void>): Promise<void> {
   const dir = mkdtempSync(path.join(os.tmpdir(), "espalier-layers-lint-"));
@@ -159,5 +159,62 @@ test("empty or absent local espalier root lints cleanly against base tree", asyn
 
     const issues = await check({ cwd: path.join(dir, "app"), jobs: 1 });
     assert.deepEqual(issues, []);
+  });
+});
+
+test("prepare and rule contexts expose consumer project root even when invoked from a subdirectory", async () => {
+  await withTemp(async (dir) => {
+    const appDir = path.join(dir, "app");
+    writeFiles(dir, {
+      "app/.espalierignore": "node_modules/\n",
+      "app/node_modules/@scope/fw/package.json": JSON.stringify({
+        name: "@scope/fw",
+        type: "module",
+        exports: { "./espalier": "./espalier.config.yaml" },
+      }),
+      "app/node_modules/@scope/fw/espalier.config.yaml": "root: espalier\nignoreFiles: []\nskip: []\naddons: ./addon.mjs\n",
+      "app/node_modules/@scope/fw/addon.mjs": [
+        `export function prepare({ root }) { return { root }; }`,
+        `export function setup(prepared) { return { preparedRoot: prepared.root }; }`,
+      ].join("\n") + "\n",
+      "app/node_modules/@scope/fw/espalier/src/app/main.ts.mjs": [
+        `export function lint({ root, addons, emit }) {`,
+        `  emit({ code: "roots", message: \`\${addons.preparedRoot}===\${root}\`, severity: "info" });`,
+        `}`,
+      ].join("\n") + "\n",
+      "app/node_modules/@scope/fw/espalier/src/[...path]/agg.ts.mjs": [
+        `export const aggregate = true;`,
+        `export function lint({ root, emit }) {`,
+        `  emit({ code: "agg_root", message: root, severity: "info" });`,
+        `}`,
+      ].join("\n") + "\n",
+      "app/espalier.config.yaml": `name: app\nextends: "@scope/fw/espalier"\n`,
+      "app/src/app/main.ts": "export const x = 1;\n",
+    });
+
+    // Invoke from a nested subdirectory (src/app) so process.cwd() != consumer root
+    const issues = await check({ cwd: path.join(appDir, "src/app"), jobs: 1 });
+    const byCode = new Map(issues.map((i) => [i.code, i.message]));
+    assert.equal(byCode.get("roots"), `${appDir}===${appDir}`);
+    assert.equal(byCode.get("agg_root"), appDir);
+
+    // runRule / runAggregate / runGroup forward explicit root
+    const rIssues = await runRule(
+      { lint: ({ root, emit }: any) => emit({ code: "r", message: root, severity: "info" }) },
+      { root: "/virtual/project", path: "a.ts" },
+    );
+    assert.equal(rIssues[0]!.message, "/virtual/project");
+
+    const aIssues = await runAggregate(
+      { aggregate: true, lint: ({ root, emit }: any) => emit({ code: "a", message: root, severity: "info" }) },
+      { root: "/virtual/project", matches: [] },
+    );
+    assert.equal(aIssues[0]!.message, "/virtual/project");
+
+    const gIssues = await runGroup(
+      { groups: { g: { by: ["x"], lint: ({ root, emit }: any) => emit({ code: "g", message: root, severity: "info" }) } } },
+      { root: "/virtual/project", group: "g", matches: [] },
+    );
+    assert.equal(gIssues[0]!.message, "/virtual/project");
   });
 });

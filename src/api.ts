@@ -114,6 +114,8 @@ export async function check(options: CheckOptions): Promise<Issue[]> {
 export interface RuleContext {
   /** Required for function-valued rule prose or descriptions; separate from the lint match. */
   guidance?: RuleGuidanceContext;
+  /** Absolute path to the governed project root. Defaults to `process.cwd()`. */
+  root?: string;
   /** The file being linted. */
   path: string;
   /** The declaration recorded on issues. Defaults to `path`. */
@@ -136,6 +138,8 @@ export interface AggregateMatch {
 export interface AggregateRuleContext {
   /** Required for function-valued rule prose or descriptions; no match represents the group. */
   guidance?: RuleGuidanceContext;
+  /** Absolute path to the governed project root. Defaults to `process.cwd()`. */
+  root?: string;
   matches: AggregateMatch[];
   /** Admission globs. Defaults to the recursive all-files glob. */
   patterns?: string[];
@@ -151,6 +155,8 @@ export interface AggregateRuleContext {
 }
 
 export interface GroupRuleContext {
+  /** Absolute path to the governed project root. Defaults to `process.cwd()`. */
+  root?: string;
   /** The grouping to run, by its name in `groups`. */
   group: string;
   /** The values of the `by` captures the members share. */
@@ -261,6 +267,7 @@ export async function runRule(module: RuleModule, context: RuleContext): Promise
   if (module.lint === undefined) return issues;
   try {
     await (module.lint as (context: unknown) => unknown)({
+      root: context.root ?? process.cwd(),
       path: context.path,
       pattern: context.pattern ?? context.path,
       captures: context.captures ?? {},
@@ -347,6 +354,7 @@ export async function runAggregate(
   if (module.lint === undefined) return issues;
   try {
     await (module.lint as (context: unknown) => unknown)({
+      root: context.root ?? process.cwd(),
       matches,
       patterns,
       read,
@@ -440,7 +448,7 @@ export async function runGroup(module: RuleModule, context: GroupRuleContext): P
 
   if (lint === undefined) return issues;
   try {
-    await (lint as (context: unknown) => unknown)({ group: context.group, path: at, pattern, captures, matches, read, files, emit, addons: context.addons ?? {} });
+    await (lint as (context: unknown) => unknown)({ root: context.root ?? process.cwd(), group: context.group, path: at, pattern, captures, matches, read, files, emit, addons: context.addons ?? {} });
   } catch (cause) {
     if (cause instanceof OperationalError) throw cause;
     fail("rule_threw", `${whose} threw while linting group ${context.group} at ${at}: ${(cause as Error).message}`);

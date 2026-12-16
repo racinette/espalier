@@ -10,6 +10,8 @@ import type { CaptureValue } from "./match.js";
 import type { Issue } from "./output.js";
 
 export interface PrepareContext {
+  /** Absolute path to the governed project root. */
+  root: string;
   files(pattern: string): Promise<string[]>;
   read(path: string): Promise<string>;
 }
@@ -24,8 +26,9 @@ export function snapshot(root: string, visible: readonly string[]): SourceSnapsh
   }));
 }
 
-export function inputs(sources: SourceSnapshot, whose: string): PrepareContext {
+export function inputs(sources: SourceSnapshot, whose: string, root: string): PrepareContext {
   return {
+    root,
     async files(pattern) { return [...sources.keys()].filter((file) => matchGlob(pattern, file)); },
     async read(target) {
       const normalized = within(target, whose);
@@ -78,12 +81,12 @@ async function disposeAll(initialized: readonly Record<string, unknown>[]): Prom
   if (firstError !== undefined) throw firstError;
 }
 
-export async function prepareAddons(filenames: readonly string[], sources: SourceSnapshot): Promise<unknown[]> {
+export async function prepareAddons(filenames: readonly string[], sources: SourceSnapshot, root: string): Promise<unknown[]> {
   const results: unknown[] = [];
   for (const filename of filenames) {
     const addon = await loadAddon(filename);
     let prepared: unknown;
-    try { prepared = await addon.prepare?.(inputs(sources, "addons prepare")); }
+    try { prepared = await addon.prepare?.(inputs(sources, "addons prepare", root)); }
     catch (cause) {
       if (cause instanceof OperationalError) throw cause;
       fail("addons_prepare_failed", `addons prepare threw: ${(cause as Error).message}`);
@@ -149,6 +152,8 @@ export interface Invocation {
 }
 export type Job = Invocation[];
 export interface WorkerInputs {
+  /** Absolute path to the governed project root. */
+  root: string;
   addons: string[];
   prepared: unknown[];
   sources: SourceSnapshot;
@@ -163,7 +168,7 @@ export function failure(cause: unknown): Failure {
 export async function executeJob(data: WorkerInputs, job: Job, addons: Record<string, unknown>, record: (issue: Issue) => void): Promise<void> {
   for (const invocation of job) {
     const module = await import(pathToFileURL(invocation.moduleFile).href);
-    const context = inputs(data.sources, invocation.modulePath);
+    const context = inputs(data.sources, invocation.modulePath, data.root);
     const { emit, settle } = createEmit({ ...invocation, record });
     try {
       // A module, or a grouping, may carry guidance and nothing to check.
@@ -171,7 +176,7 @@ export async function executeJob(data: WorkerInputs, job: Job, addons: Record<st
       if (typeof check !== "function") continue;
       if (invocation.group !== undefined) {
         await check({
-          group: invocation.group, path: invocation.path, pattern: invocation.pattern, captures: invocation.captures,
+          root: data.root, group: invocation.group, path: invocation.path, pattern: invocation.pattern, captures: invocation.captures,
           matches: invocation.matches, files: context.files, emit, addons,
           read: (target?: string) => {
             if (target === undefined) fail("read_failed", `${invocation.modulePath}: a grouping must name the file to read`);
@@ -180,14 +185,14 @@ export async function executeJob(data: WorkerInputs, job: Job, addons: Record<st
         });
       } else if (invocation.matches !== undefined) {
         await check({
-          matches: invocation.matches, patterns: invocation.patterns, files: context.files, emit, addons,
+          root: data.root, matches: invocation.matches, patterns: invocation.patterns, files: context.files, emit, addons,
           read: (target?: string) => {
             if (target === undefined) fail("read_failed", `${invocation.modulePath}: an aggregate constraint must name the file to read`);
             return context.read(target);
           },
         });
       } else {
-        await check({ path: invocation.path, pattern: invocation.pattern, captures: invocation.captures,
+        await check({ root: data.root, path: invocation.path, pattern: invocation.pattern, captures: invocation.captures,
           read: (target?: string) => context.read(target ?? invocation.path), files: context.files, emit, addons });
       }
     } catch (cause) {

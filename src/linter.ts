@@ -25,6 +25,8 @@ export interface LintContext<
   Captures extends Record<keyof Captures, CaptureValue> = Record<string, CaptureValue>,
   Addons = Record<string, unknown>,
 > {
+  /** Absolute path to the governed project root. */
+  root: string;
   path: string;
   /** The rule's declaration as authored, without `.mjs`. */
   pattern: string;
@@ -46,6 +48,8 @@ export interface AggregateLintContext<
   Captures extends Record<keyof Captures, CaptureValue> = Record<string, CaptureValue>,
   Addons = Record<string, unknown>,
 > {
+  /** Absolute path to the governed project root. */
+  root: string;
   matches: LintMatch<Captures>[];
   patterns: string[];
   read: AggregateReadFile;
@@ -59,6 +63,8 @@ export interface GroupLintContext<
   Captures extends Record<keyof Captures, CaptureValue> = Record<string, CaptureValue>,
   Addons = Record<string, unknown>,
 > {
+  /** Absolute path to the governed project root. */
+  root: string;
   /** The grouping's name, as declared in `groups`. */
   group: string;
   /** The directory holding the group, with a trailing slash, or `.`; the default issue path. */

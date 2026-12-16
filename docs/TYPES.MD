@@ -894,6 +894,9 @@ matcher enforces that relationship before `lint` runs.
  *
  * @typedef {Object} LintContext
  *
+ * @property {string} root
+ * Absolute path to the governed project root.
+ *
  * @property {string} path
  * Repo-relative path of the file currently being linted.
  *
@@ -943,6 +946,8 @@ An aggregate constraint instead receives:
 
 /**
  * @typedef {Object} AggregateLintContext
+ * @property {string} root
+ * Absolute path to the governed project root.
  * @property {AggregateMatch[]} matches
  * Sorted complete match set, possibly empty. Beneath a recursive directory,
  * one instance's.
@@ -959,6 +964,8 @@ An aggregate constraint instead receives:
  *
  * @typedef {Object} GroupLintContext
  *
+ * @property {string} root
+ * Absolute path to the governed project root.
  * @property {string} group
  * The grouping's name in `groups`.
  * @property {string} path

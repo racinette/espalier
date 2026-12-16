@@ -431,7 +431,8 @@ export async function setup(prepared) {
 
 Both hooks are optional and may be synchronous or asynchronous. The unsupported
 `unobservedImplementationDependencies` export is rejected. `prepare(context)` runs once per project
-in the coordinator. Its context has `files(pattern)` and `read(path)`, both
+in the coordinator. Its context has `root` (the absolute path to the governed
+project root), `files(pattern)` and `read(path)`, both
 asynchronous and limited to the full governed project, including for scoped
 lint runs. Paths are project-relative. There is no current file, captures,
 `emit`, or addon object during preparation. Rules own policy and findings.

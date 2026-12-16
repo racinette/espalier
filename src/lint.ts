@@ -304,7 +304,7 @@ async function collect(
 
   const sources = snapshot(config.root, repository.visible);
   run.sources = sources;
-  const prepared = await prepareAddons(config.addonPaths, sources);
+  const prepared = await prepareAddons(config.addonPaths, sources, config.root);
   const jobs: Job[] = [];
   const checkFiles = (module: StructuralRule["module"], modulePath: string): string[] => {
     if (module.checks !== undefined) return module.checks.map((entry) => entry.file);
@@ -544,7 +544,7 @@ async function collect(
     }));
     if (aggJobs.length > 0) jobs.push(aggJobs);
   }
-  await runJobs({ addons: config.addonPaths, prepared, sources }, jobs, limit, record);
+  await runJobs({ root: config.root, addons: config.addonPaths, prepared, sources }, jobs, limit, record);
 
   run.inScope = inScope;
   // A rule may attach an issue to any path, so a marker's issue can come from

@@ -113,6 +113,7 @@ addon preparation:
 ```ts
 type Jobs = number | "auto";
 interface PrepareContext {
+  root: string;
   files(pattern: string): Promise<string[]>;
   read(path: string): Promise<string>;
 }
@@ -180,6 +181,7 @@ The first argument is the module — whatever `import` gave you. It is not looke
 | Field | Default | |
 |---|---|---|
 | `path` | required | the file being linted |
+| `root` | `process.cwd()` | absolute path to the governed project root |
 | `pattern` | `path` | the declaration recorded on issues |
 | `captures` | `{}` | placeholder values |
 | `tree` | `{}` | a virtual repository: path → contents |
@@ -291,6 +293,7 @@ const issues = await runAggregate(rule, {
 | Field | Default | |
 |---|---|---|
 | `matches` | required | complete `{ path, captures }` set; sorted before `lint` runs |
+| `root` | `process.cwd()` | absolute path to the governed project root |
 | `patterns` | `["**/*"]` | admission globs given to `lint` |
 | `at` | `.` | default issue path |
 | `pattern` | `at` | the declaration recorded on issues |
@@ -338,6 +341,7 @@ const issues = await runGroup(rule, {
 | Field | Default | |
 |---|---|---|
 | `group` | required | the grouping's name in `groups` |
+| `root` | `process.cwd()` | absolute path to the governed project root |
 | `captures` | `{}` | the shared `by` values, recorded on issues and given to `lint` |
 | `matches` | required | the members as `{ path, captures }`; sorted before `lint` runs |
 | `at` | `.` | default issue path, normally the group's directory with a trailing slash |
