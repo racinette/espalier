@@ -7,7 +7,7 @@
     "lint": "espalier lint"
   },
   "devDependencies": {
-    "espalier": "0.15.2",
+    "espalier": "0.16.0",
     "typescript": "5.9.3"
   }
 }
