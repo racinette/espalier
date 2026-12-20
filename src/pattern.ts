@@ -343,13 +343,17 @@ function meantStyle(source: string): CaseStyle | undefined {
     && (style === "camel" || style === "Pascal" || (style === style.toUpperCase()) === screaming));
 }
 
-/** `{a,b}`: literal alternatives, at least two, built from name characters and the two mask literals. */
-function parseList(source: string, context: string, placeholder: string): Constraint {
+/**
+ * `{a,b}`: literal alternatives, at least two, built from name characters and
+ * the two mask literals. A group declaration may list one, narrowing its
+ * rule's placeholder to that name. docs/INSTANCES.MD "Narrowing a group".
+ */
+function parseList(source: string, context: string, placeholder: string, single = false): Constraint {
   const bad = (reason: string): never =>
     fail("malformed_placeholder", `${placeholder}: ${reason} (${context})`);
   if (!source.endsWith("}")) return bad("an unclosed \"{\" in a list");
   const values = source.slice(1, -1).split(",");
-  if (values.length < 2) return bad("a list needs at least two alternatives; one alternative is a static name");
+  if (values.length < 2 && !single) return bad("a list needs at least two alternatives; one alternative is a static name");
   for (const value of values) {
     if (value === "") return bad("a list alternative cannot be empty");
     if (!/^[A-Za-z0-9_-]+$/.test(value)) return bad(`"${value}" is not a plain name; list alternatives use letters, digits, "-" and "_"`);
@@ -362,7 +366,7 @@ function parseList(source: string, context: string, placeholder: string): Constr
  * `name`, `name=mask`, `name={a,b}` or `name@style`, the inside of a `[…]`
  * that is not recursive: `=` pictures the characters, `@` names a convention.
  */
-function parseCapture(inner: string, context: string): { name: string; constraint?: Constraint } {
+function parseCapture(inner: string, context: string, singleLists = false): { name: string; constraint?: Constraint } {
   const at = inner.search(/[=@]/);
   const name = at === -1 ? inner : inner.slice(0, at);
   if (!CAPTURE_NAME.test(name)) {
@@ -381,7 +385,7 @@ function parseCapture(inner: string, context: string): { name: string; constrain
   if (isCaseStyle(rest)) {
     fail("malformed_placeholder", `${placeholder}: a case style follows "@", as in "[${name}@${rest}]"; "=" is followed by a mask or a list (${context})`);
   }
-  const constraint: Constraint = rest.startsWith("{") ? parseList(rest, context, placeholder) : parseMask(rest, context, placeholder, name);
+  const constraint: Constraint = rest.startsWith("{") ? parseList(rest, context, placeholder, singleLists) : parseMask(rest, context, placeholder, name);
   return { name, constraint };
 }
 
@@ -393,9 +397,10 @@ function parseCapture(inner: string, context: string): { name: string; constrain
 export function parseSegment(
   source: string,
   context: string,
-  options: { backrefs?: boolean; dotlessCaptures?: boolean; repeat?: boolean } = {},
+  options: { backrefs?: boolean; dotlessCaptures?: boolean; repeat?: boolean; singleLists?: boolean } = {},
 ): Segment {
   const backrefs = options.backrefs !== false;
+  const singleLists = options.singleLists === true;
 
   // One placeholder followed by a repetition, and nothing else, repeats the
   // segment. Only this exact shape gives up the literal reading of `+`; a
@@ -412,7 +417,7 @@ export function parseSegment(
           fail("malformed_placeholder", `"${source}": a segment repeats only as "[${inner}]+", one directory or more, or "[${inner}](0..)", none or more; "(${count})" is not a repetition it accepts (${context})`);
         }
       } else {
-        const parts = parseParts(`[${inner}]`, source, context, backrefs, true);
+        const parts = parseParts(`[${inner}]`, source, context, backrefs, true, singleLists);
         return { source, parts, recursive: null, dynamic: true, resolved: false, repeat: true, ...(zero ? { zero: true as const } : {}), dotlessCaptures: false };
       }
     }
@@ -429,7 +434,7 @@ export function parseSegment(
     return { source, parts: [], recursive: name, dynamic: true, resolved: false };
   }
 
-  const parts = parseParts(source, source, context, backrefs, true);
+  const parts = parseParts(source, source, context, backrefs, true, singleLists);
   const dynamic = parts.some((part) => part.kind === "capture"
     || (part.kind === "alternatives" && part.branches.some((branch) => branch.some((inner) => inner.kind === "capture"))));
   // A name with alternatives and no placeholder names several files, so
@@ -464,7 +469,7 @@ function staticText(parts: readonly Part[]): string {
  * comma outside brackets is what tells them apart. Quoted text is literal text
  * like any other, so it joins the text beside it. docs/MATCHING.MD "Literal names".
  */
-function parseParts(text: string, source: string, context: string, backrefs: boolean, top: boolean): Part[] {
+function parseParts(text: string, source: string, context: string, backrefs: boolean, top: boolean, singleLists = false): Part[] {
   const parts: Part[] = [];
   let literal = "";
   const flush = (): void => {
@@ -513,7 +518,7 @@ function parseParts(text: string, source: string, context: string, backrefs: boo
         parts.push({
           kind: "alternatives",
           source: `{${inner}}`,
-          branches: branches.map((branch) => parseParts(branch, source, context, backrefs, false) as SimplePart[]),
+          branches: branches.map((branch) => parseParts(branch, source, context, backrefs, false, singleLists) as SimplePart[]),
         });
         i = close + 1;
         continue;
@@ -548,7 +553,7 @@ function parseParts(text: string, source: string, context: string, backrefs: boo
       fail("malformed_placeholder", `"[${inner}]" must occupy a whole segment, but the segment is "${source}" (${context})`);
     }
     flush();
-    parts.push({ kind: "capture", ...parseCapture(inner, context) });
+    parts.push({ kind: "capture", ...parseCapture(inner, context, singleLists) });
     i = close + 1;
   }
   flush();
@@ -600,12 +605,12 @@ function splitBranches(inner: string): string[] {
  * placeholder. The search runs on the quote mask, so a bracket inside quotes is
  * text and a dot inside quotes is a dot: `'[id]'.tsx` has no placeholder.
  */
-export function parseStructuralLeaf(source: string, context: string): Segment {
+export function parseStructuralLeaf(source: string, context: string, options: { singleLists?: boolean } = {}): Segment {
   const mask = quoteMask(source);
   const union = /^(.*)\.\{([^{}]*,[^{}]*)\}$/s.exec(mask);
   const lastVariable = Math.max(mask.lastIndexOf("]"), mask.lastIndexOf("}"));
   const dot = union === null ? mask.indexOf(".", lastVariable + 1) : union[1]!.length;
-  if (lastVariable === -1 || dot === -1) return parseSegment(source, context);
+  if (lastVariable === -1 || dot === -1) return parseSegment(source, context, options);
 
   // A dot inside quotes splits the quoted text: each side keeps its own quotes.
   let open = false;
@@ -615,8 +620,8 @@ export function parseStructuralLeaf(source: string, context: string): Segment {
   const after = source.slice(dot + 1);
   const suffixSource = open ? (after.startsWith("'") && !after.startsWith("''") ? after.slice(1) : `'${after}`) : after;
 
-  const stem = parseSegment(stemSource, context, { dotlessCaptures: true, repeat: false });
-  if (!stem.dynamic) return parseSegment(source, context);
+  const stem = parseSegment(stemSource, context, { dotlessCaptures: true, repeat: false, ...options });
+  if (!stem.dynamic) return parseSegment(source, context, options);
 
   const suffixMask = quoteMask(suffixSource);
   if (union !== null && suffixMask.includes("'")) {

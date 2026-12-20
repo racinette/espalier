@@ -160,8 +160,16 @@ export interface GroupInstance {
    * where it speaks for every directory the rule reaches.
    */
   directory: string | null;
-  /** Its name as a generated document shows it, parsed: the captures it binds are text. */
+  /**
+   * Its name as a generated document shows it, parsed: the captures it binds
+   * are text, and a placeholder it leaves bare has its rule's constraint.
+   */
   segment: Segment;
+  /**
+   * Whether it narrows a placeholder of its rule, so the group's files must
+   * also match `segment`. docs/INSTANCES.MD "Narrowing a group".
+   */
+  narrows: boolean;
   module: LoadedModule;
 }
 
@@ -1565,8 +1573,10 @@ export async function compile(root: string, espalierRoot: string, skip: string[]
     // Constraint-ness is a string test outside quotes, decidable before any parsing.
     const constraintPath = authored.some((segment) => quoteMask(segment).includes("[..."));
     if (constraintPath && authored[last]!.includes("'")) splitConstraintLeaf(authored[last]!, modulePath);
+    // A group declaration may narrow a placeholder to one listed name.
+    const declares = importedList[0]?.imported.instanceOf !== undefined;
     const parsed = authored.map((segment, index) => {
-      if (index === last && !constraintPath) return parseStructuralLeaf(segment, modulePath);
+      if (index === last && !constraintPath) return parseStructuralLeaf(segment, modulePath, { singleLists: declares });
       return parseSegment(segment, modulePath, { backrefs: !(constraintPath && index === last) });
     });
     for (let index = 0; index < last; index += 1) {
@@ -1625,7 +1635,11 @@ export async function compile(root: string, espalierRoot: string, skip: string[]
       );
     }
 
-    for (const segment of parsed) {
+    // A group declaration's name is read with its rule's constraints in place
+    // of any placeholder it leaves bare, once the rule is known: checked here,
+    // `[kind]` would be ambiguous beside `[name]` that the rule keeps apart.
+    const declaresGroup = parsed[last]!.dynamic && importedList[0]?.imported.instanceOf !== undefined && !constraintPath;
+    for (const segment of declaresGroup ? parsed.slice(0, -1) : parsed) {
       const split = ambiguousSplit(segment);
       if (split === null) continue;
       const shown = split.parses.map((parse) => Object.entries(parse).map(([name, value]) => `${name} = "${value}"`).join(", ")).join("  or  ");
@@ -2070,25 +2084,83 @@ export function groupDeclared(chain: readonly StructuralRule[], grouping: Groupi
 }
 
 /**
- * Which captures `name` writes as values in place of `contract`'s
- * placeholders, or null when it is not the contract's name with some of them
- * filled in. Every other character must be the contract's own.
+ * How `name` writes `contract`'s name: which captures it writes as values, and
+ * how it writes each other placeholder, or null when it is not the contract's
+ * name read that way. A placeholder may be written as the contract writes it,
+ * bare as `[kind]`, or with another constraint, which `narrowing` judges.
+ * Every other character must be the contract's own. docs/INSTANCES.MD
+ * "Declaring a group".
  */
-export function boundCaptures(contract: string, name: string): Record<string, string> | null {
+export function readDeclaredName(contract: string, name: string): DeclaredName | null {
   const tokens = nameTokens(contract);
   const escape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const source = tokens.map((token, index) => token.capture === undefined
     ? escape(token.text)
-    : `(?:${escape(token.text)}|(?<v${index}>(?:[^\\[\\]{}/']|'(?:[^']|'')+')+))`).join("");
+    : `(?:(?<p${index}>\\[${token.capture}(?:[=@][^\\]']*)?\\])|(?<v${index}>(?:[^\\[\\]{}/']|'(?:[^']|'')+')+))`).join("");
   const found = new RegExp(`^${source}$`).exec(name);
   if (found === null) return null;
   const bound: Record<string, string> = {};
+  const placeholders: DeclaredName["placeholders"] = [];
+  const effective: string[] = [];
   for (const [index, token] of tokens.entries()) {
+    if (token.capture === undefined) {
+      effective.push(token.text);
+      continue;
+    }
     const value = found.groups?.[`v${index}`];
-    // A value holding syntax is written quoted; the capture holds its text.
-    if (token.capture !== undefined && value !== undefined) bound[token.capture] = unquote(value);
+    if (value !== undefined) {
+      // A value holding syntax is written quoted; the capture holds its text.
+      bound[token.capture] = unquote(value);
+      effective.push(value);
+      continue;
+    }
+    const written = found.groups![`p${index}`]!;
+    const bare = written === `[${token.capture}]`;
+    placeholders.push({ capture: token.capture, written, contract: token.text });
+    // A bare placeholder takes the contract's constraint and adds nothing.
+    effective.push(bare ? token.text : written);
   }
-  return bound;
+  return { bound, placeholders, effective: effective.join("") };
+}
+
+/** A declaration's name read against its contract's. */
+export interface DeclaredName {
+  /** The captures written as values. */
+  bound: Record<string, string>;
+  /** Every other placeholder: as the declaration writes it, and as the contract does. */
+  placeholders: Array<{ capture: string; written: string; contract: string }>;
+  /** The name with each bare placeholder given the contract's constraint. */
+  effective: string;
+}
+
+/**
+ * Which captures `name` writes as values in place of `contract`'s
+ * placeholders, or null when it is not the contract's name with some of them
+ * filled in, its other placeholders written as `readDeclaredName` allows.
+ */
+export function boundCaptures(contract: string, name: string): Record<string, string> | null {
+  return readDeclaredName(contract, name)?.bound ?? null;
+}
+
+/**
+ * Whether a placeholder a declaration writes narrows its contract's: the
+ * same constraint, none, or a list whose every name the contract's admits.
+ * Null when it narrows; otherwise why not. A mask or a case style cannot be
+ * compared with another, so only an identical one is accepted.
+ */
+function narrowing(written: string, contract: string, dotless: boolean, modulePath: string): string | null {
+  if (written === contract || /^\[[A-Za-z_][A-Za-z0-9_]*\]$/.test(written)) return null;
+  const list = /^\[[A-Za-z_][A-Za-z0-9_]*=\{([^}]*)\}\]$/.exec(written);
+  if (list === null) {
+    return `writes ${written} where ${contract} stands; a placeholder is written as the rule writes it, bare, or narrowed to a list of names it admits`;
+  }
+  const placeholder = parseSegment(contract, modulePath);
+  for (const alternative of list[1]!.split(",")) {
+    if (matchSegment(placeholder, alternative, {}) === null || (dotless && alternative.includes("."))) {
+      return `lists "${alternative}" in ${written}, which ${contract} does not admit`;
+    }
+  }
+  return null;
 }
 
 /** The resolved group of each declaring module, for rendering its prose. */
@@ -2116,9 +2188,23 @@ function attachGroup(root: TrieNode, entry: GroupDeclaration, modules: Map<strin
   if (chain.every((rule) => rule.module.groups.length === 0)) {
     fail("invalid_instance", `${modulePath}: ${reference} declares no groupings, so a narrower name declares no group of it; a single file is declared at its full name`);
   }
-  const bound = boundCaptures(reference, entry.name);
-  if (bound === null || Object.keys(bound).length === 0) {
-    fail("invalid_instance", `${modulePath}: a group of ${reference} is declared at that name with its grouping's captures written as values and every other character unchanged`);
+  const read = readDeclaredName(reference, entry.name);
+  if (read === null || Object.keys(read.bound).length === 0) {
+    fail("invalid_instance", `${modulePath}: a group of ${reference} is declared at that name with its grouping's captures written as values, each other placeholder as the rule writes it, bare, or narrowed, and every other character unchanged`);
+  }
+  const { bound } = read;
+  for (const { written, contract: own } of read.placeholders) {
+    const problem = narrowing(written, own, contract.segment.dotlessCaptures === true, modulePath);
+    if (problem !== null) fail("invalid_instance", `${modulePath}: ${problem}`);
+  }
+  // Read with the rule's constraints where it leaves a placeholder bare, the
+  // name must still have one reading. docs/MATCHING.MD "Captures must be unambiguous".
+  const segment = parseStructuralLeaf(read.effective, modulePath, { singleLists: true });
+  const split = ambiguousSplit(segment);
+  if (split !== null) {
+    const shown = split.parses.map((parse) => Object.entries(parse).map(([name, value]) => `${name} = "${value}"`).join(", ")).join("  or  ");
+    fail("ambiguous_captures", `${modulePath}: "${segment.source}" would split "${split.text}" two ways: ${shown}; constrain a capture so the name has one reading`,
+      { segment: segment.source, name: split.text, parses: split.parses });
   }
   for (const [name, value] of Object.entries(bound)) {
     const placeholder = nameTokens(reference).find((token) => token.capture === name)!.text;
@@ -2145,7 +2231,8 @@ function attachGroup(root: TrieNode, entry: GroupDeclaration, modules: Map<strin
     pattern: declaration(modulePath),
     captures: bound,
     directory: scoped ? directory : null,
-    segment: parseStructuralLeaf(entry.name, modulePath),
+    segment,
+    narrows: read.placeholders.some(({ capture, written, contract: own }) => written !== own && written !== `[${capture}]`),
     module,
   };
   groupInstances.set(module, instance);

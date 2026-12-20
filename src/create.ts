@@ -1,6 +1,6 @@
 // `espalier create`. docs/cli/create/README.MD.
 
-import { groupDeclared, groupModulePath } from "./compile.js";
+import { declaredGroups, groupDeclared, groupModulePath } from "./compile.js";
 import {
   existsSync,
   mkdirSync,
@@ -24,7 +24,7 @@ import {
   type Recognition,
   type RequiredFile,
 } from "./match.js";
-import { extensionOf } from "./pattern.js";
+import { extensionOf, matchSegment } from "./pattern.js";
 import { instanceRequiresAnything } from "./render.js";
 import { delegated } from "./nested.js";
 import type { Reporter } from "./output.js";
@@ -697,6 +697,18 @@ export async function create(options: CreateOptions, reporter: Reporter): Promis
         fail("invalid_create_target", `${options.target} would be in the ${grouping.name} group \`${declare.slice(declare.lastIndexOf("/") + 1, -".mjs".length)}\`, which the abstract grouping in \`${rule.pattern}\` needs declared; declare it in \`${repository.config.espalierRoot}/${declare}\` first, or see \`espalier help instances\``, {
           path: target, contract: rule.pattern, group: grouping.name, declare: `${repository.config.espalierRoot}/${declare}`,
         });
+      }
+    }
+    // A declaration narrowing its rule admits fewer of its group's files, and
+    // one it does not admit is not created. docs/INSTANCES.MD "Narrowing a group".
+    for (const { rule, captures } of chain) {
+      for (const grouping of rule.module.groups) {
+        for (const declared of declaredGroups(grouping, path.posix.dirname(target).replace(/^\.$/, ""), captures)) {
+          if (!declared.narrows || matchSegment(declared.segment, path.posix.basename(target), captures) !== null) continue;
+          fail("invalid_create_target", `${options.target} would be in the ${grouping.name} group \`${declared.pattern.slice(declared.pattern.lastIndexOf("/") + 1)}\`, whose declaration does not admit it; widen the declaration in \`${repository.config.espalierRoot}/${declared.modulePath}\` first`, {
+            path: target, group: grouping.name, declared: `${repository.config.espalierRoot}/${declared.modulePath}`,
+          });
+        }
       }
     }
     const excluded = repository.ungoverned(target);

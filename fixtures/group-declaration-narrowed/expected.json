@@ -1,0 +1,77 @@
+{
+  "exit": 1,
+  "issues": [
+    {
+      "path": "migrations/",
+      "code": "missing_required_group",
+      "severity": "error",
+      "rule": null,
+      "metadata": {
+        "group": "feature",
+        "captures": { "feature": "00003" },
+        "declared": "migrations/00003[step=00]_[name@snake].[kind={schema}]{,.[role@snake]}.sql.mjs"
+      }
+    },
+    {
+      "path": "migrations/0000201_orders.grants.admin.sql",
+      "code": "outside_declared_group",
+      "severity": "error",
+      "rule": null,
+      "message": "this file is in the feature group `00002[step]_[name].[kind={schema,tables}]{,.[role]}.sql`, whose declaration does not admit it; widen the declaration in `espalier/migrations/00002[step]_[name].[kind={schema,tables}]{,.[role]}.sql.mjs`, or rename the file",
+      "metadata": {
+        "declared": "migrations/00002[step]_[name].[kind={schema,tables}]{,.[role]}.sql.mjs",
+        "group": "feature",
+        "captures": { "feature": "00002" }
+      }
+    },
+    {
+      "path": "migrations/0000300_audit.grants.admin.sql",
+      "code": "outside_declared_group",
+      "severity": "error",
+      "rule": null,
+      "metadata": {
+        "declared": "migrations/00003[step=00]_[name@snake].[kind={schema}]{,.[role@snake]}.sql.mjs",
+        "group": "feature",
+        "captures": { "feature": "00003" }
+      }
+    }
+  ],
+  "ownership": {
+    "migrations/0000100_users.schema.sql": "migrations/[feature=00000][step=00]_[name@snake].[kind={schema,tables,grants}]{,.[role@snake]}.sql.mjs",
+    "migrations/0000101_users.grants.admin.sql": "migrations/[feature=00000][step=00]_[name@snake].[kind={schema,tables,grants}]{,.[role@snake]}.sql.mjs",
+    "migrations/0000200_orders.tables.sql": "migrations/[feature=00000][step=00]_[name@snake].[kind={schema,tables,grants}]{,.[role@snake]}.sql.mjs",
+    "migrations/0000201_orders.grants.admin.sql": "migrations/[feature=00000][step=00]_[name@snake].[kind={schema,tables,grants}]{,.[role@snake]}.sql.mjs",
+    "migrations/0000300_audit.grants.admin.sql": "migrations/[feature=00000][step=00]_[name@snake].[kind={schema,tables,grants}]{,.[role@snake]}.sql.mjs"
+  },
+  "explain": {
+    "migrations/0000201_orders.grants.admin.sql": {
+      "exit": 0,
+      "object": {
+        "groups": [
+          {
+            "name": "feature",
+            "instance": {
+              "rule": "migrations/00002[step]_[name].[kind={schema,tables}]{,.[role]}.sql.mjs",
+              "captures": { "feature": "00002" },
+              "outside": true
+            }
+          }
+        ]
+      }
+    },
+    "migrations/0000101_users.grants.admin.sql": {
+      "exit": 0,
+      "object": {
+        "groups": [
+          {
+            "name": "feature",
+            "instance": {
+              "rule": "migrations/00001[step]_[name].[kind]{,.[role]}.sql.mjs",
+              "captures": { "feature": "00001" }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

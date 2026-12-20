@@ -883,6 +883,16 @@ export async function lint(context) {
     args: ["create", "elsewhere/new.ts"],
   },
   {
+    what: "create, given a file of a group whose declaration narrows its rule and does not admit it",
+    code: "invalid_create_target",
+    espalier: {
+      "migrations/[set=00][step=00]_[kind={schema,tables,grants}].sql.mjs": 'export const description = "a step";\nexport const guidance = "";\nexport const groups = { set: { by: ["set"], description: "a set", guidance: "" } };\n',
+      "migrations/01[step]_[kind={schema,tables}].sql.mjs": 'export const instanceOf = "[set=00][step=00]_[kind={schema,tables,grants}].sql.mjs";\nexport const description = "set 01";\nexport const guidance = "";\n',
+    },
+    args: ["create", "migrations/0101_grants.sql"],
+    message: /would be in the set group `01\[step\]_\[kind=\{schema,tables\}\]\.sql`, whose declaration does not admit it; widen the declaration in `espalier\/migrations\/01\[step\]_\[kind=\{schema,tables\}\]\.sql\.mjs` first/,
+  },
+  {
     what: "create, missing one required template flag",
     code: "invalid_template_arguments",
     espalier: {

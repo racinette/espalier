@@ -368,8 +368,9 @@ group can say what it is for, such as the migration set that creates the users
 table, without repeating that on each of its files.
 
 Write a module at the rule's own name with the grouping's captures written as
-values. Keep every other placeholder exactly as the rule writes it, and name
-the rule in `instanceOf`:
+values, and name the rule in `instanceOf`. Every other placeholder is written
+as the rule writes it, or bare, by its name alone, or
+[narrowed](#narrowing-a-group):
 
 ```js
 // espalier/migrations/[num=0000][ord=00]_[group=a+].sql.mjs
@@ -388,13 +389,20 @@ export const guidance = `Creates the users table. Step 01 is the \`CREATE TABLE\
 
 `0001[ord=00]_users.sql` writes in `num` and `group`, so it declares the
 `0001`, `users` group of `set`. A module that writes in only `num`, such as
-`0002[ord=00]_[group=a+].sql.mjs`, declares one group of `release`. Two
-groupings never group by the same captures, so the captures written in
-always choose one grouping. Compilation checks that:
+`0002[ord=00]_[group=a+].sql.mjs`, declares one group of `release`, and so
+does `0002[ord]_[group].sql.mjs`: a bare placeholder takes the rule's
+constraint and adds nothing, so the declaration does not repeat the rule's
+masks and does not change when they do. Two groupings never group by the same
+captures, so the captures written in always choose one grouping. Compilation
+checks that:
 
 - the rule is a sibling dynamic rule that declares groupings,
-- every character but the written-in values is the rule's own,
+- every character outside the placeholders is the rule's own, so literal text
+  and optional parts keep the rule's shape,
 - each value is one its placeholder admits,
+- each other placeholder is the rule's, bare, or narrower,
+- the name, read with the rule's constraints in its bare placeholders, has one
+  reading, as [any pattern](MATCHING.MD#captures-must-be-unambiguous) must,
 - the written-in captures are exactly one grouping's `by`.
 
 Any other shape is `invalid_instance`.
@@ -423,6 +431,44 @@ rule. A capture from a directory segment cannot be written in, since a
 directory is declared as a directory instance. A group declared beside its
 rule is the same declaration in every directory the rule reaches, as with any
 sibling instance.
+
+### Narrowing a group
+
+A declaration may admit fewer of its group's files than the rule does, by
+listing fewer names where the rule lists several:
+
+```js
+// espalier/migrations/[feature=00000][step=00]_[name@snake].[kind={schema,tables,grants}]{,.[role@snake]}.sql.mjs
+export const groups = { feature: { by: ["feature"], description: "one feature's steps", guidance: "" } };
+```
+
+```js
+// espalier/migrations/00002[step]_[name].[kind={schema,tables}]{,.[role]}.sql.mjs
+export const instanceOf = "[feature=00000][step=00]_[name@snake].[kind={schema,tables,grants}]{,.[role@snake]}.sql.mjs";
+export const description = "orders";
+```
+
+Feature `00002` creates tables and grants nothing. A list in a declaration
+names values its rule's placeholder admits; one the rule does not admit is
+`invalid_instance`. It may name just one, `[kind={schema}]`, which a rule's
+list may not: in a rule one name is a static name and is written as one, but a
+declaration that wrote `schema` would be writing a value in, as it does for
+the grouping's captures, while a one-name list keeps the placeholder and says
+it is narrowed. A declaration narrows its rule and never widens it. A mask
+or a case style is written exactly as the rule writes it, or left bare:
+whether one mask admits only what another does is not something espalier
+decides.
+
+A narrowing is a requirement, as everything a declaration adds to its rule is.
+The group's files are still the rule's, so `explain` names the rule as their
+owner, but each the declaration does not admit, such as
+`0000201_orders.grants.admin.sql`, is reported by `lint` as
+`outside_declared_group`, naming the declaration to widen, and `explain`
+marks the declaration `outside` for it. `create` refuses such a file with
+`invalid_create_target`. Only files the declaration admits count toward its
+group's requiredness, so a group whose only files lie outside it is also
+`missing_required_group`. Where a named instance and its contract both declare
+the group, each declaration's narrowing holds.
 
 ### In a named instance
 

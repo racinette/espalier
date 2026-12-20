@@ -39,6 +39,8 @@ export interface DeclaredGroupAnswer {
   captures: Record<string, string>;
   description: string | null;
   guidance: string;
+  /** Present when the declaration narrows its rule and does not admit the explained file. docs/INSTANCES.MD "Narrowing a group". */
+  outside?: true;
 }
 
 /** One grouping a rule declares, as `explain` reports it. */
@@ -279,6 +281,9 @@ function groupBlocks(groups: GroupAnswer[], concise: boolean): string[] {
     if (group.instance !== undefined) {
       lines.push("", `  Declared as ${group.instance.pattern}${group.instance.description === null ? "" : `  ${group.instance.description}`}`);
       if (!concise && group.instance.guidance !== "") lines.push("", ...group.instance.guidance.split("\n").map((line) => `    ${line}`));
+      if (group.instance.outside === true) {
+        lines.push("", "  Outside: the declaration narrows its rule and does not admit this file (outside_declared_group)");
+      }
     }
     if (group.abstract && group.captures !== undefined && group.instance === undefined) {
       lines.push("", "  Undeclared: this group must be declared; see `espalier help instances`");

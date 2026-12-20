@@ -242,7 +242,8 @@ A capture may instead list the names it accepts, in braces:
 
 The alternatives are literal, case-sensitive, nonempty and distinct, and at
 least two are required: a single alternative is a static name and should be
-written as one. They may contain `-` and `_` and no other punctuation. A mask
+written as one. A group declaration's name is the exception, where one name
+[narrows its rule](INSTANCES.MD#narrowing-a-group). They may contain `-` and `_` and no other punctuation. A mask
 cannot appear inside a list and a list cannot appear inside a mask; a name
 that must accept two shapes is two sibling rules, and ownership decides between
 them. Inside a capture, braces are always a list; a back-reference is `{name}`
@@ -1409,7 +1410,7 @@ file. A leaf marked `optional = true` never reports it.
 `missing_required_match` — a dynamic leaf with a positive `minMatches` owns too few
 files in an owning directory.
 
-`missing_required_group` — a declared group has no files in a directory its
+`missing_required_group` — a declared group has no files it admits in a directory its
 rule reaches, or, when a named instance declares it, in that instance's
 directory. A group declared `optional = true` never reports it, and a group
 both the contract and an instance declare is reported once.
@@ -1417,6 +1418,11 @@ both the contract and an instance declare is reported once.
 `undeclared_instance` — an abstract contract admits this file or directory and
 no instance declares it, or an abstract grouping has a group no module
 declares. The path is still owned. See [INSTANCES.MD](INSTANCES.MD).
+
+`outside_declared_group` — the file is in a declared group whose declaration
+narrows its rule and does not admit the file's name. The file is still owned
+by the rule; the declaration to widen is in `metadata.declared`. See
+[INSTANCES.MD](INSTANCES.MD#narrowing-a-group).
 
 Four more built-in codes do not come from matching. Three are warnings rather
 than errors: `guard_in_place`, a module still carrying a guard (see

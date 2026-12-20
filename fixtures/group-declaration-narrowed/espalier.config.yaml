@@ -1,0 +1,4 @@
+name: narrowed migration groups
+root: espalier
+ignoreFiles: []
+skip: []

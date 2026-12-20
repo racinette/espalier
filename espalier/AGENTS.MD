@@ -301,7 +301,9 @@ the directory lists no captures: `by: []`.
 When one group has a purpose of its own, such as the migration set that
 creates the users table, declare it rather than writing that into each file.
 The declaring module sits beside the rule, at the rule's name with the
-grouping's captures written as values, `0001[ord=00]_users.sql.mjs`. It
+grouping's captures written as values, `0001[ord=00]_users.sql.mjs`; its
+other placeholders may be left bare, `0001[ord]_users.sql.mjs`, or narrowed
+to a list of fewer names, which files of the group must then match. It
 exports `instanceOf` naming the rule, and may export `description`,
 `guidance` and `lint`, or only freeze or seal that group. A grouping with `abstract: true` requires every group to be
 declared. A named directory instance can declare a group in its own

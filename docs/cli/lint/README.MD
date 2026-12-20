@@ -28,7 +28,7 @@ espalier lint [paths...]
 
 1. **Compile the espalier.** Load the config, read the tree, parse every path into a pattern, import every rule module, validate its exports, build the matcher, and render computed descriptions, guidance, and directory guidance. Anything wrong here — an ambiguous espalier, a module that fails to import, an export with an invalid value, a guidance callback that fails — stops the run before repository linting begins. Workers receive rendered guidance text and descriptions; they do not evaluate those callbacks. `--no-guidance` suppresses output, not compilation or callback validation.
 2. **Collect files.** Walk the filesystem from the repository root, never descending into a directory an exclusion matches, then drop the unconditionally invisible paths. Symlinks are followed, a link onto a directory containing it is not, and a traversal failure stops the run. The walk never consults git; only `--base` reads a revision from it, separately. See [CONFIG.MD](../../CONFIG.MD).
-3. **Resolve ownership.** Each file gets exactly one structural owner, or none. Files with no owner report `unexpected_path` and are otherwise left alone. A match of an abstract contract that no instance declares reports `undeclared_instance`. Required named leaves with no file report `missing_required_file`; absent required named directory instances report `missing_required_directory`; collections below their minimum report `missing_required_match`. See [MATCHING.MD](../../MATCHING.MD).
+3. **Resolve ownership.** Each file gets exactly one structural owner, or none. Files with no owner report `unexpected_path` and are otherwise left alone. A match of an abstract contract that no instance declares reports `undeclared_instance`, and a file a narrowing group declaration does not admit reports `outside_declared_group`. Required named leaves with no file report `missing_required_file`; absent required named directory instances report `missing_required_directory`; collections below their minimum report `missing_required_match`. See [MATCHING.MD](../../MATCHING.MD).
 4. **Prepare execution.** Capture governed source contents, await addon preparation, and initialize all participating workers.
 5. **Run rules.** For every owned file: its inherited structural checks and local `lint`, plus each per-file constraint whose directory pattern and selector admit it. Run each aggregate once over its complete selected group, or, beneath a recursive directory, once per instance over that instance's selected files, and each grouping of a dynamic rule once per group of files sharing its `by` captures in one directory.
 6. **Report and clean up.** Dispose worker-local addons, apply the ignore markers in governed files to the distinct issues every invocation reported, and report them. See [Ignoring a warning](#ignoring-a-warning).
@@ -271,7 +271,7 @@ The check uses the full governed file set, even during a partial run, but
 reports only collections whose containing directory is inside the scope.
 
 `missing_required_group` — a group declared by its own module has no files
-in a directory its rule reaches. The path is that directory with a trailing
+it admits in a directory its rule reaches. The path is that directory with a trailing
 slash, or `.` at the root. Metadata names the `rule`, the `group`, its
 `captures`, and the `declared` module. A group declared `optional = true`
 never reports it. A partial run reports only directories inside the scope.
@@ -288,6 +288,12 @@ is owned, so the contract's own checks still run. An abstract grouping
 reports a group no module declares the same way, on the group's directory,
 with `metadata.group` and the group's `metadata.captures`. See
 [INSTANCES.MD](../../INSTANCES.MD).
+
+`outside_declared_group` — this file is in a declared group whose declaration
+[narrows its rule](../../INSTANCES.MD#narrowing-a-group) and does not admit
+the file's name. The file is still owned, so its rule's and grouping's checks
+still run. Metadata names the `declared` module to widen, the `group`, and its
+`captures`.
 
 `unexpected_path` carries the **deepest recognized node** in `metadata`: how far the path was recognized by the espalier, and what is declared at that point. It is never a ranked guess at where the file belongs — see [MATCHING.MD](../../MATCHING.MD).
 

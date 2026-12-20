@@ -555,9 +555,12 @@ followed by the group's values and guidance; concise output omits the guidance.
 An abstract grouping carries `abstract: true`, and a sealed one `sealed:
 true`, which human output adds as ", sealed" after the `by` names. When the file's group is
 declared, the grouping also carries `instance`: the declaring module as
-`rule`, its `pattern`, `captures`, `description` and `guidance`. Human output
-adds "Declared as <pattern>" with that guidance, or a line saying the group
-must be declared when an abstract grouping has no declaration for it. A rule
+`rule`, its `pattern`, `captures`, `description` and `guidance`, and
+`outside: true` when the declaration [narrows its rule](../../INSTANCES.MD#narrowing-a-group)
+and does not admit the file. Human output adds "Declared as <pattern>" with
+that guidance, and an "Outside" line for a file the declaration does not
+admit, or a line saying the group must be declared when an abstract grouping
+has no declaration for it. A rule
 summary under a prefix lists each grouping's declared groups as `instances`.
 A grouping a named instance adds to is one grouping in a file's explanation:
 the inherited guidance comes first, the instance's after it, and the nearest

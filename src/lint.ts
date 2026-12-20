@@ -2,7 +2,7 @@
 
 import { statSync } from "node:fs";
 import path from "node:path";
-import { declaredGroups, groupDeclared, groupModulePath, groupName, isRecursiveReference, type Constraint, type StructuralRule } from "./compile.js";
+import { declaredGroups, groupDeclared, groupModulePath, groupName, isRecursiveReference, type Constraint, type GroupInstance, type StructuralRule } from "./compile.js";
 import { loadConfig } from "./config.js";
 import { fail } from "./errors.js";
 import { startImplementations } from "./implementation.js";
@@ -13,7 +13,7 @@ import { admitConstraint, admissionGlobs, perInstance } from "./targets.js";
 import { beneathContract, isDirectoryOwnership, isOwnership, requirements, resolveDirectory, structuralChecks, type CaptureValue, type UndeclaredDirectory } from "./match.js";
 import type { Issue, Reporter } from "./output.js";
 import { eachChild } from "./nested.js";
-import { segmentName, unquote } from "./pattern.js";
+import { matchSegment, segmentName, unquote } from "./pattern.js";
 import { openConfig, type Repository } from "./repository.js";
 import { excludedBy } from "./ignore.js";
 import { guardedModules } from "./guardMarks.js";
@@ -38,6 +38,17 @@ export interface LintOptions {
  * directory they were written relative to is this one and every run below has a
  * different root. A child the scope does not reach is not run at all.
  */
+/** A declared group's name as authored, without its directory. */
+const declaredName = (instance: GroupInstance): string => instance.pattern.slice(instance.pattern.lastIndexOf("/") + 1);
+
+/**
+ * Whether a declared group admits one of its group's files: every file, unless
+ * it narrows a placeholder of its rule, and then those its name matches.
+ */
+function admittedBy(instance: GroupInstance, file: { path: string; captures: Record<string, CaptureValue> }): boolean {
+  return !instance.narrows || matchSegment(instance.segment, file.path.slice(file.path.lastIndexOf("/") + 1), file.captures) !== null;
+}
+
 export async function lint(options: LintOptions, reporter: Reporter): Promise<number> {
   const config = loadConfig(options.config, options.cwd);
   const limit = jobLimit(options.jobs === undefined ? config.lint.jobs : options.jobs);
@@ -521,6 +532,18 @@ async function collect(
         });
       }
     }
+    // A declaration that narrows a placeholder of its rule admits fewer of the
+    // group's files than the rule does; each one it does not admit is
+    // reported against it. docs/INSTANCES.MD "Narrowing a group".
+    for (const declared of declaredGroups(group.grouping, group.directory, group.captures)) {
+      if (!declared.narrows) continue;
+      for (const match of matches) {
+        if (!inScope(match.path) || admittedBy(declared, match)) continue;
+        builtin(match.path, "outside_declared_group",
+          `this file is in the ${group.grouping.name} group \`${declaredName(declared)}\`, whose declaration does not admit it; widen the declaration in \`${config.espalierRoot}/${declared.modulePath}\`, or rename the file`,
+          { declared: declared.modulePath, group: group.grouping.name, captures: group.captures });
+      }
+    }
     // A declared group's own check runs beside the grouping's, over the same
     // members; a group the contract and the instance both declare runs both.
     for (const declared of declaredGroups(group.grouping, group.directory, group.captures)) {
@@ -540,8 +563,9 @@ async function collect(
     const directory = required.path === "" ? "." : required.path;
     if (repository.ungoverned(required.path, true) === "worktree" || !inScope(required.path)) continue;
     const id = JSON.stringify([directory, required.rule.modulePath, required.grouping.name, required.grouping.by.map((name) => required.instance.captures[name])]);
-    if (groups.has(id)) continue;
-    const name = required.instance.pattern.slice(required.instance.pattern.lastIndexOf("/") + 1);
+    // Only a file the declaration admits counts toward the group it requires.
+    if (groups.get(id)?.matches.some((match) => admittedBy(required.instance, match)) === true) continue;
+    const name = declaredName(required.instance);
     builtin(required.path === "" ? "." : `${required.path}/`, "missing_required_group",
       `the declared ${required.grouping.name} group \`${name}\` has no files here; it is declared in \`${config.espalierRoot}/${required.instance.modulePath}\``, {
         rule: required.rule.modulePath,

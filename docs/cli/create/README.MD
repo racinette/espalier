@@ -110,8 +110,10 @@ write has each bracketed directory on the way in quotes.
 
 A file whose group an abstract grouping has not declared is refused the same
 way, naming the module that declares the group. Once that module exists,
-every member of the group can be created. See
-[Abstract groupings](../../INSTANCES.MD#abstract-groupings).
+every member of the group it admits can be created. See
+[Abstract groupings](../../INSTANCES.MD#abstract-groupings). A file of a group
+whose declaration [narrows its rule](../../INSTANCES.MD#narrowing-a-group) and
+does not admit the file is refused too, naming the declaration to widen.
 
 ## Sealed collections
 

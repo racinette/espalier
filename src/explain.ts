@@ -27,7 +27,7 @@ import type { Reporter } from "./output.js";
 import { closedSet, constraintGroups, instanceRequiresAnything, mapEntries, requiredUnder, subtree, type MapEntry } from "./render.js";
 import { delegated } from "./nested.js";
 import { open } from "./repository.js";
-import type { CaptureValue } from "./pattern.js";
+import { matchSegment, type CaptureValue } from "./pattern.js";
 import { admitConstraint } from "./targets.js";
 
 export interface ExplainOptions {
@@ -326,7 +326,10 @@ export async function explain(options: ExplainOptions, reporter: Reporter): Prom
     ...(abstract ? { abstract: true as const } : {}),
     ...(sealed ? { sealed: true as const } : {}),
     captures: Object.fromEntries(grouping.by.map((name) => [name, captures[name]!])),
-    ...(declared === undefined ? {} : { instance: declaredAnswer(declared) }),
+    ...(declared === undefined ? {} : { instance: {
+      ...declaredAnswer(declared),
+      ...(declared.narrows && matchSegment(declared.segment, path.posix.basename(target), captures) === null ? { outside: true as const } : {}),
+    } }),
   }));
 
   // The instance a file beneath a recursive contract occupies, and what declares it.
