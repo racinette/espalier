@@ -1,0 +1,4 @@
+ignoreFiles: []
+skip: [.gitkeep]
+lint:
+  bases: [tools/bases.mjs]

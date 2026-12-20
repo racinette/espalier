@@ -17,7 +17,7 @@ import { segmentName, unquote } from "./pattern.js";
 import { openConfig, type Repository } from "./repository.js";
 import { excludedBy } from "./ignore.js";
 import { guardedModules } from "./guardMarks.js";
-import { frozenViolations, loadBase, lockViolations, sealedViolations } from "./locks.js";
+import { baseRevisions, frozenViolations, loadBase, lockViolations, sealedViolations, type Base } from "./locks.js";
 
 export interface LintOptions {
   cwd: string;
@@ -215,42 +215,60 @@ async function collect(
   // the locks in force there, the files by what was frozen and sealed there.
   // docs/LOCKS.MD "Checking against a base revision".
   if (options.base !== undefined) {
-    const base = await loadBase(config.root, options.base);
-    if (base !== null) {
-      try {
+    const anchor = await loadBase(config.root, options.base);
+    const loaded = new Map<string, Base>();
+    if (anchor !== null) loaded.set(options.base, anchor);
+    try {
+      const revisions = anchor === null ? [] : await baseRevisions(anchor, options.base, config.root);
+      // A finding against several bases is reported once, against the first
+      // that shows it. docs/LOCKS.MD "Choosing the bases".
+      const reported = new Set<string>();
+      const once = (target: string, code: string, message: string, metadata: Record<string, unknown>): void => {
+        const key = `${code}\0${target}\0${String(metadata["added"] ?? "")}`;
+        if (reported.has(key)) return;
+        reported.add(key);
+        builtin(target, code, message, metadata);
+      };
+      for (const revision of revisions) {
+        let base = loaded.get(revision);
+        if (base === undefined) {
+          const opened = await loadBase(config.root, revision);
+          if (opened === null) continue;
+          loaded.set(revision, base = opened);
+        }
         const head = { config, espalier, rules: path.join(config.root, config.espalierRoot) };
         for (const violation of await lockViolations(base.side, head)) {
           if ("configFile" in violation) {
             if (!inScope(violation.configFile)) continue;
-            builtin(violation.configFile, violation.code, violation.message, { lockedBy: violation.lockedBy });
+            once(violation.configFile, violation.code, violation.message, { lockedBy: violation.lockedBy, base: revision });
             continue;
           }
           if ("file" in violation) {
             if (!inScope(violation.file)) continue;
-            builtin(violation.file, violation.code, violation.message, { via: violation.file, modules: violation.modules, lockedBy: violation.lockedBy });
+            once(violation.file, violation.code, violation.message, { via: violation.file, modules: violation.modules, lockedBy: violation.lockedBy, base: revision });
             continue;
           }
           const target = `${config.espalierRoot}/${violation.module}`;
           if (!inScope(target)) continue;
-          builtin(target, violation.code, violation.message, { module: violation.module, lockedBy: violation.lockedBy });
+          once(target, violation.code, violation.message, { module: violation.module, lockedBy: violation.lockedBy, base: revision });
         }
         for (const violation of frozenViolations(base, config.root)) {
           if (!inScope(violation.path)) continue;
-          builtin(violation.path, "frozen_file_changed",
-            `this file is frozen${violation.frozenBy === null ? "" : ` by ${violation.frozenBy}`} and ${violation.deleted ? "was removed" : "changed"} since ${options.base}${violation.appendable ? "; add a new file instead where the contract admits one" : "; changing it needs explicit authorization"}`,
-            { frozenBy: violation.frozenBy, deleted: violation.deleted, base: options.base });
+          once(violation.path, "frozen_file_changed",
+            `this file is frozen${violation.frozenBy === null ? "" : ` by ${violation.frozenBy}`} and ${violation.deleted ? "was removed" : "changed"} since ${revision}${violation.appendable ? "; add a new file instead where the contract admits one" : "; changing it needs explicit authorization"}`,
+            { frozenBy: violation.frozenBy, deleted: violation.deleted, base: revision });
         }
         for (const violation of sealedViolations(base, repository)) {
           if (!inScope(violation.path)) continue;
           const sealedBy = violation.sealedBy.join(", ");
-          builtin(violation.path, "sealed_collection_changed", violation.added
-            ? `this file joins a collection sealed by ${sealedBy} since ${options.base}; adding to it needs explicit authorization`
-            : `this file leaves a collection sealed by ${sealedBy} since ${options.base}; removing or renaming it needs explicit authorization`,
-            { sealedBy: violation.sealedBy, added: violation.added, base: options.base });
+          once(violation.path, "sealed_collection_changed", violation.added
+            ? `this file joins a collection sealed by ${sealedBy} since ${revision}; adding to it needs explicit authorization`
+            : `this file leaves a collection sealed by ${sealedBy} since ${revision}; removing or renaming it needs explicit authorization`,
+            { sealedBy: violation.sealedBy, added: violation.added, base: revision });
         }
-      } finally {
-        base.dispose();
       }
+    } finally {
+      for (const base of loaded.values()) base.dispose();
     }
   }
 

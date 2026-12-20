@@ -173,7 +173,7 @@ async function main(): Promise<number> {
         "dry-run": { type: "boolean" },
         rule: { type: "string" },
         "no-guidance": { type: "boolean" },
-        ...(command === "lint" ? { jobs: { type: "string" as const }, base: { type: "string" as const } } : {}),
+        ...(command === "lint" ? { jobs: { type: "string" as const }, base: { type: "string" as const, multiple: true as const } } : {}),
         ...(command === "explain" ? { concise: { type: "boolean" as const } } : {}),
         ...(command === "guard" ? Object.fromEntries(["close", "freeze", "seal", "lock", "open", "edit", "add"]
           .map((flag) => [flag, { type: "string" as const, multiple: true as const }])) : {}),
@@ -182,6 +182,14 @@ async function main(): Promise<number> {
     }) as { values: Record<string, unknown>; positionals: string[] });
   } catch (cause) {
     process.stderr.write(`espalier: ${(cause as Error).message}\n\n${USAGE}`);
+    return 2;
+  }
+
+  // One revision anchors the check; `lint.bases` is how a project checks
+  // against several. docs/LOCKS.MD "Choosing the bases".
+  const bases = values["base"] as string[] | undefined;
+  if (bases !== undefined && bases.length > 1) {
+    process.stderr.write("espalier: --base takes one revision; to check against several, name a module in lint.bases\n");
     return 2;
   }
 
@@ -297,7 +305,7 @@ async function main(): Promise<number> {
         guidance: values["no-guidance"] !== true,
         jobs: values["jobs"] === undefined ? undefined : values["jobs"] === "auto" ? "auto"
           : /^\d+$/.test(String(values["jobs"])) ? Number(values["jobs"]) : NaN,
-        ...(values["base"] === undefined ? {} : { base: values["base"] as string }),
+        ...(bases === undefined ? {} : { base: bases[0]! }),
       },
       reporter,
     );

@@ -160,6 +160,7 @@ See [CONFIG.MD](CONFIG.MD#addons).
 | `create_write_failed` | the rendered file or staged directory could not be written to its requested path |
 | `invalid_check_options` | programmatic check was passed the unsupported cache option |
 | `base_unreadable` | `lint --base` could not read the base revision: git is missing or fails, the revision is not a commit, or its configuration or a module there fails to load; `detail.cause` names the underlying code when there is one. See [LOCKS.MD](LOCKS.MD#checking-against-a-base-revision) |
+| `invalid_bases` | the module `lint.bases` names, read at the `--base` revision, could not be imported, has no default export that is a function, threw or rejected, or returned something other than a non-empty array of non-empty strings; `detail.module` and `detail.revision` name it. See [LOCKS.MD](LOCKS.MD#choosing-the-bases) |
 
 ## Rule-module parse locations
 

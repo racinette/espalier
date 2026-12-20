@@ -410,6 +410,25 @@ little wall-time benefit when setup dominates. Compare `--jobs 1`, `2`, and
 appropriate default here. Put expensive transferable analysis in `prepare`,
 which runs once per project; live compiler instances still belong in `setup`.
 
+## `lint.bases`
+
+The module that chooses the revisions [`lint --base`](LOCKS.MD#choosing-the-bases)
+checks a change against:
+
+```yaml
+lint:
+  bases: tools/espalier-bases.mjs
+```
+
+A path relative to the configuration file. Omitted, `lint --base <rev>` checks
+against `<rev>` alone. The module is read at that revision, never from the
+working tree, and its default export returns the revisions; what it receives
+and returns, and why it is read there, is [LOCKS.MD](LOCKS.MD#choosing-the-bases).
+A value that is not a non-empty string fails with `config_invalid_value`. From
+an [`extends`](#config-inheritance) base it is inherited with the rest of
+`lint` and resolved against that layer's configuration file. Like `lint.jobs`,
+it is not inherited by a nested project.
+
 ## `addons`
 
 A path to a module providing shared preparation and worker-local resources.

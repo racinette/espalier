@@ -88,7 +88,10 @@ change in the working tree that a lock, freeze or seal in force there covers:
 `untraceable_import`, `frozen_file_changed` and `sealed_collection_changed`. A
 locked module is compared together with every repository file it imports, and
 a changed file several locked modules import is reported once, on that file. Each child espalier
-is checked against the same revision. Without `--base`, lint never consults
+is checked against the same revision. `--base` takes one revision, and is
+refused when given twice; a project that checks against several, such as its
+last release as well, names a module in
+[`lint.bases`](../../LOCKS.MD#choosing-the-bases) that chooses them. Without `--base`, lint never consults
 git. What each lock, freeze and seal covers, and what the check can and cannot see, is
 [LOCKS.MD](../../LOCKS.MD#checking-against-a-base-revision).
 

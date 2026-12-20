@@ -12,7 +12,7 @@ import { check } from "../src/api.js";
 
 const RULE = 'export const description = "x"; export const guidance = "";\n';
 
-const CHECKS = ["locked_module_changed", "locked_directory_changed", "lock_changed", "untraceable_import", "frozen_file_changed", "sealed_collection_changed"];
+const CHECKS = ["locked_module_changed", "locked_directory_changed", "locked_config_changed", "lock_changed", "untraceable_import", "frozen_file_changed", "sealed_collection_changed"];
 
 /** Runs git in a scratch repository, failing loudly. */
 function git(root: string, ...args: string[]): void {
@@ -133,6 +133,7 @@ test("a changed file locked modules import is reported once, on the file, naming
       via: "lib/helper.mjs",
       modules: ["src/core/client.ts.mjs", "src/core/http.ts.mjs"],
       lockedBy: ["src/core/ESPALIER.mjs"],
+      base: "HEAD",
     });
     assert.match(issues[0]!.message, /lib\/helper\.mjs changed, and 2 locked modules import it: src\/core\/client\.ts\.mjs, src\/core\/http\.ts\.mjs/);
   } finally {
@@ -596,4 +597,115 @@ test("a directory only its directory module declares keeps its lock, freeze and 
     put("vendor/a.txt", "b\n");
     put("vendor/b.txt", "b\n");
   }), ["frozen_file_changed vendor/a.txt", "sealed_collection_changed vendor/b.txt"]);
+});
+
+/**
+ * A history for `lint.bases`: a release tagged `v1` with a frozen migration,
+ * then each step committed in turn. Returns the repository root.
+ */
+function history(script: string, steps: Array<(put: (name: string, contents: string) => void) => void>): string {
+  const root = mkdtempSync(path.join(os.tmpdir(), "espalier-bases-"));
+  const put = (name: string, contents: string) => {
+    mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
+    writeFileSync(path.join(root, name), contents);
+  };
+  const commit = (message: string) => {
+    git(root, "add", "-A");
+    git(root, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", message);
+  };
+  put("espalier.config.yaml", "root: espalier\nignoreFiles: []\nskip: []\nlint:\n  bases: tools/bases.mjs\n");
+  put(".espalierignore", ".git\ntools\n");
+  put("tools/bases.mjs", script);
+  put("espalier/migrations/[num=0000]_[name=a+].sql.mjs", `${RULE}export const frozen = true;\n`);
+  put("migrations/0001_users.sql", "a\n");
+  git(root, "init", "-q");
+  commit("release");
+  git(root, "tag", "v1");
+  steps.forEach((step, index) => {
+    step(put);
+    commit(`step ${index}`);
+  });
+  return root;
+}
+
+/** The previous release, found the way a project's own script would find it. */
+const LAST_TAG = `import { execFileSync } from "node:child_process";
+export default ({ base, root }) => [base, execFileSync("git", ["describe", "--tags", "--abbrev=0", base], { cwd: root, encoding: "utf8" }).trim()];
+`;
+
+test("lint.bases checks against every revision its module returns, so an unfreeze and an edit in two changes are caught", async () => {
+  const unfreeze = (put: (name: string, contents: string) => void) => put("espalier/migrations/[num=0000]_[name=a+].sql.mjs", RULE);
+  const edit = (put: (name: string, contents: string) => void) => put("migrations/0001_users.sql", "b\n");
+  const root = history(LAST_TAG, [unfreeze, edit]);
+  try {
+    const issues = await check({ cwd: root, jobs: 1, base: "HEAD~1" });
+    assert.deepEqual(issues.map((issue) => [issue.code, issue.path, issue.metadata["base"]]), [["frozen_file_changed", "migrations/0001_users.sql", "v1"]]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+  // Without the module, the named revision is the only base, as before.
+  const plain = history('export default ({ base }) => [base];\n', [unfreeze, edit]);
+  try {
+    assert.deepEqual(await check({ cwd: plain, jobs: 1, base: "HEAD~1" }), []);
+  } finally {
+    rmSync(plain, { recursive: true, force: true });
+  }
+});
+
+test("the lint.bases module is the base's copy, so a change cannot choose what it is judged against", async () => {
+  const root = history(LAST_TAG, [
+    (put) => put("espalier/migrations/[num=0000]_[name=a+].sql.mjs", RULE),
+  ]);
+  try {
+    // The working tree weakens the module and edits the migration together.
+    writeFileSync(path.join(root, "tools/bases.mjs"), "export default ({ base }) => [base];\n");
+    writeFileSync(path.join(root, "migrations/0001_users.sql"), "b\n");
+    const issues = await check({ cwd: root, jobs: 1, base: "HEAD" });
+    assert.deepEqual(issues.map((issue) => [issue.code, issue.metadata["base"]]), [["frozen_file_changed", "v1"]]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a lint.bases module that fails, or returns no revisions or something else, stops the run", async () => {
+  for (const [script, said] of [
+    ['export default () => { throw new Error("no tags"); };\n', /failed: no tags/],
+    ["export const bases = [];\n", /no default export that is a function/],
+    ["export default () => [];\n", /returned no revisions/],
+    ['export default () => ["HEAD", 1];\n', /an array of revisions/],
+  ] as const) {
+    const root = history(script, []);
+    try {
+      await assert.rejects(check({ cwd: root, jobs: 1, base: "HEAD" }), (cause: { code: string; message: string }) => {
+        assert.equal(cause.code, "invalid_bases");
+        assert.match(cause.message, said);
+        assert.match(cause.message, /tools\/bases\.mjs, as of HEAD/);
+        return true;
+      });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+});
+
+test("under locks, changing lint.bases or the module it names is a locked configuration change", async () => {
+  const lockedBase = {
+    "espalier/ESPALIER.mjs": "export const locked = true;\n",
+    "espalier/main.ts.mjs": RULE,
+    "main.ts": "",
+    "tools/bases.mjs": "export default ({ base }) => [base];\n",
+    ".espalierignore": "tools\n",
+  };
+  const config = "root: espalier\nignoreFiles: []\nskip: []\nlint:\n  bases: tools/bases.mjs\n";
+  assert.deepEqual(await compare(lockedBase, (put) => {
+    put("tools/bases.mjs", "export default ({ base }) => [base]; // edited\n");
+  }, config), ["locked_config_changed espalier.config.yaml"]);
+  assert.deepEqual(await compare(lockedBase, (put) => {
+    put("espalier.config.yaml", "root: espalier\nignoreFiles: []\nskip: []\n");
+  }, config), ["locked_config_changed espalier.config.yaml"]);
+  // Without a lock in force, the module is the project's to change.
+  const { "espalier/ESPALIER.mjs": _lock, ...unlocked } = lockedBase;
+  assert.deepEqual(await compare(unlocked, (put) => {
+    put("tools/bases.mjs", "export default ({ base }) => [base]; // edited\n");
+  }, config), []);
 });

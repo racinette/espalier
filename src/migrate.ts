@@ -78,7 +78,7 @@ export function rewriteConfigText(
   text: string,
   values: Record<string, unknown>,
 ): string {
-  parseLintConfig(values["lint"]);
+  parseLintConfig(values["lint"], ".");
   const inline = legacyInline(values);
   const mode = legacyGuidanceMode(values);
   const skip = skipAfterRewrite(values);

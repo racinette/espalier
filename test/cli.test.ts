@@ -184,6 +184,15 @@ test("an unknown format is refused by name", () => {
   });
 });
 
+test("a second --base is refused rather than silently replacing the first", () => {
+  scratch((root) => {
+    const twice = run(root, ["lint", "--base", "HEAD", "--base", "HEAD~1"]);
+    assert.match(twice.stderr, /--base takes one revision; to check against several, name a module in lint\.bases/);
+    assert.equal(twice.stdout, "");
+    assert.equal(twice.status, 2);
+  });
+});
+
 test("explain needs a path", () => {
   scratch((root) => {
     const bare = run(root, ["explain", "--format", "jsonl"]);

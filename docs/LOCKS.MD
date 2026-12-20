@@ -266,7 +266,13 @@ migration set that no step may join.
 
 `frozen` and `sealed` are part of the espalier like any other export, so
 whether a change to one needs authorization is the lock's question: a frozen
-rule in a locked directory can be unfrozen only with authorization.
+rule in a locked directory can be unfrozen only with authorization. Without a
+lock, nothing stops it. [`lint --base`](#checking-against-a-base-revision)
+judges each change by what was in force at its own base, so one change can
+remove a `frozen` export and the next can edit the file, and each passes on its
+own. A freeze that has to hold, such as a released migration's, belongs in a
+locked module: removing it is then a `locked_module_changed`, and removing the
+lock first is a `lock_changed`.
 
 ## Checking against a base revision
 
@@ -286,13 +292,14 @@ consults git, and its answer depends on the working tree alone.
 |---|---|
 | `locked_module_changed` | a locked module, a local overlay on a locked base module, or a repository file it imports, changed; or a locked module or overlay was removed |
 | `locked_directory_changed` | a module was added to a locked directory |
-| `locked_config_changed` | `extends`, `root` or `addons` changed in `espalier.config.yaml` while locks were in force at the base |
+| `locked_config_changed` | `extends`, `root`, `addons` or [`lint.bases`](#choosing-the-bases) changed in `espalier.config.yaml`, or the module `lint.bases` names or a file it imports changed, while locks were in force at the base |
 | `lock_changed` | a `locked` export was added, removed or changed |
 | `untraceable_import` | a locked module, or a repository file it imports, imports a computed path: an expression, or a template with a substitution |
 | `frozen_file_changed` | a file frozen at the base changed, or was removed or renamed |
 | `sealed_collection_changed` | a file joined or left a collection sealed at the base |
 
-The issues are errors. A lock issue sits on the module's path under the
+The issues are errors. Each names the revision that showed it as `base` in
+its metadata. A lock issue sits on the module's path under the
 espalier root, with metadata naming the `module` and the module whose export
 decided the lock as `lockedBy`. A repository file that locked modules import
 is reported once, on that file, however many import it: its metadata names it
@@ -358,6 +365,53 @@ or a label, before a failing check may be overridden:
 - run: git fetch origin main
 - run: npx espalier lint --base origin/main
 ```
+
+### Choosing the bases
+
+`--base` names one revision: what the change is being merged into, which only
+the caller knows. Which other revisions the change must also answer to is the
+project's own policy, such as its last release, a release branch, or a tag
+for each package, so espalier does not guess it from a versioning scheme.
+`lint.bases` in `espalier.config.yaml` names a module that decides:
+
+```js
+// tools/espalier-bases.mjs
+import { execFileSync } from "node:child_process";
+
+export default ({ base, root }) => {
+  const release = execFileSync("git", ["describe", "--tags", "--abbrev=0", base], { cwd: root, encoding: "utf8" }).trim();
+  return [base, release];
+};
+```
+
+`lint --base <rev>` then checks the change against every revision the module
+returns, and only those. The default export receives `base`, the revision
+`--base` named, and `root`, the project's absolute directory, and returns an
+array of revisions, or a promise of one. It is called once per run, and each
+espalier, nested ones included, calls its own. Without `lint.bases` the list
+is `<rev>` alone.
+
+The module, and the configuration naming it, are read at the `--base`
+revision, never from the working tree. Whatever chooses what a change is
+judged against cannot be part of that change: a branch that edited the module
+to return nothing would otherwise pass every check. An edit to the module takes
+effect once it is merged into the revision later changes name, and while the
+espalier has locks in force there, the edit is itself a
+`locked_config_changed`. A module the configuration reaches through `extends`
+into `node_modules/` is read from the installed package, as the base's rule
+modules are.
+
+A finding the change shows against several of the revisions is reported once,
+against the first in the list that shows it. A revision further back than
+`--base` answers for everything since it, so a change approved since then,
+such as an unfrozen migration set, is reported on every later change until
+that revision moves past it; choosing the revisions decides how long an
+approval lasts. A module that fails to import, has no function as its default
+export, throws, or returns anything but a non-empty array of non-empty strings
+stops the run with `invalid_bases`. An empty list is refused rather than read
+as "check nothing": return `[base]` to check against the named revision alone.
+`--base` given twice is refused for the same reason the module exists: a
+second revision belongs in policy the project versions, not in one CI line.
 
 ## Guarding a piece of work
 

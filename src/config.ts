@@ -69,7 +69,14 @@ export interface Config {
   addons: string | null;
   /** Absolute paths to all configured addon modules across layers, base to local. */
   addonPaths: string[];
-  lint: { jobs: number | "auto" };
+  lint: {
+    jobs: number | "auto";
+    /**
+     * Absolute path of the module choosing the revisions `lint --base`
+     * checks against, or null for the named revision alone.
+     */
+    bases: string | null;
+  };
   build: { filename: string; espalierGuidance: boolean };
 }
 
@@ -171,21 +178,28 @@ function asBoolean(value: unknown, key: string): boolean {
   return value;
 }
 
-/** The configured limit stays unevaluated so each project sizes its own pool. */
-export function parseLintConfig(value: unknown): Config["lint"] {
-  if (value === undefined) return { jobs: "auto" };
+/**
+ * The configured limit stays unevaluated so each project sizes its own pool.
+ * `bases` is resolved against `root`, the directory of the file that names it.
+ */
+export function parseLintConfig(value: unknown, root: string): Config["lint"] {
+  if (value === undefined) return { jobs: "auto", bases: null };
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
     fail("config_invalid_value", "lint must be a mapping");
   }
   const entries = value as Record<string, unknown>;
   for (const key of Object.keys(entries)) {
-    if (key !== "jobs") fail("config_unknown_key", `unknown configuration key "lint.${key}"`);
+    if (key !== "jobs" && key !== "bases") fail("config_unknown_key", `unknown configuration key "lint.${key}"`);
   }
   const jobs = "jobs" in entries ? entries["jobs"] : "auto";
   if (jobs !== "auto" && (typeof jobs !== "number" || !Number.isSafeInteger(jobs) || jobs < 1)) {
     fail("config_invalid_value", "lint.jobs must be a positive safe integer or auto");
   }
-  return { jobs };
+  const bases = "bases" in entries ? entries["bases"] : null;
+  if (bases !== null && (typeof bases !== "string" || bases === "")) {
+    fail("config_invalid_value", "lint.bases must be the path of a module");
+  }
+  return { jobs, bases: bases === null ? null : path.resolve(root, bases) };
 }
 
 function canonicalConfigPath(configPath: string): string {
@@ -378,7 +392,7 @@ function loadConfigChain(
 
   const lint = base !== null && values["lint"] === undefined
     ? base.lint
-    : parseLintConfig(values["lint"]);
+    : parseLintConfig(values["lint"], root);
 
   const espalierAbsolute = path.join(root, espalierRoot);
   if (existsSync(espalierAbsolute)) {

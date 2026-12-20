@@ -10,6 +10,7 @@
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { directoryLock, type Espalier, type ModuleRecord } from "./compile.js";
 import { CONFIG_FILENAME, isRelativeExtends, loadConfig, type Config } from "./config.js";
 import { hashFiles, ignoredEntries, listTree, readObjects, repoLocation, resolveRevision, type TreeEntry } from "./git.js";
@@ -45,7 +46,8 @@ export interface ImportViolation {
 
 /**
  * A configuration change that could weaken or bypass locks in force at the base
- * (editing `extends`, `addons` or `root` in `espalier.config.yaml`).
+ * (editing `extends`, `addons` or `root` in `espalier.config.yaml`, or
+ * `lint.bases` or the module it names).
  */
 export interface ConfigViolation {
   /** Repository-relative path of the config file. */
@@ -262,6 +264,37 @@ export function frozenViolations(base: Base, root: string): FrozenViolation[] {
   return violations;
 }
 
+/**
+ * The revisions `lint --base <revision>` checks against: whatever the module
+ * `lint.bases` names in the configuration at that revision returns, or the
+ * revision alone. The module is the base's copy, never the working tree's, so
+ * a change cannot choose what it is judged against. docs/LOCKS.MD "Choosing
+ * the bases".
+ */
+export async function baseRevisions(anchor: Base, revision: string, root: string): Promise<string[]> {
+  const script = anchor.repository.config.lint.bases;
+  if (script === null) return [revision];
+  const shown = path.relative(anchor.repository.config.root, script).split(path.sep).join("/");
+  const refuse = (problem: string): never =>
+    fail("invalid_bases", `the lint.bases module ${shown}, as of ${revision}, ${problem}`, { module: shown, revision });
+  let chosen: unknown;
+  try {
+    const loaded = (await import(pathToFileURL(script).href)) as { default?: unknown };
+    if (typeof loaded.default !== "function") refuse("has no default export that is a function");
+    chosen = await (loaded.default as (context: { base: string; root: string }) => unknown)({ base: revision, root });
+  } catch (cause) {
+    if (cause instanceof OperationalError) throw cause;
+    refuse(`failed: ${cause instanceof Error ? cause.message : String(cause)}`);
+  }
+  if (!Array.isArray(chosen) || chosen.some((entry) => typeof entry !== "string" || entry === "")) {
+    refuse("must return an array of revisions, each a non-empty string");
+  }
+  const revisions = chosen as string[];
+  // An empty list would turn the check off without saying so.
+  if (revisions.length === 0) refuse("returned no revisions; return the base itself to check against it alone");
+  return [...new Set(revisions)];
+}
+
 /** A file that joined or left a collection sealed at the base. */
 export interface SealViolation {
   path: string;
@@ -422,8 +455,9 @@ export async function lockViolations(base: Side, head: Side): Promise<Array<Lock
     return cut === -1 ? "" : module.slice(0, cut);
   };
 
-  // If the base revision had any locked module, guard `extends`, `root` and
-  // `addons` in `espalier.config.yaml` so a PR cannot drop or repoint layers.
+  // If the base revision had any locked module, guard `extends`, `root`,
+  // `addons` and `lint.bases` in `espalier.config.yaml` so a PR cannot drop or
+  // repoint layers, or change what later changes are checked against.
   const baseLockHolders = [...new Set(
     [...base.espalier.modules.values()]
       .filter((entry) => entry.locked)
@@ -434,6 +468,20 @@ export async function lockViolations(base: Side, head: Side): Promise<Array<Lock
     if (base.config.extends !== head.config.extends) changedKeys.push("extends");
     if (base.config.espalierRoot !== head.config.espalierRoot) changedKeys.push("root");
     if (base.config.addons !== head.config.addons) changedKeys.push("addons");
+    // The bases module decides what later changes are judged against, so
+    // under locks it is guarded like the keys above, its imports included.
+    const bases = (side: Side): { at: string | null; files: Map<string, string> } => {
+      const script = side.config.lint.bases;
+      if (script === null) return { at: null, files: new Map() };
+      return { at: path.relative(side.config.root, script), files: closure(script, side.config.root).files };
+    };
+    const basesWere = bases(base);
+    const basesNow = bases(head);
+    if (basesWere.at !== basesNow.at
+      || basesWere.files.size !== basesNow.files.size
+      || [...basesWere.files].some(([file, source]) => basesNow.files.get(file) !== source)) {
+      changedKeys.push("lint.bases");
+    }
     if (changedKeys.length > 0) {
       const configFile = path.relative(head.config.root, head.config.configPath).split(path.sep).join("/");
       violations.push({
