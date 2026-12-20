@@ -22,6 +22,12 @@ files directly without directory-resolution hacks.
 **One linear chain.** `extends` takes a single string and is followed
 transitively (`base0 → … → local`). A linear stack keeps lock inheritance,
 config merging, addon ordering and `explain` provenance unambiguous.
+`extends` never takes a list. Two parents raise questions with no answer a
+reader can predict: which one's lock decides a shared path, in which order
+their addons run, what a diamond inherits twice. A project whose parts follow
+different bases gives each part a
+[nested espalier](../docs/CONFIG.MD#nested-espaliers) of its own, extending the
+base that part needs.
 
 **Monotonic refinement, never replacement.** When a layer declares a module at
 the same virtual path as a base layer, it composes the way a named instance
@@ -36,9 +42,6 @@ imports without reaching into the consuming repository.
 
 ## Deferred
 
-- **Multi-parent array `extends`:** Omitted until a concrete need justifies
-  diamond/ordering complexity; transitive single-parent chaining covers
-  company-preset → framework hierarchies.
 - **Inspecting historical `node_modules` in `--base`:** `loadBase` links the
   working tree's `node_modules` rather than installing `<ref>`'s dependencies,
   so version bumps to an npm base package remain governed by lockfile review.
