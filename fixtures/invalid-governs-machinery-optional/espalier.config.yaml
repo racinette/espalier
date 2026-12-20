@@ -1,0 +1,6 @@
+root: espalier
+
+ignoreFiles:
+  - .customignore
+
+skip: []

@@ -1,5 +1,8 @@
 {
   "exit": 2,
-  "error": "ignored_required_path",
+  "error": {
+    "code": "ignored_required_path",
+    "message": "main.ts is required by the espalier and also ignored by .espalierignore"
+  },
   "issues": []
 }

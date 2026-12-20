@@ -15,7 +15,7 @@ import type { Issue, Reporter } from "./output.js";
 import { eachChild } from "./nested.js";
 import { segmentName, unquote } from "./pattern.js";
 import { openConfig, type Repository } from "./repository.js";
-import { ignores } from "./ignore.js";
+import { excludedBy } from "./ignore.js";
 import { guardedModules } from "./guardMarks.js";
 import { frozenViolations, loadBase, lockViolations, sealedViolations } from "./locks.js";
 
@@ -271,10 +271,11 @@ async function collect(
     if (excluded === "worktree") continue;
     if (!inScope(required.path)) continue;
     if (repository.visibleSet.has(required.path)) continue;
-    if (ignores(repository.ignoreRules, required.path)) {
+    const ignoredBy = excludedBy(repository.ignoreRules, required.path)?.origin;
+    if (ignoredBy !== undefined) {
       fail(
         "ignored_required_path",
-        `${required.path} is required by the espalier and also matched by \`ignore\``,
+        `${required.path} is required by the espalier and also ignored by ${ignoredBy}`,
         { path: required.path },
       );
     }

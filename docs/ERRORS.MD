@@ -98,7 +98,8 @@ See [TYPES.MD](TYPES.MD).
 
 | Code | |
 |---|---|
-| `ignored_required_path` | a static leaf hidden by external policy or `.espalierignore` — the configuration asks for both and gets neither |
+| `ignored_required_path` | a static leaf hidden by external policy or `.espalierignore` — the configuration asks for both and gets neither. The message names the ignore file |
+| `governs_machinery` | a static leaf, required or optional, declares one of espalier's own inputs: the configuration, an `.espalierignore`, an ignore file `ignoreFiles` reads, a path in the espalier root, or a file `build` generated. See [CONFIG.MD](CONFIG.MD#what-is-ignored-without-being-configured) |
 
 ## During a run
 

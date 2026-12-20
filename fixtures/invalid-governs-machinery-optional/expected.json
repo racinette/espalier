@@ -1,0 +1,9 @@
+{
+  "exit": 2,
+  "error": {
+    "code": "governs_machinery",
+    "message": "espalier/.customignore.mjs declares .customignore, which is espalier's own machinery (named in `ignoreFiles`) and cannot be governed; delete the rule",
+    "detail": { "path": ".customignore" }
+  },
+  "issues": []
+}

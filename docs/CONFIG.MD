@@ -334,6 +334,8 @@ External ignore files are on that list for the same reason the config is: they a
 
 These cannot be un-ignored. Generated documentation is identified by its provenance header, not by path, because `build` distributes files through the tree rather than confining them to one directory.
 
+Nor can a rule declare them. A static leaf, required or optional, whose path is one of these stops the run with `governs_machinery`, naming the module to delete. The path is never governed, so a required rule for it would report a file that is right there as missing, and an optional one would promise a check that never runs. A pattern that would also match one of them, such as `[name].yaml` beside the configuration, is not refused: the machinery is simply not among its members.
+
 Git metadata follows explicit ignore policy. The shipped `.espalierignore`
 contains `.git`, covering both files and directories at any depth. Removing
 that entry makes metadata eligible like any other path. `skip` separately
