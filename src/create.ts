@@ -11,6 +11,7 @@ import path from "node:path";
 import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
 import { OperationalError, fail } from "./errors.js";
 import {
+  fileSeals,
   isDirectoryOwnership,
   isOwnership,
   recursiveStep,
@@ -370,6 +371,48 @@ function parseTemplateOptions(
   }
 }
 
+/**
+ * Warns about each sealed collection the new files join, once per collection.
+ * A sealed grouping is joined only by a file of a group none of its present
+ * files is in, as `lint --base` counts it. `create` has no base, so it cannot
+ * tell a seal in force there from one this change adds, and warns rather than
+ * refuses. docs/cli/create/README.MD "Sealed collections".
+ */
+function warnSealed(repository: Repository, files: string[], reporter: Reporter): void {
+  const { espalier } = repository;
+  const present = new Map<string, Set<string>>();
+  const groupsIn = (directory: string): Set<string> => {
+    let found = present.get(directory);
+    if (found !== undefined) return found;
+    found = new Set();
+    for (const file of repository.visible) {
+      if (path.posix.dirname(file).replace(/^\.$/, "") !== directory) continue;
+      for (const seal of fileSeals(espalier, file, repository.resolve(file))) {
+        if (seal.group !== undefined) found.add(`${seal.key} ${seal.group}`);
+      }
+    }
+    present.set(directory, found);
+    return found;
+  };
+  const joined = new Map<string, { by: string; files: string[] }>();
+  for (const file of files) {
+    const directory = path.posix.dirname(file).replace(/^\.$/, "");
+    for (const seal of fileSeals(espalier, file, repository.resolve(file))) {
+      if (seal.group !== undefined && groupsIn(directory).has(`${seal.key} ${seal.group}`)) continue;
+      const collection = joined.get(seal.key) ?? { by: seal.by, files: [] };
+      collection.files.push(file);
+      joined.set(seal.key, collection);
+    }
+  }
+  for (const { by, files: members } of joined.values()) {
+    const named = members.map((file) => `\`${file}\``).join(", ");
+    reporter.warning(
+      `${named} ${members.length === 1 ? "joins" : "join"} a collection sealed by \`${repository.config.espalierRoot}/${by}\`; ` +
+        `\`lint --base\` reports ${members.length === 1 ? "it" : "them"} as \`sealed_collection_changed\` against any base where that seal is in force`,
+    );
+  }
+}
+
 async function createFile(
   absolute: string,
   target: string,
@@ -422,6 +465,7 @@ async function createFile(
         });
   if (preview) {
     reporter.preview({ target, files: [{ path: target, contents }] });
+    warnSealed(repository, [target], reporter);
     return 0;
   }
   try {
@@ -439,6 +483,7 @@ async function createFile(
   }
 
   reporter.record({ kind: "written", path: target });
+  warnSealed(repository, [target], reporter);
   return 0;
 }
 
@@ -563,6 +608,7 @@ async function createDirectory(
       target: `${target}/`,
       files: rendered.map(({ file, contents }) => ({ path: file.path, contents })),
     });
+    warnSealed(repository, files.map((file) => file.path), reporter);
     return 0;
   }
 
@@ -596,6 +642,7 @@ async function createDirectory(
 
   if (files.length === 0) reporter.record({ kind: "written", path: `${target}/` });
   for (const file of files) reporter.record({ kind: "written", path: file.path });
+  warnSealed(repository, files.map((file) => file.path), reporter);
   return 0;
 }
 

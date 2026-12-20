@@ -245,6 +245,12 @@ these; it carries `description`, `guidance` and `locked` only. `lint --base`
 judges a change by this order as it stood at the base. Generated guidance
 marks the rule tree's directories by the same order.
 
+`espalier create` writes into a sealed collection and warns, naming each seal
+the new files join, counted the way `lint --base` counts them. It has no base
+to judge against, and a seal the same change adds admits its first files, so
+it leaves the verdict to the check. See
+[cli/create](cli/create/README.MD#sealed-collections).
+
 ## Frozen and sealed together
 
 | | Edit an existing file | Remove or rename one | Add a file |

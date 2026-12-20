@@ -113,6 +113,30 @@ way, naming the module that declares the group. Once that module exists,
 every member of the group can be created. See
 [Abstract groupings](../../INSTANCES.MD#abstract-groupings).
 
+## Sealed collections
+
+A file joining a [sealed collection](../../LOCKS.MD#sealed-collections) is
+written, and `create` warns once for each collection the new files join,
+naming them and the module whose `sealed` export closed it. The warning is
+shown after the files are written, and after a preview. It counts as
+`lint --base` does: a file of a group a sealed grouping already has joins
+nothing, and a file that starts a new group joins it.
+
+```text
+written   migrations/000201_orders.sql
+
+1 written
+
+`migrations/000201_orders.sql` joins a collection sealed by `espalier/migrations/[num=0000][ord=00]_[table=a+].sql.mjs groups.set`; `lint --base` reports it as `sealed_collection_changed` against any base where that seal is in force
+```
+
+It is a warning, and `create` exits `0`, because whether the file may join
+is a question about a base revision, and `create` has none. A seal the same
+change adds, such as a sealed declaration written for a new migration set,
+admits the files created with it: `create` still warns, and `lint --base`
+sees that the seal was not in force at the base and reports nothing. Against a base where it was, the file
+is a `sealed_collection_changed` that needs authorization.
+
 ## Beneath a recursive directory
 
 A file a [recursive directory](../../MATCHING.MD#recursive-directories) owns
