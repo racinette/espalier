@@ -453,7 +453,8 @@ such as applied migrations as they are while new ones are added, and `sealed`
 keeps a collection, such as the languages a product ships, from gaining or
 losing a file. `espalier lint --base origin/main` reports every change that
 touches a lock, a frozen file or a sealed collection, so a project can require
-approval for it. See [locks](docs/LOCKS.MD).
+approval for it, and a module the project writes can add revisions to check
+against, such as its last release. See [locks](docs/LOCKS.MD).
 
 The same exports can fence one piece of work. `espalier guard --close .
 --open src/components/Checkout/` locks, freezes and seals everything but the

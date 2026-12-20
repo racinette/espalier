@@ -546,7 +546,11 @@ with the captures the base path binds.
 
 One group can be declared with its own `description`, `guidance` and `lint`,
 by a module at the rule's name with the grouping's captures written as values:
-`0001[ord=00]_users.sql.mjs` declares the `0001`, `users` group of `set`. A
+`0001[ord=00]_users.sql.mjs` declares the `0001`, `users` group of `set`. Its
+other placeholders are written as the rule writes them, bare, as in
+`0001[ord]_users.sql.mjs`, or narrowed to fewer listed names, which the
+group's files must then match; see
+[Narrowing a group](INSTANCES.MD#narrowing-a-group). A
 declared group must exist unless it is `optional`. With `abstract: true` every
 group must be declared. A named instance can declare groups that hold only
 its own files. See [INSTANCES.MD](INSTANCES.MD#declaring-a-group).

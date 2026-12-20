@@ -617,7 +617,9 @@ not under a grouping's.
 
 Declared groups nest under their grouping, as a contract's instances nest
 under the contract. Each is headed by the name that declares it, with the
-grouping's captures written in, and its own guidance follows. A closing note
+grouping's captures written in, and a placeholder the declaration leaves bare
+shown with its rule's constraint, so the heading states what the group's files
+must match; its own guidance follows. A closing note
 says whether a new group needs a declaration and points at
 `espalier help instances`:
 

@@ -385,7 +385,24 @@ export default ({ base, root }) => {
 ```
 
 `lint --base <rev>` then checks the change against every revision the module
-returns, and only those. The default export receives `base`, the revision
+returns, and only those. The module sees only the revision, so it tells the
+checks a project runs apart by where that revision lies. A
+[guard commit](#guarding-a-piece-of-work) is on a working branch, and checking
+against an older release there would report every change since it beside the
+work's own, so the module returns such a base alone:
+
+```js
+// tools/espalier-bases.mjs
+import { execFileSync } from "node:child_process";
+
+const git = (root, ...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
+
+export default ({ base, root }) => {
+  // A base the main branch does not contain, such as a guard commit, is checked alone.
+  try { git(root, "merge-base", "--is-ancestor", base, "origin/main"); } catch { return [base]; }
+  return [base, git(root, "describe", "--tags", "--abbrev=0", base)];
+};
+``` The default export receives `base`, the revision
 `--base` named, and `root`, the project's absolute directory, and returns an
 array of revisions, or a promise of one. It is called once per run, and each
 espalier, nested ones included, calls its own. Without `lint.bases` the list

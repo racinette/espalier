@@ -84,15 +84,19 @@ Choosing whether an obligation is per-file or aggregate is
 `--base <rev>` names a git revision, such as a pull request's target branch or
 `HEAD`. Lint then also reads the repository at that revision and reports every
 change in the working tree that a lock, freeze or seal in force there covers:
-`locked_module_changed`, `locked_directory_changed`, `lock_changed`,
-`untraceable_import`, `frozen_file_changed` and `sealed_collection_changed`. A
-locked module is compared together with every repository file it imports, and
-a changed file several locked modules import is reported once, on that file. Each child espalier
-is checked against the same revision. `--base` takes one revision, and is
-refused when given twice; a project that checks against several, such as its
-last release as well, names a module in
-[`lint.bases`](../../LOCKS.MD#choosing-the-bases) that chooses them. Without `--base`, lint never consults
-git. What each lock, freeze and seal covers, and what the check can and cannot see, is
+`locked_module_changed`, `locked_directory_changed`, `locked_config_changed`,
+`lock_changed`, `untraceable_import`, `frozen_file_changed` and
+`sealed_collection_changed`, each with the revision that showed it as
+`metadata.base`. A locked module is compared together with every repository
+file it imports, and a changed file several locked modules import is reported
+once, on that file.
+
+`--base` takes one revision, and is refused when given twice. A project that
+checks against several, such as its last release as well, names a module in
+[`lint.bases`](../../LOCKS.MD#choosing-the-bases) that chooses them. Each
+child espalier is checked against the same revision, and chooses any others
+with its own `lint.bases`. Without `--base`, lint never consults git. What
+each lock, freeze and seal covers, and what the check can and cannot see, is
 [LOCKS.MD](../../LOCKS.MD#checking-against-a-base-revision).
 
 Every module carrying a guard's marks is reported as `guard_in_place`, on the

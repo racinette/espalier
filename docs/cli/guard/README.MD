@@ -171,6 +171,10 @@ git commit -am "Lift the guard"
 
 `lint --base` judges each change by the espalier at the guard commit, so the
 work cannot unfreeze what it edits. See
-[LOCKS.MD](../../LOCKS.MD#guarding-a-piece-of-work).
+[LOCKS.MD](../../LOCKS.MD#guarding-a-piece-of-work). A project whose
+[`lint.bases`](../../LOCKS.MD#choosing-the-bases) module adds older revisions,
+such as its last release, has it return the guard commit alone for a base on
+no release line, or the check reports every change since that release beside
+the work's own.
 
 Every operational failure code is listed in [ERRORS.MD](../../ERRORS.MD).
