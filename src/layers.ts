@@ -1,10 +1,12 @@
-// What an overlay may add where a layer beneath it locks, and which of a
-// base's contracts each added name follows. docs/CONFIG.MD "Building on a
-// locked base".
+// What an espalier says of a module added to it: whether the rules there
+// still hold for everything with it, or it is a rule of its own, or it takes
+// something away from a rule. docs/LOCKS.MD "What locked means" and
+// "With `extends`".
 
-import { holdsContract, NODE_DESCRIPTION, LEGACY_NODE_DESCRIPTION, type Lock, type NodeDoc, type RuleModule, type TrieNode } from "./compile.js";
+import { LEGACY_NODE_DESCRIPTION, NODE_DESCRIPTION, type NodeDoc, type StepDirectory, type TrieNode } from "./compile.js";
 import { fail } from "./errors.js";
-import { effectiveChildren, leadsOn, selectChild } from "./match.js";
+import { effectiveChildren, selectChild } from "./match.js";
+import { directoryModule, type Setting } from "./protection.js";
 import {
   intersectSegments,
   isStrictSubset,
@@ -18,53 +20,55 @@ import {
   type Segment,
 } from "./pattern.js";
 
-export interface Overlay {
-  /** The effective tree of every layer beneath, instances filled in. */
-  base: TrieNode;
-  /** Every module path of the layers beneath. */
+/** The espalier a module is added to: the layers beneath an overlay, or a revision. */
+export interface Existing {
+  /** Its effective tree, instances filled in. */
+  root: TrieNode;
+  /** Its directory modules, the instances its names imply among them. */
+  nodes: ReadonlyMap<string, NodeDoc>;
+  /** Every module path it has. */
   entries: readonly string[];
-  /** The merged directory modules of the layers beneath. */
-  baseDocs: ReadonlyMap<string, NodeDoc>;
-  /** The same with this layer's merged in; an implicit instance is written into it. */
-  docs: Map<string, NodeDoc>;
-  /** The module paths this layer has and none beneath does. */
-  added: readonly string[];
-  /** What each added rule module exports. */
-  exportsOf: ReadonlyMap<string, RuleModule>;
-  /** The lock a layer beneath puts on a directory, if any does. */
-  lock: (at: string) => (Lock & { layer: string }) | null;
+  /** The directories of its recursive contracts that it names, each with its contract. */
+  steps?: ReadonlyMap<string, StepDirectory>;
 }
 
-/** One directory on the way to an added module, as the base's tree has it. */
+/** The espalier with the module in it. */
+export interface Added {
+  docs: ReadonlyMap<string, NodeDoc>;
+  /** What each rule module exports as `instanceOf`. */
+  exported: ReadonlyMap<string, unknown>;
+}
+
+/**
+ * `free`: every rule there holds as before. `new`: a rule of its own, where
+ * there was none. `against`: an exception to a rule there, or a pattern that
+ * takes names from one.
+ */
+export type Addition = { kind: "free" } | { kind: "new"; reason: string } | {
+  kind: "against";
+  reason: string;
+  /** The module of the rule it takes names from: a directory's `ESPALIER.mjs`, whether or not it has one. */
+  rule: string;
+};
+
+/** One directory on the way to an added module, as the existing tree has it. */
 interface Way {
   at: string;
-  /**
-   * `own`: a directory the base has there, or one its contract declares by
-   * that name. `member`: a name one of its patterns admits. `step`: a further
-   * step of a recursive contract. `child`: a child of one that leads back.
-   * `none`: a name nothing in the base admits.
-   */
-  kind: "own" | "member" | "step" | "child" | "none";
-  /** What the base would match the name with; null for `none`. */
-  node: TrieNode | null;
-  /** With `none`: it lies in an instance, whose contract refuses what it does not declare. */
-  inside: boolean;
-  /**
-   * One of a recursive contract's own directories, or in one, in the
-   * directory that holds the contract: refined by name, with no form for
-   * declaring a member.
-   */
-  zero: boolean;
+  /** Whether the directory is its own, admitted by a pattern or a contract's step, or admitted by nothing. */
+  kind: "own" | "member" | "none";
+  /** The directory above it. */
+  holder: TrieNode;
+  /** The directory above it, and the pattern that admits it, as the tree writes them. */
+  above: string;
+  pattern: string | null;
 }
 
 interface Place {
   way: Way[];
-  /** The directory itself; null when nothing in the base admits it. */
+  /** The directory itself; null when nothing admits it. */
   node: TrieNode | null;
   /** Whether it lies in an instance of a contract, declared or not. */
   inside: boolean;
-  /** As on the last `Way`. */
-  zero: boolean;
   captures: Record<string, CaptureValue>;
 }
 
@@ -72,181 +76,145 @@ const join = (at: string, name: string): string => at === "" ? name : `${at}/${n
 const parentOf = (at: string): string => at.includes("/") ? at.slice(0, at.lastIndexOf("/")) : "";
 const isDirectoryNode = (node: TrieNode): boolean => node.children.size > 0 || node.directory === true;
 const isStatic = (segment: Segment): boolean => !segment.dynamic && !segment.resolved && segment.recursive === null;
+const isConstraint = (module: string): boolean => quoteMask(module).includes("[...");
 /** Whether the contract's child, and not the directory's own, answers in a level of depth zero. */
 const fromLevel = (node: TrieNode, child: TrieNode): boolean =>
   node.levelOf !== undefined && ![...node.children.values()].includes(child) && [...node.levelOf.children.values()].includes(child);
 
-/** Follows an authored directory through the base's tree, by its own names first and then as the walk matches them. */
-function locate(base: TrieNode, directory: string, module: string): Place {
-  let node: TrieNode | null = base;
+/** Follows an authored directory through the tree, by its own names first and then as the walk matches them. */
+function locate(root: TrieNode, directory: string, module: string, steps?: ReadonlyMap<string, StepDirectory>): Place {
+  let node: TrieNode = root;
+  let above = "";
+  const written = new Map<TrieNode, string>();
   let inside = false;
-  // Beneath a recursive contract, where a child may lead back to it.
-  let recursive = false;
-  let zero = false;
   const captures: Record<string, CaptureValue> = {};
   const way: Way[] = [];
   let at = "";
   for (const part of directory.split("/").filter(Boolean)) {
     at = join(at, part);
-    if (node === null) break;
-    const holder: TrieNode = node;
     const segment = parseSegment(part, module);
-    const exact = effectiveChildren(holder).get(trieKey(segment));
+    const exact = effectiveChildren(node).get(trieKey(segment));
     const found = exact !== undefined && isDirectoryNode(exact) ? { node: exact, captures: {} }
-      : isStatic(segment) ? selectChild(holder, segmentName(segment), captures, true) : null;
+      : isStatic(segment) ? selectChild(node, segmentName(segment), captures, true) : null;
     if (found === null) {
-      // Where a name would be a further step, a refused one is a name the
-      // contract does not admit, and would own its subtree.
-      const steps = holder.segment.repeat === true || holder.stepOf !== undefined || holder.leadsBack !== undefined;
-      way.push({ at, kind: "none", node: null, inside: inside && !steps, zero });
-      node = null;
-      break;
+      way.push({ at, kind: "none", holder: node, above, pattern: null });
+      return { way, node: null, inside, captures };
     }
     const next: TrieNode = found.node;
     Object.assign(captures, found.captures);
-    const offered = fromLevel(holder, next);
-    recursive ||= offered;
-    let kind: Way["kind"] = "own";
-    if (next.stepOf !== undefined || (next.segment.repeat === true && next !== exact)) kind = "step";
-    else if (next.through !== undefined || (next !== exact && next.segment.dynamic && recursive && leadsOn(next))) kind = "child";
-    else if (next !== exact && next.segment.dynamic) kind = "member";
-    if (kind === "step") recursive = true;
-    zero = kind !== "step" && kind !== "child" && (zero || offered);
-    if (kind !== "own" || offered || next.instanceOf !== undefined) inside = true;
-    way.push({ at, kind, node: next, inside, zero });
+    const member = next.stepOf !== undefined || next.through !== undefined || (next !== exact && next.segment.dynamic);
+    inside ||= member || fromLevel(node, next) || next.instanceOf !== undefined;
+    const pattern = steps?.get(at)?.contract ?? written.get(next.through ?? next) ?? join(above, (next.through ?? next).display);
+    way.push({ at, kind: member ? "member" : "own", holder: node, above, pattern: member ? pattern : null });
+    if (next !== exact) written.set(next, pattern);
+    above = next === exact ? join(above, part) : pattern;
     node = next;
   }
-  return { way, node, inside, zero, captures };
+  return { way, node, inside, captures };
 }
 
-/** The pattern of the base that would own a file, or null when none does. */
-function owningPattern(place: Place, leaf: Segment): TrieNode | null {
-  if (!leaf.resolved) {
-    const found = selectChild(place.node!, segmentName(leaf), place.captures, false);
-    return found?.node ?? null;
-  }
+/** The rule that owns a file's name in a directory, or null when none does. */
+function owningRule(node: TrieNode, captures: Record<string, CaptureValue>, leaf: Segment): TrieNode | null {
+  if (!leaf.resolved) return selectChild(node, segmentName(leaf), captures, false)?.node ?? null;
   // A name with a back-reference is one file per instance: the narrowest
   // pattern it can match. Materialization refuses one a rival could take.
-  return [...effectiveChildren(place.node!).values()]
+  return [...effectiveChildren(node).values()]
     .filter((child) => child.rule !== null && child.segment.dynamic && intersectSegments(leaf, child.segment))
     .sort((a, b) => specificity(a.segment) - specificity(b.segment)
       || (isStrictSubset(a.segment, b.segment) ? -1 : isStrictSubset(b.segment, a.segment) ? 1 : 0))[0] ?? null;
 }
 
-/**
- * Decides every module a layer adds in a directory one beneath it locks: it
- * belongs to a contract of the base, or it is refused. A name a contract
- * covers is made an instance of it, as if its module said so: a directory in
- * `docs`, a file in the returned map of module path to contract. What is
- * wrong with an instance itself, declared or implicit, is left to the passes
- * that compose instances. docs/INSTANCES.MD
- * "Under a base's lock".
- */
-export function adoptOverlay({ base, entries, baseDocs, docs, added, exportsOf, lock }: Overlay): Map<string, string> {
-  const files = new Map<string, string>();
-  const constraint = (module: string): boolean => quoteMask(module).includes("[...");
-  // The directories the base declares, and those its constraints alone name:
-  // a constraint selects in a directory without declaring it.
+/** A new pattern in a directory: against the ones there it shares a name with, or new. */
+function newPattern(holder: TrieNode, above: string, segment: Segment, directory: boolean): Addition {
+  const loop = holder.segment.repeat === true ? holder : holder.stepOf ?? holder.leadsBack;
+  const other = [...effectiveChildren(holder).values(), ...(directory && loop !== undefined ? [loop] : [])]
+    .find((child) => (directory ? isDirectoryNode(child) : child.rule !== null) && child.segment.dynamic && intersectSegments(segment, child.segment));
+  return other === undefined ? { kind: "new", reason: "it is a new pattern" }
+    : { kind: "against", reason: `it is a pattern that shares names with ${other.display}${directory ? "/" : ""}`, rule: other.rule?.modulePath ?? directoryModule(join(above, other.display)) };
+}
+
+/** Reads what one espalier says of the modules added to it. */
+export function classifier({ root, nodes, entries, steps }: Existing, { docs, exported }: Added): (module: string) => Addition {
+  // The directories it declares, and those its constraints alone name: a
+  // constraint selects in a directory without declaring it.
   const held = new Set<string>([""]);
   const selected = new Set<string>();
   for (const entry of entries) {
-    for (let at = parentOf(entry); at !== ""; at = parentOf(at)) (constraint(entry) ? selected : held).add(at);
+    for (let at = parentOf(entry); at !== ""; at = parentOf(at)) (isConstraint(entry) ? selected : held).add(at);
   }
+  const free: Addition = { kind: "free" };
+  const exception = (at: string, rule: string): Addition => ({ kind: "against", reason: `it makes ${at} an exception to the pattern that admits it`, rule });
 
-  const refuse = (module: string, reason: string): never => {
-    const by = lock(parentOf(module))!;
-    return fail(
-      "locked_base_directory",
-      `${module}: ${reason}, and ${by.by} in ${by.layer} locks this directory. Under a base's lock an overlay adds guidance and checks to the base's modules and declares instances of its contracts; a new path, pattern or constraint belongs in the base, or in a layer of your own on a base that is not locked`,
-      { lockedBy: by.by, layer: by.layer },
-    );
-  };
-  const adopt = (at: string, contract: string): void => {
-    const doc = docs.get(at);
-    docs.set(at, doc === undefined
-      ? { description: null, body: "", fold: false, optional: false, instanceOf: contract, implicit: true }
-      : { ...doc, instanceOf: contract });
-  };
-
-  const deferred: string[] = [];
-  modules: for (const module of [...added].sort()) {
+  return (module) => {
+    if (isConstraint(module)) return { kind: "new", reason: "it is a new constraint" };
     const directory = parentOf(module);
-    if (lock(directory) === null) continue;
-    if (constraint(module)) {
-      deferred.push(module);
-      continue;
-    }
     const name = module.slice(directory === "" ? 0 : directory.length + 1);
     const describes = name === NODE_DESCRIPTION || name === LEGACY_NODE_DESCRIPTION;
-    // A directory an implicit instance already stands in merged with it.
-    if (describes && baseDocs.has(directory)) continue;
-    const place = locate(base, directory, module);
-
-    if (describes && held.has(directory)) {
-      // The directory is the base's; its module only describes it, or
-      // declares what a recursive contract already owns.
-      const reference = docs.get(directory)!.instanceOf;
-      if (reference !== undefined && place.node?.stepOf === undefined && !holdsContract(base, directory, reference)) {
-        fail("layer_weakens_base", `${module}: \`instanceOf\` would make ${directory === "" ? "the project root" : `${directory}/`}, a directory of the base's own, an instance; remove it, and describe the directory as it is`);
+    const place = locate(root, directory, module, steps);
+    for (const { at, kind, holder, above, pattern } of place.way) {
+      const excepted = docs.get(at)?.exception === true;
+      if (held.has(at)) {
+        // Its own exception, or a member the added module would take out.
+        const followed = nodes.get(at)?.instanceOf;
+        if (excepted && followed !== undefined) return exception(`${at}/`, directoryModule(pattern ?? join(above, followed.replace(/^\.\.\//, ""))));
+        continue;
       }
-      continue;
+      if (kind === "member" && excepted) return exception(`${at}/`, directoryModule(pattern!));
+      if (kind !== "none") continue;
+      if (describes && at === directory && selected.has(at)) return free;
+      const segment = parseSegment(at.slice(at.lastIndexOf("/") + 1), module);
+      return segment.dynamic ? newPattern(holder, above, segment, true) : { kind: "new", reason: `no contract admits ${at}/` };
     }
+    if (describes || place.node === null) return free;
 
-    for (const { at, kind, node, inside, zero } of place.way) {
-      if (held.has(at)) continue;
-      const declared = docs.get(at)?.instanceOf !== undefined;
-      if (kind === "none") {
-        // What it names is wrong, or its instance refuses it: both are said
-        // where instances are composed.
-        if (declared || inside) continue modules;
-        if (describes && at === directory && selected.has(at)) continue modules;
-        refuse(module, `nothing in the base admits ${at}/`);
-      }
-      if (kind !== "member" || declared) continue;
-      if (zero) refuse(module, `${node!.display}/ of the recursive contract beside it owns ${at}/, and a member of that cannot be declared in the directory holding the contract`);
-      adopt(at, `../${node!.display}`);
+    const reference = exported.get(module);
+    const declares = typeof reference === "string";
+    const leaf = parseStructuralLeaf(name.slice(0, -".mjs".length), module, { singleLists: declares });
+    // A group of a rule there, or the contract's own rule, restated.
+    if (leaf.dynamic && declares) return free;
+    const exact = effectiveChildren(place.node).get(trieKey(leaf));
+    if (exact !== undefined && exact.rule !== null) {
+      return reference === null && exact.rule.module.instanceOf !== undefined ? exception(directory === "" ? exact.display : `${directory}/${exact.display}`, exact.rule.inherited!.at(-1)!.modulePath) : free;
     }
-    if (describes) continue;
+    if (leaf.dynamic) return newPattern(place.node, directory, leaf, false);
+    const owner = owningRule(place.node, place.captures, leaf);
+    if (owner === null) return { kind: "new", reason: "no contract admits this name" };
+    return reference === null && owner.segment.dynamic ? exception(module.slice(0, -".mjs".length), owner.rule!.modulePath) : free;
+  };
+}
 
-    // A rule beneath a recursive contract makes the deepest step on its path
-    // an instance; the steps above it are named levels.
-    const last = place.way.findLast((entry) => entry.kind === "step" || entry.kind === "child");
-    if (last !== undefined && last.node!.instanceOf === undefined && docs.get(last.at)?.instanceOf === undefined) {
-      const node = last.node!;
-      if (last.kind === "child") {
-        const child = node.through ?? node;
-        fail("invalid_instance", `${module}: ${last.at}/ is a directory of ${child.display}/, which leads back to its contract, and holds a rule module; declare it with instanceOf = "${child.display}" in ${last.at}/${NODE_DESCRIPTION}`);
-      }
-      if (baseDocs.has(last.at)) {
-        refuse(module, `the base describes ${last.at}/ as a named level of its contract, which holds no rule of its own`);
-      }
-      adopt(last.at, (node.stepOf ?? node).display);
-    }
+export interface Overlay extends Added {
+  base: Existing;
+  /** The module paths this layer has and none beneath does. */
+  added: readonly string[];
+  /** What a layer beneath sets in a directory, or for a rule in it, when it is not open. */
+  setting: (at: string, file?: string) => (Setting & { layer: string }) | null;
+}
 
-    const reference = exportsOf.get(module)?.instanceOf;
-    if (reference !== undefined || place.node === null) continue;
-    const leaf = parseStructuralLeaf(name.slice(0, -".mjs".length), module);
-    // The contract's own rule, restated in an instance or refined at depth zero.
-    if (effectiveChildren(place.node).get(trieKey(leaf))?.rule && (!leaf.dynamic || place.inside)) continue;
-    const owner = leaf.dynamic ? null : owningPattern(place, leaf);
-    if (owner !== null && owner.segment.dynamic && (place.zero || fromLevel(place.node, owner))) {
-      refuse(module, `${owner.display} of the recursive contract beside it owns this file, and a member of that cannot be declared in the directory holding the contract`);
+/**
+ * Refuses what an overlay may not add to the layers beneath it: anywhere, an
+ * exception to one of their rules or a pattern that shares names with one,
+ * and where they lock, any rule of its own. A base cannot give approval, so
+ * what would need it does not compile. docs/LOCKS.MD "With `extends`".
+ */
+export function checkOverlay({ base, added, docs, exported, setting }: Overlay): void {
+  const classify = classifier(base, { docs, exported });
+  const excepted = [...exported].filter(([module, reference]) => reference === null && !added.includes(module)).map(([module]) => module);
+  const described = [...docs].filter(([at, doc]) => doc.exception === true && base.nodes.has(at)).map(([at, doc]) => join(at, doc.source ?? NODE_DESCRIPTION));
+  for (const module of [...new Set([...added, ...excepted, ...described])].sort()) {
+    const addition = classify(module);
+    if (addition.kind === "free") continue;
+    const directory = parentOf(module);
+    const by = setting(directory, module.slice(0, -".mjs".length));
+    if (by !== null) {
+      fail(
+        "locked_base_directory",
+        `${module}: ${addition.reason}, and ${by.by} in ${by.layer} locks this directory. Under a base's lock an overlay adds guidance and checks to the base's modules and declares members of its patterns; a new path, pattern or constraint belongs in the base, or in a layer of your own on a base that is not locked`,
+        { lockedBy: by.by, layer: by.layer },
+      );
     }
-    if (owner?.segment.dynamic === true) files.set(module, `${owner.display}.mjs`);
-    else if (!place.inside) refuse(module, leaf.dynamic ? "it is a new pattern" : "no contract of the base admits this name");
+    if (addition.kind === "against") {
+      fail("layer_weakens_base", `${module}: ${addition.reason} in a base layer, and a base's rule is never replaced; remove it, or change the base`);
+    }
   }
-
-  // A constraint is a rule for whatever it reaches, so it is refused unless
-  // that is one declared member.
-  for (const module of deferred) {
-    const parts = module.split("/");
-    const reach = parts.slice(0, parts.findIndex((part) => quoteMask(part).includes("[...")));
-    const member = reach.some((_, index) => {
-      const at = reach.slice(0, index + 1).join("/");
-      const reference = docs.get(at)?.instanceOf;
-      return reference !== undefined && !holdsContract(base, at, reference);
-    });
-    if (!member) refuse(module, "it is a new constraint");
-  }
-  return files;
 }

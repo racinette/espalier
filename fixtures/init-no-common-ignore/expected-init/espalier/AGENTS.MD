@@ -1,5 +1,13 @@
 <!-- shipped by espalier; delete this line to keep your own copy -->
 
+<!-- espalier rules map: written by espalier build -->
+
+## Which rules may change
+
+Every rule here is open: nothing is locked, and nothing comes from a base.
+
+<!-- end of the rules map -->
+
 # Authoring rules
 
 This directory is the espalier: the architecture of the repository, written
@@ -14,34 +22,38 @@ another copy of this page.
 
 ## Agree on the architecture
 
-Check whether a module you are about to change is locked: its own `locked`
-export, or else the nearest enclosing directory module's, decides it, and
-`espalier explain <path>` reports it. A change to what a locked module
-declares needs explicit authorization naming that change, however obvious it
-is: report the path and role the work needs and pause that part of the work.
-Do not hide the gap in a catch-all, and never add, remove or change a `locked`
-export without authorization. `espalier help locks` has the details. Creating
-declared files and regenerating guidance with `create` and `build` remain
-ordinary development operations everywhere. A file under a ❄️, until a ☀️, is
-frozen: never edit, rename or delete it; add a new file where the contract
-admits one. A collection under a 📪, until a 📬, is sealed: never add a file to
-it or remove one from it without authorization.
+`protection` says what is finished: `"open"`, nothing; `"locked"`, the rules;
+`"frozen"`, the rules and their files. The map in this file shows which rules may
+change, and `espalier explain <path>` answers for one. In a locked place these
+are free, and you need not ask:
 
-Where `extends` names a base, its rules cannot be edited here. In a directory
-the base locks, a module you add for a name one of its contracts admits is an
-instance of that contract, with or without `instanceOf`, and needs no
-authorization unless the project locks the directory itself. A new pattern, a
-new constraint, or a name no contract admits is refused: report it, since it
-belongs in the base.
+- adding a member of a pattern, with its first note;
+- declaring a group, or describing a directory that has no module yet;
+- any work on the code that the rules already admit.
 
-In unlocked modules, a change that follows directly from the task, such as the
-declaration a new member needs, is part of the task: make it and report it.
-When the design is open, explain the gap, present reasonable options and their
-tradeoffs, and recommend an approach. Get agreement before implementing it. A
-feature request does not by itself settle an open architectural design. Include changes to constraint
-selectors, exclusions, and requiredness: explain which files become permitted,
-required, checked, or excluded, and which existing guarantees would be removed.
-A more specific node or a moved file can bypass checks without editing them.
+These need explicit approval that names the change, however obvious it is:
+
+- changing or removing a rule that is there, its guidance and its `protection`
+  included;
+- adding a pattern, a constraint, or a name no pattern admits;
+- adding an exception, `instanceOf = null`, or a looser `protection`.
+
+Report the path and role the work needs and pause that part of the work. Do not
+hide the gap in a catch-all. A frozen file never changes once it is merged: add a
+new one where a pattern admits it. `espalier help locks` has the details.
+
+Where `extends` names a base, its rules have no file here and cannot be edited.
+You may add guidance and checks to them, and declare members. Where the map says
+the base is all there is, report what the work needs: it belongs in the base.
+
+In open rules, a change that follows directly from the task is part of the task:
+make it and report it. When the design is open, explain the gap, present
+reasonable options and their tradeoffs, and recommend an approach. Get agreement
+before implementing it. A feature request does not by itself settle an open
+architectural design. Include changes to constraint selectors, exclusions, and
+requiredness: explain which files become permitted, required, checked, or
+excluded, and which existing guarantees would be removed. A narrower pattern or
+a moved file can bypass checks without editing them.
 
 Choose placement by documented purpose. A catch-all structural location can
 hold general-purpose code that fits that purpose; passing lint alone does not
@@ -121,7 +133,7 @@ one `.mjs` file, called a rule file.
 and `guidance`; either may be a string or a sync/async function returning a
 string. Each function receives its own isolated context with the resolved
 config, authored pattern, concrete path when known, inherited captures, and
-whether the directory is locked.
+the `protection` that applies to the directory.
 It runs once per declaration during compilation, before lint workers start.
 `fold = true` folds the subtree's documents into its ancestor; `abstract` is
 described below.
@@ -202,8 +214,9 @@ migrations. Two captures in one name must be separated by text neither can
 absorb: `[a]_[b].ts.mjs` is rejected, because `a_b_c.ts` splits two ways,
 while `[a=0+]_[b].ts.mjs` is accepted.
 
-A literal filename wins over a placeholder in the same directory. Both rule
-files below match `SubmitButton.tsx`, but `SubmitButton.tsx.mjs` owns it:
+A literal filename wins over a placeholder in the same directory, and is a member
+of its pattern: both rule files below apply to `SubmitButton.tsx`, and
+`SubmitButton.tsx.mjs` owns it:
 
 ```text
 SubmitButton.tsx.mjs     owns SubmitButton.tsx
@@ -220,7 +233,7 @@ Overlapping patterns also conflict when neither contains the other, such as
 `test-[name].ts.mjs` and `[name]-test.ts.mjs`.
 
 The same rule applies to directories: `[name]-checksonly/` wins its matches
-beside `[world]/`. For independent declarations, only the winning branch
+beside `[world]/`. Between patterns, only the winning branch
 declares the directory's contents and required files; its unmatched contents do not fall back to `[world]/`.
 Distinct prefixes such as `a-[name]/` and `b-[name]/` are disjoint and may
 both sit beside a broad fallback. A directory placeholder and a file
@@ -229,8 +242,8 @@ placeholder may coexist, because they match different kinds of path.
 Text between single quotes in a rule-tree name is literal. A real path whose
 name holds brackets, such as a Next.js `app/[slug]/` route or
 `pages/[id].tsx`, is declared quoted: `app/'[slug]'/`, `pages/'[id]'.tsx.mjs`.
-The name is then static text, required by default, and may declare
-`instanceOf` to inherit a dynamic sibling's contract. Quotes may also sit
+The name is then static text, required by default, and a member of the dynamic
+sibling that admits it. Quotes may also sit
 beside a placeholder: `'['[param@camel]']'/` is any camel-case name in
 brackets. Inside quotes, `''` is one quote character, as in `'O''Brien'`.
 Globs and ignore files read brackets as character classes and quotes as
@@ -275,9 +288,9 @@ app/[segment@kebab](0..)/'['[param]']'/{segment}(0..)/ESPALIER.mjs
 ```
 
 `app/blog/[slug]/page.tsx` is then a page, and levels continue beneath
-`[slug]/`. A static directory beside the contract is still one of its levels
-unless it holds structural rule files of its own. Its `ESPALIER.mjs` declares
-it an instance by naming the contract's segment alone, as
+`[slug]/`. A static directory beside the contract is still one of its levels,
+and an instance where it holds rule files. Its `ESPALIER.mjs` can declare it an
+instance by naming the contract's segment alone, as
 `instanceOf = "[segment]+"`; the directory that holds a `(0..)` contract does
 the same with `instanceOf = "[segment](0..)"`. A `[...name]` constraint
 written beneath the contract checks the files of one instance at a time.
@@ -312,7 +325,8 @@ grouping's captures written as values, `0001[ord=00]_users.sql.mjs`; its
 other placeholders may be left bare, `0001[ord]_users.sql.mjs`, or narrowed
 to a list of fewer names, which files of the group must then match. It
 exports `instanceOf` naming the rule, and may export `description`,
-`guidance` and `lint`, or only freeze or seal that group. A grouping with `abstract: true` requires every group to be
+`guidance` and `lint`, or only
+`protection = "frozen"` once that group is finished. A grouping with `abstract: true` requires every group to be
 declared. A named directory instance can declare a group in its own
 directory, holding only its files, and its restated rule can add to an
 inherited grouping by naming it without `by`. `espalier help instances` has
@@ -406,10 +420,10 @@ create or change the governed files.
 `guidance` may also be a synchronous or asynchronous function returning Markdown.
 `description` likewise accepts a function returning its short label, with the
 same context and timing. Each callback receives its own isolated
-`{ config, pattern, path, captures, locked }`: a resolved config snapshot,
+`{ config, pattern, path, captures, protection }`: a resolved config snapshot,
 the authored declaration without `.mjs`, a concrete structural path when known
 (null for constraints or unbound dynamic paths), known named-instance
-captures, and whether the declaring module is locked. Keep these callbacks deterministic and free of side effects. Espalier
+captures, and the `protection` that applies to the module. Keep these callbacks deterministic and free of side effects. Espalier
 renders each once per authored declaration during compilation, then uses the
 same text for build, explain, and findings. Per-file lint and template callbacks
 instead receive the concrete target's context. Inherited base prose keeps its
@@ -437,10 +451,9 @@ once over the selected files together for an aggregate. Its context provides
 paths and functions to read file contents and report findings.
 
 Guidance under a directory placeholder must apply to every directory the branch
-owns. A directory claimed by a more specific sibling follows that sibling's
-guidance instead, unless it explicitly specializes the shared contract through
-`instanceOf`. A specialization retains the shared obligations and adds local
-domain guidance.
+owns, its named members included: a member keeps the shared obligations and adds
+local domain guidance. Only a narrower pattern, or an exception that says
+`instanceOf = null`, follows its own guidance instead.
 
 `referenceImplementation` names one real file that gets the rule right, as a
 repository-relative path such as `"components/buttons/SubmitButton.tsx"`.
@@ -626,11 +639,14 @@ then run `espalier build --check` to verify it is current.
 
 Use dynamic nodes for a repeated architectural role, and named instances to
 explain concrete domain responsibilities without copying its checks. A static
-directory exports `instanceOf = "../[group]"` from `ESPALIER.mjs`; a named file
-exports `instanceOf = "[module].ts.mjs"` to specialize a matching dynamic leaf
-in its inherited directory. So may a file named by back-references, such as
+name that a dynamic sibling admits is an instance of it, whether or not it says
+so: a directory as `instanceOf = "../[group]"` in its `ESPALIER.mjs`, a file as
+`instanceOf = "[module].ts.mjs"`. So may a file named by back-references, such as
 `[feature]/{feature}.ts.mjs`, where its value is one the contract admits; a
-directory named by a back-reference cannot be an instance. These references name contracts, not JS imports.
+directory named by a back-reference cannot be an instance. These references name
+contracts, not JS imports. A name that is no member, and follows none of the
+contract's rules, says `instanceOf = null`; use it only for a rule that was
+agreed to be an exception.
 
 A dynamic rule module, or a dynamic directory's `ESPALIER.mjs`, may export
 `abstract = true` to refuse anonymous members: every path it admits must then
@@ -640,8 +656,8 @@ the set of members is itself part of the architecture, such as the providers
 a system integrates with. `espalier help instances` has the how-to.
 
 Every inherited check still runs. Local rules add checks and domain guidance;
-they cannot admit unsupported paths, remove required members, or suppress base
-checks. Unmentioned children remain inherited. Named instances are required
+they cannot replace a rule, remove required members, or suppress base
+checks. A module for a path the contract is silent on is a new rule. Unmentioned children remain inherited. Named instances are required
 by default; `optional = true` allows absence where the base permits it. An
 inherited template supplies the creation recipe unless a local template is
 provided. Shared prose stays at the contract; local prose explains the domain.

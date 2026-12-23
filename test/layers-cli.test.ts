@@ -45,7 +45,7 @@ function setupFramework(appDir: string): void {
       exports: { "./espalier": "./espalier.config.yaml" },
     }),
     "node_modules/@scope/fw/espalier.config.yaml": "root: espalier\nignoreFiles:\n  - .gitignore\nskip: []\n",
-    "node_modules/@scope/fw/espalier/ESPALIER.mjs": `export const locked = true;\nexport const guidance = "Framework root guidance.";\n`,
+    "node_modules/@scope/fw/espalier/ESPALIER.mjs": `export const protection = "locked";\nexport const guidance = "Framework root guidance.";\n`,
     "node_modules/@scope/fw/espalier/src/app/ESPALIER.mjs": `export const description = "app shell";\nexport const guidance = "Framework app guidance.";\n`,
     "node_modules/@scope/fw/espalier/src/app/main.ts.mjs": [
       `import { createTemplate } from ${JSON.stringify(apiUrl)};`,
@@ -53,9 +53,9 @@ function setupFramework(appDir: string): void {
       `export const guidance = "Base main rule.";`,
       `export const template = createTemplate(() => "// from base\\n");`,
     ].join("\n") + "\n",
-    "node_modules/@scope/fw/espalier/src/app/frozen.ts.mjs": `export const frozen = true;\nexport const optional = true;\nexport const description = "frozen base file";\n`,
-    "node_modules/@scope/fw/espalier/src/features/ESPALIER.mjs": `export const locked = false;\nexport const description = "features";\n`,
-    "node_modules/@scope/fw/espalier/src/features/[feature]/ESPALIER.mjs": `export const locked = true;\nexport const abstract = true;\nexport const description = "a feature";\n`,
+    "node_modules/@scope/fw/espalier/src/app/frozen.ts.mjs": `export const protection = "frozen";\nexport const optional = true;\nexport const description = "frozen base file";\n`,
+    "node_modules/@scope/fw/espalier/src/features/ESPALIER.mjs": `export const protection = "open";\nexport const description = "features";\n`,
+    "node_modules/@scope/fw/espalier/src/features/[feature]/ESPALIER.mjs": `export const protection = "locked";\nexport const abstract = true;\nexport const description = "a feature";\n`,
     "node_modules/@scope/fw/espalier/src/features/[feature]/index.ts.mjs": [
       `import { createTemplate } from ${JSON.stringify(apiUrl)};`,
       `export const description = "feature entry";`,
@@ -179,9 +179,9 @@ test("espalier guard writes local tightening overlays only, refuses opening base
     const baseRootBefore = readFileSync(path.join(dir, "node_modules/@scope/fw/espalier/ESPALIER.mjs"), "utf8");
 
     // Attempting to open a file frozen by the base layer fails and rolls back
-    const badGuard = run(dir, ["guard", "--edit", "src/app/frozen.ts", "--no-build"]);
+    const badGuard = run(dir, ["guard", "--open", "src/app/frozen.ts", "--no-build"]);
     assert.equal(badGuard.status, 2);
-    assert.match(badGuard.stderr + badGuard.stdout, /src\/app\/frozen\.ts: --edit cannot open it, .*the base decides .*\(guard_invalid_target\)/s);
+    assert.match(badGuard.stderr + badGuard.stdout, /src\/app\/frozen\.ts: --open cannot open it, .*the base decides .*\(guard_invalid_target\)/s);
     assert.equal(existsSync(path.join(dir, "espalier/src/app/frozen.ts.mjs")), false);
 
     // Guard closing root & opening local Billing succeeds, writing only locally

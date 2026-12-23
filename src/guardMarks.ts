@@ -12,12 +12,13 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { parse, type Comment } from "acorn";
 import { fail } from "./errors.js";
+import type { Protection } from "./protection.js";
 
-/** The exports a guard sets. docs/LOCKS.MD. */
-export type Protection = "locked" | "frozen" | "sealed";
+/** The one export a guard sets. docs/LOCKS.MD. */
+export type Guarded = "protection";
 
-/** What a guard sets an export to: a value, or null to take a reopening away. */
-export type Setting = boolean | null;
+/** What a guard sets it to: a value, or null to take a looser one away. */
+export type Setting = Protection | null;
 
 const COMMENTED = "// espalier guard: ";
 const BEGIN = "// espalier guard begin";
@@ -67,7 +68,7 @@ function patternNames(pattern: Record<string, unknown>): string[] {
 }
 
 /** Names the module declares at its top level, imports included. */
-function topLevelNames(body: Located[]): Set<string> {
+export function topLevelNames(body: Located[]): Set<string> {
   const names = new Set<string>();
   for (const statement of body as unknown as Record<string, unknown>[]) {
     const declared = statement["type"] === "ExportNamedDeclaration" ? statement["declaration"] as Record<string, unknown> | null : statement;
@@ -91,7 +92,7 @@ interface Rewrite {
   statement: Located;
   replacement: string;
   /** Names it took away and that the guard declares again with a value. */
-  redeclare: Protection[];
+  redeclare: Guarded[];
   /** Whether a redeclared name keeps its local binding, so it is exported under an alias. */
   aliased: boolean;
 }
@@ -102,10 +103,10 @@ function literalValue(declarator: Record<string, unknown>): unknown {
 }
 
 /** How the guard declares a name it set. */
-function declare(name: Protection, value: boolean, aliased: boolean): string {
-  if (!aliased) return `export const ${name} = ${value};`;
+function declare(name: Guarded, value: Protection, aliased: boolean): string {
+  if (!aliased) return `export const ${name} = ${JSON.stringify(value)};`;
   const local = `espalierGuard${name[0]!.toUpperCase()}${name.slice(1)}`;
-  return `const ${local} = ${value}; export { ${local} as ${name} };`;
+  return `const ${local} = ${JSON.stringify(value)}; export { ${local} as ${name} };`;
 }
 
 /**
@@ -114,13 +115,13 @@ function declare(name: Protection, value: boolean, aliased: boolean): string {
  * module already exports is left alone. `modulePath` names the module in a
  * refusal.
  */
-export function markExports(source: string, settings: Partial<Record<Protection, Setting>>, modulePath: string): string {
+export function markExports(source: string, settings: Partial<Record<Guarded, Setting>>, modulePath: string): string {
   const parsed = parseModule(source);
   if (parsed === null) fail("guard_unsupported_module", `${modulePath} does not parse as a JavaScript module`, { module: modulePath });
-  const wanted = new Map(Object.entries(settings) as [Protection, Setting][]);
+  const wanted = new Map(Object.entries(settings) as [Guarded, Setting][]);
   const declared = topLevelNames(parsed.body);
   const rewrites: Rewrite[] = [];
-  const handled = new Set<Protection>();
+  const handled = new Set<Guarded>();
 
   for (const statement of parsed.body as unknown as (Located & Record<string, unknown>)[]) {
     const text = (node: Located): string => source.slice(node.start, node.end);
@@ -128,14 +129,14 @@ export function markExports(source: string, settings: Partial<Record<Protection,
       const declaration = statement["declaration"] as Located & Record<string, unknown>;
       if (declaration.type === "VariableDeclaration") {
         const declarators = declaration["declarations"] as (Located & Record<string, unknown>)[];
-        const taken: Protection[] = [];
+        const taken: Guarded[] = [];
         const kept: string[] = [];
         for (const declarator of declarators) {
-          const bound = patternNames(declarator["id"] as Record<string, unknown>).filter((name) => wanted.has(name as Protection));
+          const bound = patternNames(declarator["id"] as Record<string, unknown>).filter((name) => wanted.has(name as Guarded));
           if (bound.length > 0 && (declarator["id"] as { type: string }).type !== "Identifier") {
             fail("guard_unsupported_export", `${modulePath} exports ${bound.join(", ")} by destructuring; write it as \`export const ${bound[0]} = …\` so the guard can set it`, { module: modulePath });
           }
-          const name = bound[0] as Protection | undefined;
+          const name = bound[0] as Guarded | undefined;
           const setting = name === undefined ? undefined : wanted.get(name);
           if (name !== undefined && declarators.length === 1 && declaration["kind"] === "const" && setting !== null && literalValue(declarator) === setting) {
             handled.add(name);
@@ -152,16 +153,16 @@ export function markExports(source: string, settings: Partial<Record<Protection,
           redeclare: taken.filter((name) => wanted.get(name) !== null),
           aliased: false,
         });
-      } else if (declaration["id"] !== null && wanted.has((declaration["id"] as { name: string }).name as Protection)) {
-        const name = (declaration["id"] as { name: string }).name as Protection;
+      } else if (declaration["id"] !== null && wanted.has((declaration["id"] as { name: string }).name as Guarded)) {
+        const name = (declaration["id"] as { name: string }).name as Guarded;
         handled.add(name);
         rewrites.push({ statement, replacement: "", redeclare: wanted.get(name) === null ? [] : [name], aliased: false });
       }
     } else if (statement.type === "ExportNamedDeclaration") {
       const specifiers = statement["specifiers"] as (Located & Record<string, unknown>)[];
-      const taken = specifiers.filter((specifier) => wanted.has(exportedName(specifier["exported"] as never) as Protection));
+      const taken = specifiers.filter((specifier) => wanted.has(exportedName(specifier["exported"] as never) as Guarded));
       if (taken.length === 0) continue;
-      const names = taken.map((specifier) => exportedName(specifier["exported"] as never) as Protection);
+      const names = taken.map((specifier) => exportedName(specifier["exported"] as never) as Guarded);
       for (const name of names) handled.add(name);
       const kept = specifiers.filter((specifier) => !taken.includes(specifier)).map(text);
       const from = statement["source"] === null ? ";" : ` from ${source.slice((statement["source"] as Located).start, statement.end)}`;
@@ -172,7 +173,7 @@ export function markExports(source: string, settings: Partial<Record<Protection,
         aliased: statement["source"] === null,
       });
     } else if (statement.type === "ExportAllDeclaration" && statement["exported"] !== null) {
-      const name = exportedName(statement["exported"] as never) as Protection;
+      const name = exportedName(statement["exported"] as never) as Guarded;
       if (!wanted.has(name)) continue;
       handled.add(name);
       rewrites.push({ statement, replacement: "", redeclare: wanted.get(name) === null ? [] : [name], aliased: false });
@@ -182,7 +183,7 @@ export function markExports(source: string, settings: Partial<Record<Protection,
   // A name nothing exports, or only an `export *` does, is declared anew; a
   // module's own export takes precedence over a star export.
   const added = [...wanted].filter(([name, setting]) => !handled.has(name) && setting !== null)
-    .map(([name, setting]) => declare(name, setting as boolean, declared.has(name)));
+    .map(([name, setting]) => declare(name, setting as Protection, declared.has(name)));
   if (rewrites.length === 0 && added.length === 0) return source;
 
   const crlf = source.includes("\r\n");
@@ -217,7 +218,7 @@ export function markExports(source: string, settings: Partial<Record<Protection,
     }
     rewritten += source.slice(at, to);
     const declarations = region.rewrites.flatMap((rewrite) =>
-      rewrite.redeclare.map((name) => declare(name, wanted.get(name) as boolean, rewrite.aliased)));
+      rewrite.redeclare.map((name) => declare(name, wanted.get(name) as Protection, rewrite.aliased)));
     output.push(...lines.slice(region.first - 1, region.last).map((line) => `${COMMENTED}${line}`));
     const fenced = [...(rewritten.trim() === "" ? [] : rewritten.split(/\r?\n/)), ...declarations];
     if (fenced.length > 0) output.push(`${BEGIN}${end}`, ...fenced.map((line) => `${line}${end}`), `${END}${end}`);

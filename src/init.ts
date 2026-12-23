@@ -9,17 +9,16 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   AUTHORING_FILENAME,
-  AUTHORING_SENTINEL,
   CONFIG_FILENAME,
   IGNORE_FILENAME,
   SHIPPED_SKIP,
-  shippedAuthoring,
   skipCoversAuthoring,
 } from "./config.js";
 import { fail } from "./errors.js";
 import { isLinkedWorktree, probe } from "./files.js";
 import { compileIgnore, ignores } from "./ignore.js";
 import type { Reporter } from "./output.js";
+import { guidePredatesMap, OPEN_RULES, shippedGuide } from "./rulesMap.js";
 
 /**
  * The shipped ignore lists, as data rather than as code. One file per language,
@@ -162,15 +161,16 @@ function render(name: string, espalierRoot: string, ignoreFiles: string[]): stri
 /**
  * Write the shipped authoring contract at the espalier root when `skip` would
  * actually skip it. Absent or still marked as shipped is replaced. A
- * customized copy — sentinel removed — is left alone. Nested `AGENTS.MD`
- * files are the project's; this never creates those.
+ * customized copy — sentinel removed — is left alone. Its rules map says
+ * every rule is open, which is what `build` writes until a rule says
+ * otherwise. Nested `AGENTS.MD` files are the project's; this never creates
+ * those.
  */
-export function vendorAuthoring(
+function vendorAuthoring(
   root: string,
   espalierRoot: string,
   skip: string[],
   reporter: Reporter,
-  dryRun = false,
 ): void {
   if (!skipCoversAuthoring(skip)) return;
   const directory = path.join(root, espalierRoot);
@@ -179,10 +179,13 @@ export function vendorAuthoring(
   const at = path.join(directory, AUTHORING_FILENAME);
   const reported = `${espalierRoot}/${AUTHORING_FILENAME}`;
   const existing = existsSync(at) ? readFileSync(at, "utf8") : null;
-  const shipped = shippedAuthoring();
-  if (existing === shipped) return;
-  if (existing !== null && !existing.startsWith(AUTHORING_SENTINEL)) return;
-  if (!dryRun) writeFileSync(at, shipped, "utf8");
+  // Rules that are here already may be protected, or older than this release:
+  // `build` maps the first and sends the second to `migrate`.
+  const empty = readdirSync(directory).every((entry) => entry === ".gitkeep" || entry === AUTHORING_FILENAME);
+  if (!empty && guidePredatesMap(existing)) return;
+  const wanted = shippedGuide(existing, reported, empty ? OPEN_RULES : undefined);
+  if (wanted === null || wanted === existing) return;
+  writeFileSync(at, wanted, "utf8");
   reporter.record({ kind: "written", path: reported });
 }
 

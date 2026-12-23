@@ -212,7 +212,7 @@ test("an instance adds to an inherited grouping and never replaces or loosens it
     await refused(`{ set: { description: "x" } }`, "module_invalid_export", /whose description it cannot replace/);
     await refused(`{ set: { abstract: false } }`, "module_invalid_export", /may only tighten it/);
     rmSync(path.join(root, "espalier/a"), { recursive: true });
-    put("espalier/[num=0000]_[group=a+].sql.mjs", `export const groups = { set: { sealed: true } };\n`);
+    put("espalier/[num=0000]_[group=a+].sql.mjs", `export const groups = { set: { abstract: true } };\n`);
     await assert.rejects(check({ cwd: root, jobs: 1 }), { code: "module_invalid_export" });
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

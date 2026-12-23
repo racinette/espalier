@@ -9,13 +9,15 @@ An instance of `components/[component]/`, whose guidance in `../AGENTS.MD` appli
     components/Checkout/
     └─ index.tsx  the component's entry point
 
+Before changing a rule, ask `espalier explain <path>` whether it is locked.
+
 ## Other repository paths
 
 These paths are part of the repository but serve specific purposes outside the project layout. Use them only for the purpose stated here.
 
 | Paths | Purpose |
 | --- | --- |
-| `AGENTS.MD` | Generated repository guidance; edits here will be overwritten. Modify [`ESPALIER.mjs`](../../espalier/components/Checkout/ESPALIER.mjs) to change this document's persistent guidance. |
+| `AGENTS.MD` | Generated repository guidance; edits here will be overwritten. Modify [`ESPALIER.mjs`](../../espalier/components/Checkout/ESPALIER.mjs) to change this document's persistent guidance; it is locked, so that needs approval. |
 
 Every path under components/Checkout/ must fit the project layout or a
 documented repository-specific purpose.

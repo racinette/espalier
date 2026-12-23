@@ -321,22 +321,52 @@ const cases: Case[] = [
     espalier: { "src/[a=0+]_[b].ts.mjs": `${INERT}${GROUPED}`, "src/[a=0+]_users.ts.mjs": DECLARE_GROUP },
   },
   {
-    what: "frozen on a grouping, which holds every file of its rule",
+    what: "protection on a grouping, which its groups' declarations state",
     code: "module_invalid_export",
-    espalier: { "src/[a=0+]_[b].ts.mjs": `${INERT}${GROUPED.replace("abstract: true", "frozen: true")}` },
+    espalier: { "src/[a=0+]_[b].ts.mjs": `${INERT}${GROUPED.replace("abstract: true", 'protection: "frozen"')}` },
   },
   {
-    what: "a grouping whose sealed is not a boolean",
+    what: "sealed on a grouping, which protection replaces",
     code: "module_invalid_export",
-    espalier: { "src/[a=0+]_[b].ts.mjs": `${INERT}${GROUPED.replace("abstract: true", 'sealed: "yes"')}` },
+    espalier: { "src/[a=0+]_[b].ts.mjs": `${INERT}${GROUPED.replace("abstract: true", "sealed: true")}` },
+  },
+  ...["locked", "frozen", "sealed"].map((name) => ({
+    what: `the export \`${name}\` on a rule, which protection replaces`,
+    code: "module_invalid_export",
+    espalier: { "src/a.ts.mjs": `${INERT}export const ${name} = true;\n` },
+  })),
+  {
+    what: "a removed export on a directory module",
+    code: "malformed_node_description",
+    espalier: { "src/ESPALIER.mjs": "export const sealed = true;\n", "src/a.ts.mjs": INERT },
   },
   {
-    what: "two declared groups that could share a file, one frozen and one reopened",
-    code: "conflicting_frozen",
+    what: "a protection that is none of the three values, on a directory module",
+    code: "malformed_node_description",
+    espalier: { "src/ESPALIER.mjs": "export const protection = true;\n", "src/a.ts.mjs": INERT },
+  },
+  {
+    what: "a frozen constraint, which owns no files",
+    code: "module_invalid_export",
+    espalier: { "src/a.ts.mjs": INERT, "src/[...path]/check.mjs": 'export const protection = "frozen";\nexport function lint() {}\n' },
+  },
+  {
+    what: "an exception at a file name no pattern admits",
+    code: "invalid_instance",
+    espalier: { "src/[name=a+].ts.mjs": INERT, "src/A.ts.mjs": "export const instanceOf = null;\n" },
+  },
+  {
+    what: "an exception at a directory name no pattern admits",
+    code: "invalid_instance",
+    espalier: { "src/lib/a.ts.mjs": INERT, "src/lib/ESPALIER.mjs": "export const instanceOf = null;\n" },
+  },
+  {
+    what: "two declared groups that could share a file, one frozen and one open",
+    code: "conflicting_protection",
     espalier: {
       "src/[a=0+]_[b].ts.mjs": `${INERT}export const groups = { release: { by: ["a"], description: "r", guidance: "" }, name: { by: ["b"], description: "n", guidance: "" } };\n`,
-      "src/1_[b].ts.mjs": `${DECLARE_GROUP}export const frozen = true;\n`,
-      "src/[a=0+]_users.ts.mjs": `${DECLARE_GROUP}export const frozen = false;\n`,
+      "src/1_[b].ts.mjs": `${DECLARE_GROUP}export const protection = "frozen";\n`,
+      "src/[a=0+]_users.ts.mjs": `${DECLARE_GROUP}export const protection = "open";\n`,
     },
   },
   {
@@ -635,7 +665,7 @@ export const template = createTemplate(() => "");
     espalier: {
       "src/[name].ts.mjs":
         `${INERT}export const referenceImplementation = "src/special.ts";\n`,
-      "src/special.ts.mjs": INERT,
+      "src/special.ts.mjs": `${INERT}export const instanceOf = null;\n`,
     },
     files: { "src/special.ts": "export {};\n" },
   },
@@ -970,21 +1000,21 @@ export async function lint(context) {
     config: "extends: ./base\n",
     files: {
       "base/espalier.config.yaml": "root: espalier\nignoreFiles: []\nskip: []\n",
-      "base/espalier/ESPALIER.mjs": "export const locked = true;\n",
+      "base/espalier/ESPALIER.mjs": 'export const protection = "locked";\n',
       ".espalierignore": "base/\n",
     },
     espalier: { "extra.ts.mjs": INERT },
   },
   {
-    what: "overlay weakening a base module lock",
+    what: "overlay loosening the protection a base gives",
     code: "layer_weakens_base",
     config: "extends: ./base\n",
     files: {
       "base/espalier.config.yaml": "root: espalier\nignoreFiles: []\nskip: []\n",
-      "base/espalier/ESPALIER.mjs": "export const locked = true;\n",
+      "base/espalier/ESPALIER.mjs": 'export const protection = "locked";\n',
       ".espalierignore": "base/\n",
     },
-    espalier: { "ESPALIER.mjs": "export const locked = false;\n" },
+    espalier: { "ESPALIER.mjs": 'export const protection = "open";\n' },
   },
   {
     what: "two layered addons returning the same key",

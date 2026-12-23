@@ -21,7 +21,7 @@ espalier lint [paths...]
   --config <path>       use this config file instead of discovering one
   --no-guidance         omit guidance bodies from output
   --jobs <n|auto>       maximum workers (default: lint.jobs, otherwise auto)
-  --base <rev>          check locks, frozen files and seals against a git revision
+  --base <rev>          check protected rules and files against a git revision
 ```
 
 ## What it does
@@ -79,27 +79,26 @@ directory to decide whether it intersects the scope. See
 Choosing whether an obligation is per-file or aggregate is
 [`espalier help authoring`](../help/README.MD).
 
-## Locks, frozen files and seals
+## Protected rules and files
 
 `--base <rev>` names a git revision, such as a pull request's target branch or
 `HEAD`. Lint then also reads the repository at that revision and reports every
-change in the working tree that a lock, freeze or seal in force there covers:
+change in the working tree to what [`protection`](../../LOCKS.MD) covered there:
 `locked_module_changed`, `locked_directory_changed`, `locked_config_changed`,
-`lock_changed`, `untraceable_import`, `frozen_file_changed` and
-`sealed_collection_changed`, each with the revision that showed it as
-`metadata.base`. A locked module is compared together with every repository
+`untraceable_import` and `frozen_file_changed`, each with the revision that
+showed it as `metadata.base`. Adding a member of a pattern, with a note of its
+own, is not reported. A locked module is compared together with every repository
 file it imports, and a changed file several locked modules import is reported
 once, on that file. In a project that [extends](../../CONFIG.MD#extends) a
-base, only the project's own files are covered: its modules answer to the
-project's own locks, and an edit to a base is not reported, wherever the base
-lies; see [With `extends`](../../LOCKS.MD#with-extends).
+base, only the project's own files are covered; see [In a project with a
+base](../../LOCKS.MD#in-a-project-with-a-base).
 
 `--base` takes one revision, and is refused when given twice. A project that
 checks against several, such as its last release as well, names a module in
 [`lint.bases`](../../LOCKS.MD#choosing-the-bases) that chooses them. Each
 child espalier is checked against the same revision, and chooses any others
 with its own `lint.bases`. Without `--base`, lint never consults git. What
-each lock, freeze and seal covers, and what the check can and cannot see, is
+each setting covers, and what the check can and cannot see, is
 [LOCKS.MD](../../LOCKS.MD#checking-against-a-base-revision).
 
 Every module carrying a guard's marks is reported as `guard_in_place`, on the

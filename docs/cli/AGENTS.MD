@@ -52,6 +52,8 @@ command module opens with a header naming its page, which reports
 
 📋 marks an abstract contract: every match must be declared in the espalier, and an undeclared one is reported. A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
 
+Before changing a rule, read which rules may change in [`../../espalier/AGENTS.MD`](../../espalier/AGENTS.MD).
+
 ## `[command]/` — one command
 
 A directory per command, named for it, and `src/<command>.ts` implements it.

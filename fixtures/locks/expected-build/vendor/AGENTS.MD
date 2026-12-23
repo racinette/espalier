@@ -4,12 +4,14 @@
 
 ## Project layout
 
-    vendor/ ❄️📪
+    vendor/ ❄️
     ├─ patches/ ☀️   local patches to the vendored code
     │
     └─ [file].js 0+  a vendored script
 
-❄️ marks where a freeze begins: the files it follows are frozen, and so is everything under it until a ☀️ thaws it; an existing file keeps its content and is never removed, so add a new one instead where the contract admits it (`espalier help locks`). 📪 marks where a seal begins: no file, or for a grouping no group, joins or leaves the collection there or under it (`espalier help locks`). A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
+❄️ marks files that do not change once merged, and everything under it until a ☀️: add a new file where a pattern admits one; a frozen directory or declared group admits none (`espalier help locks`). A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
+
+Before changing a rule, ask `espalier explain <path>` whether it is locked.
 
 ## `[file].js` — a vendored script
 
@@ -21,7 +23,7 @@ These paths are part of the repository but serve specific purposes outside the p
 
 | Paths | Purpose |
 | --- | --- |
-| `AGENTS.MD` | Generated repository guidance; edits here will be overwritten. Modify [`ESPALIER.mjs`](../espalier/vendor/ESPALIER.mjs) to change this document's persistent guidance. |
+| `AGENTS.MD` | Generated repository guidance; edits here will be overwritten. Modify [`ESPALIER.mjs`](../espalier/vendor/ESPALIER.mjs) to change this document's persistent guidance; it is locked, so that needs approval. |
 
 Every path under vendor/ must fit the project layout or a documented
 repository-specific purpose.

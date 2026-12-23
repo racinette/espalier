@@ -5,6 +5,7 @@
 // exactly what `--format jsonl` emits; nothing is computed for one format that
 // the other does not get.
 
+import type { Protection } from "./protection.js";
 import type { CaptureValue, RecursiveStep } from "./match.js";
 import type { Segment } from "./pattern.js";
 import { drawMap, marksLegend, maskLegend, type MapEntry, type QuotedName, readInside } from "./render.js";
@@ -51,8 +52,6 @@ export interface GroupAnswer {
   guidance: string;
   /** Every group must be declared. docs/INSTANCES.MD "Abstract groupings". */
   abstract?: true;
-  /** No group joins or leaves the grouping. docs/LOCKS.MD "Sealed collections". */
-  sealed?: true;
   /** The group a file belongs to; absent in a prefix answer, where no file is in hand. */
   captures?: Record<string, CaptureValue>;
   /** In a prefix answer, every declared group of this grouping. */
@@ -66,8 +65,8 @@ export interface RuleAnswer {
   groups?: GroupAnswer[];
   /** Every match must be a declared instance. docs/INSTANCES.MD. */
   abstract?: true;
-  /** The rule's module is locked. docs/LOCKS.MD. */
-  locked?: true;
+  /** The setting of the rule's module, when it is not open. */
+  protection?: Protection;
   path: string;
   pattern: string;
   rule: string;
@@ -101,14 +100,11 @@ export interface PrefixAnswer {
   recursive?: RecursiveAnswer;
   /** The directory module's reference implementation, a directory its directory matches. docs/TYPES.MD. */
   referenceImplementation: string | null;
-  /** The directory is locked, and which module's export decided it. docs/LOCKS.MD. */
-  locked?: true;
-  lockedBy?: string;
-  /** Files beneath keep their content, and which module's export decided it. */
-  frozen?: true;
-  frozenBy?: string;
-  /** The sealed directories it lies in, itself included. docs/LOCKS.MD "Sealed collections". */
-  sealedBy?: string[];
+  /** The setting of its rules, and which module decided it; absent for the open default. docs/LOCKS.MD. */
+  protection?: Protection;
+  protectedBy?: string;
+  /** The same for its files, which a base's freeze and a declared group reach too. */
+  files?: { protection: Protection; protectedBy: string };
   captures: Record<string, CaptureValue>;
   rules: RuleAnswer[];
   /** The same subtree `build` draws, as data. */
@@ -128,14 +124,11 @@ export interface OwnedAnswer {
   groups?: GroupAnswer[];
   /** The owner is abstract and this path is not declared. docs/INSTANCES.MD. */
   abstract?: true;
-  /** The owning module is locked, and which module's export decided it. docs/LOCKS.MD. */
-  locked?: true;
-  lockedBy?: string;
-  /** The file keeps its content, and which module's export decided it. docs/LOCKS.MD "Frozen files". */
-  frozen?: true;
-  frozenBy?: string;
-  /** The sealed collections it belongs to. docs/LOCKS.MD "Sealed collections". */
-  sealedBy?: string[];
+  /** The setting of its rules, and which module decided it; absent for the open default. docs/LOCKS.MD. */
+  protection?: Protection;
+  protectedBy?: string;
+  /** The same for its files, which a base's freeze and a declared group reach too. */
+  files?: { protection: Protection; protectedBy: string };
   kind: "explanation";
   path: string;
   /** The espalier that answered, or null for the one the command loaded. */
@@ -245,12 +238,11 @@ function labelled(rows: ReadonlyArray<readonly [label: string, value: string] | 
   return { lines: present.map(([label, value]) => `  ${label.padEnd(width)}  ${value}`), column: width + 4 };
 }
 
-/** The lock, freeze and seals an answer reports, as labelled rows. docs/LOCKS.MD. */
-function protections(answer: { locked?: true; lockedBy?: string; frozen?: true; frozenBy?: string; sealedBy?: string[] }): Array<readonly [string, string] | null> {
+/** The lock and the freeze an answer reports, as labelled rows. docs/LOCKS.MD. */
+function protections(answer: Pick<OwnedAnswer, "protection" | "protectedBy" | "files">): Array<readonly [string, string] | null> {
   return [
-    answer.locked === true ? ["Locked by", answer.lockedBy!] : null,
-    answer.frozen === true ? ["Frozen by", answer.frozenBy!] : null,
-    answer.sealedBy !== undefined ? ["Sealed by", answer.sealedBy.join(", ")] : null,
+    answer.protection !== undefined && answer.protection !== "open" ? ["Locked by", answer.protectedBy!] : null,
+    answer.files?.protection === "frozen" ? ["Frozen by", answer.files.protectedBy] : null,
   ];
 }
 
@@ -275,7 +267,7 @@ function body(
 function groupBlocks(groups: GroupAnswer[], concise: boolean): string[] {
   return groups.map((group) => {
     const by = group.by.length === 0 ? "the directory" : group.by.join(", ");
-    const lines = [`  Grouped as ${group.name} by ${by}${group.abstract ? ", every group declared" : ""}${group.sealed ? ", sealed" : ""}${group.description === null ? "" : `  ${group.description}`}`];
+    const lines = [`  Grouped as ${group.name} by ${by}${group.abstract ? ", every group declared" : ""}${group.description === null ? "" : `  ${group.description}`}`];
     if (group.captures !== undefined) lines.push(...describeCaptures(group.captures, " ".repeat(12)));
     if (!concise && group.guidance !== "") lines.push("", ...group.guidance.split("\n").map((line) => `    ${line}`));
     if (group.instance !== undefined) {
@@ -408,8 +400,8 @@ export function renderExplanation(answer: Explanation, concise = false): string 
     // The map `build` draws, from the same code and to the same width less
     // this indent. docs/cli/explain/README.MD "A prefix".
     if (answer.map !== null && answer.map.length > 0) {
-      // The prefix's own closures are stated above, so the map marks only where they change.
-      const root = { locked: answer.locked === true, frozen: answer.frozen === true, sealed: (answer.sealedBy?.length ?? 0) > 0 };
+      // The prefix's own freeze is stated above, so the map marks only where they change.
+      const root = answer.files?.protection === "frozen";
       blocks.push(
         [
           "  Declared here:",
@@ -417,12 +409,11 @@ export function renderExplanation(answer: Explanation, concise = false): string 
         ].join("\n"),
       );
       const map = answer.map;
-      const layered = answer.layers !== undefined || answer.rules.some((rule) => rule.layers !== undefined);
       const quoted = (segment: Segment): QuotedName | undefined => {
         const entry = map.find((each) => each.segment === segment);
         return entry === undefined ? undefined : { directory: entry.path.endsWith("/"), example: entry.example ?? null };
       };
-      for (const legend of [marksLegend(answer.map, root, undefined, layered), maskLegend(answer.map.map((entry) => entry.segment), quoted)]) {
+      for (const legend of [marksLegend(answer.map, root), maskLegend(answer.map.map((entry) => entry.segment), quoted)]) {
         // A legend that is a list wraps item by item, each under its own text.
         if (legend !== null) blocks.push(legend.split("\n").map((line) => line.startsWith("- ") ? `  - ${wrap(line.slice(2), "    ").trimStart()}` : wrap(line)).join("\n"));
       }

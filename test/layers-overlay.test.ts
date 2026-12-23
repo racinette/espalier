@@ -1,5 +1,5 @@
 // What an overlay may add under a base's lock, and which contract each added
-// name follows. docs/CONFIG.MD "Building on a locked base".
+// name follows. docs/CONFIG.MD "Building on a base".
 //
 // A unit test rather than fixtures because most cases differ from a neighbour
 // by one export or one lock, and the claim is the difference: the same
@@ -13,9 +13,9 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { check } from "../src/api.js";
-import { espalierLock } from "../src/compile.js";
 import { OperationalError } from "../src/errors.js";
-import { isOwnership, recursiveStep, resolve } from "../src/match.js";
+import { fileSetting, isOwnership, recursiveStep, resolve } from "../src/match.js";
+import { directorySetting } from "../src/protection.js";
 import { open, type Repository } from "../src/repository.js";
 
 const cli = path.join(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".."), "dist", "src", "cli.js");
@@ -24,7 +24,9 @@ type Files = Record<string, string>;
 type Outcome = { code: string; message: string } | { issues: string[]; repo: Repository };
 
 const CONFIG = "ignoreFiles: []\nskip: []\nlint:\n  jobs: 1\n";
-const LOCKED = "export const locked = true;\n";
+const LOCKED = 'export const protection = "locked";\n';
+const FROZEN = 'export const protection = "frozen";\n';
+const OPEN = 'export const protection = "open";\n';
 const INERT = "export const guidance = \"\";\n";
 /** A rule whose check reports every file it runs on, so an issue proves it ran. */
 const checked = (name: string, extra = ""): string =>
@@ -133,18 +135,20 @@ test("a file inside an instance follows the pattern that covers it, required unl
   await refused("invalid_instance", [base(), { "src/Vault/main.tolk.mjs": "export const optional = true;\n" }]);
 });
 
-test("a static file beside a pattern is its instance under a lock, and a rule of the project's own without one", async () => {
+test("a static file beside a base's pattern is its instance, whatever the base's setting", async () => {
   const contract = { "src/[name].js.mjs": checked("contract", "export const abstract = true;\n") };
   const cat = { "src/cat.js.mjs": checked("own") };
-  await lints(["src/cat.js: contract", "src/cat.js: own"], [{ "src/ESPALIER.mjs": LOCKED, ...contract }, cat], { "src/cat.js": "" }, (repo) => {
-    assert.equal(repo.espalier.modules.get("src/cat.js.mjs")?.contract, "src/[name].js.mjs");
-  });
-  await lints(["src/cat.js: own"], [contract, cat], { "src/cat.js": "" });
+  for (const lock of [{ "src/ESPALIER.mjs": LOCKED }, {}] as Files[]) {
+    await lints(["src/cat.js: contract", "src/cat.js: own"], [{ ...lock, ...contract }, cat], { "src/cat.js": "" }, (repo) => {
+      assert.equal(repo.espalier.modules.get("src/cat.js.mjs")?.contract, "src/[name].js.mjs");
+    });
+  }
 });
 
 test("what no contract of the base covers is refused, saying what to do", async () => {
-  await refused("invalid_instance", [base(), { "src/Vault/[any].tolk.mjs": INERT }], /no child in the inherited contract admits/);
-  await refused("locked_base_directory", [base(), { "src/lowercase/ESPALIER.mjs": INERT }], /layer of your own on a base that is not locked/);
+  await refused("locked_base_directory", [base(), { "src/Vault/[any].tolk.mjs": INERT }], /new pattern/);
+  await refused("locked_base_directory", [base(), { "src/Vault/notes.md.mjs": INERT }]);
+  await refused("locked_base_directory", [base(), { "src/lowercase/ESPALIER.mjs": INERT }], /no contract of|not locked/);
   await refused("locked_base_directory", [base(), { "src/lowercase/main.tolk.mjs": INERT }]);
   await refused("locked_base_directory", [base(), { "src/[name].css.mjs": INERT }], /new pattern/);
   await refused("locked_base_directory", [base(), { "src/stray.css.mjs": INERT }]);
@@ -159,14 +163,15 @@ test("a wrong explicit instanceOf is invalid_instance, as anywhere", async () =>
   await refused("invalid_instance", [base(), { "src/Vault/ESPALIER.mjs": `export const instanceOf = "../[other]";\n` }]);
   const two = base({ "src/[name].js.mjs": INERT, "src/test-[name].js.mjs": INERT });
   await refused("invalid_instance", [two, { "src/test-a.js.mjs": `export const instanceOf = "[name].js.mjs";\n` }]);
-  // Its own module at a base's directory cannot become one.
-  await refused("layer_weakens_base", [base({ "src/legacy/a.tolk.mjs": INERT }), { "src/legacy/ESPALIER.mjs": `export const instanceOf = "../[contract@Pascal]";\n` }]);
+  // Nor one at a base's directory whose name the contract does not admit.
+  await refused("invalid_instance", [base({ "src/legacy/a.tolk.mjs": INERT }), { "src/legacy/ESPALIER.mjs": `export const instanceOf = "../[contract@Pascal]";\n` }]);
 });
 
 test("a constraint may hold one declared member to more", async () => {
   const layer = { "src/Vault/ESPALIER.mjs": INERT, "src/Vault/[...path]/extra.tolk.mjs": checked("extra") };
-  await lints([...RAN, "src/Vault/main.tolk: extra"], [base(), layer], MAIN);
-  await refused("locked_base_directory", [base(), { "src/Vault/[...path]/extra.tolk.mjs": INERT }]);
+  await lints([...RAN, "src/Vault/main.tolk: extra"], [unlocked(), layer], MAIN);
+  // A constraint is a new rule, which a locked base has no way to approve.
+  await refused("locked_base_directory", [base(), layer], /new constraint/);
 });
 
 test("a directory a base only selects in is still its contract's", async () => {
@@ -178,10 +183,10 @@ test("a base's directory without a module may be described, and not made an inst
   const contract = base({ "src/legacy/a.tolk.mjs": INERT, "src/[abs]-x/a.tolk.mjs": INERT });
   await lints([], [contract, { "src/legacy/ESPALIER.mjs": `export const guidance = "Old.";\n` }], { "src/legacy/a.tolk": "" }, (repo) => {
     // Its own module is the project's to edit; the base's rule there is not.
-    assert.equal(repo.espalier.modules.get("src/legacy/ESPALIER.mjs")?.locked, false);
-    assert.equal(repo.espalier.modules.get("src/legacy/a.tolk.mjs")?.locked, true);
+    assert.equal(repo.espalier.modules.get("src/legacy/ESPALIER.mjs")?.protection, "open");
+    assert.equal(repo.espalier.modules.get("src/legacy/a.tolk.mjs")?.protection, "locked");
     // The directory is the base's, and stays locked under the project's module.
-    assert.deepEqual(espalierLock(repo.espalier, "src/legacy"), { locked: true, by: "src/ESPALIER.mjs" });
+    assert.deepEqual(directorySetting(repo.espalier, "src/legacy"), { protection: "locked", by: "src/ESPALIER.mjs" });
   });
   await lints(["src/legacy/a.tolk: missing_required_file", "src/q-x/: undeclared_instance"],
     [contract, { "src/[abs]-x/ESPALIER.mjs": "export const abstract = true;\n" }], { "src/q-x/a.tolk": "" });
@@ -192,55 +197,71 @@ test("describing a member of an ordinary contract that already has files compile
     { ...MAIN, "src/Safe/main.tolk": "" }, (repo) => assert.equal(repo.espalier.nodes.get("src/Vault")?.body, "Holds funds."));
 });
 
-test("nothing is implicit where no base locks, nor within one espalier", async () => {
-  const own = { "src/Vault/ESPALIER.mjs": INERT, "src/Vault/main.tolk.mjs": INERT };
-  await lints([], [unlocked(), own], MAIN);
-  await lints([], [{ ...base(), ...own }], MAIN);
-  await lints([], [base({ "src/open/ESPALIER.mjs": "export const locked = false;\n", "src/open/[name]/a.js.mjs": checked("contract") }),
+test("within one espalier and on an open base a static name follows the pattern beside it", async () => {
+  const own = { "src/Vault/ESPALIER.mjs": INERT, "src/Vault/main.tolk.mjs": checked("own") };
+  const both = [...RAN, "src/Vault/main.tolk: own"];
+  await lints(both, [unlocked(), own], MAIN);
+  await lints(both, [{ ...base(), ...own }], MAIN);
+  await lints(["src/open/x/a.js: contract"], [base({ "src/open/ESPALIER.mjs": OPEN, "src/open/[name]/a.js.mjs": checked("contract") }),
     { "src/open/x/a.js.mjs": INERT }], { "src/open/x/a.js": "" });
-  // An unlocked base takes anything, a pattern overlapping its own included.
-  await lints(["src/x.css: css"], [unlocked(), { "src/[name].css.mjs": checked("css") }], { "src/x.css": "" });
 });
 
-// --- Freezes and seals ----------------------------------------------------
+test("on an open base a project adds rules where the base is silent, and never an exception or an overlapping pattern", async () => {
+  await lints(["src/x.css: css"], [unlocked(), { "src/[name].css.mjs": checked("css") }], { "src/x.css": "" });
+  await lints(["src/lib/a.ts: lib"], [unlocked(), { "src/lib/a.ts.mjs": checked("lib") }], { "src/lib/a.ts": "" });
+  // Inside a member too, where the contract says nothing.
+  await lints([...RAN, "src/Vault/notes.md: notes"], [unlocked(), { "src/Vault/ESPALIER.mjs": INERT, "src/Vault/notes.md.mjs": checked("notes") }],
+    { ...MAIN, "src/Vault/notes.md": "" });
+  await refused("layer_weakens_base", [unlocked(), { "src/Vault/ESPALIER.mjs": "export const instanceOf = null;\n" }]);
+  await refused("layer_weakens_base", [unlocked(), { "src/V[rest=a+]/any.tolk.mjs": INERT }]);
+  const files = unlocked({ "src/[name].js.mjs": INERT });
+  await refused("layer_weakens_base", [files, { "src/cat.js.mjs": "export const instanceOf = null;\n" }]);
+  await refused("layer_weakens_base", [files, { "src/c[rest].js.mjs": INERT }]);
+  // Under a lock the same are refused as additions to the locked place.
+  await refused("locked_base_directory", [base(), { "src/Vault/ESPALIER.mjs": "export const instanceOf = null;\n" }], /exception/);
+  // Within one espalier each is the project's own to write.
+  await lints(["src/cat.js: own"], [{ "src/[name].js.mjs": checked("contract"), "src/cat.js.mjs": checked("own", "export const instanceOf = null;\n") }], { "src/cat.js": "" });
+});
+
+// --- A looser setting -----------------------------------------------------
 
 const VAULT = `export const instanceOf = "../[contract@Pascal]";\n`;
 
-test("an instance reopens a base's freeze or seal only where no base locks", async () => {
-  for (const key of ["frozen", "sealed"]) {
-    const closed = `export const ${key} = true;\n`;
-    const reopen = `export const ${key} = false;\n`;
-    const layer = { "src/Vault/ESPALIER.mjs": `${VAULT}${reopen}` };
-    await refused("layer_weakens_base", [base({}, closed), layer], /cannot reopen what src\/\[contract@Pascal\]\/ESPALIER\.mjs/);
-    await refused("layer_weakens_base", [base({}, closed), { "src/Vault/ESPALIER.mjs": reopen }]);
-    await lints(RAN, [unlocked({}, closed), layer], MAIN);
-    // A directory around it closes it too.
-    await refused("layer_weakens_base", [base({ "src/ESPALIER.mjs": `${LOCKED}${closed}` }), layer]);
-    await lints(RAN, [base({ "src/ESPALIER.mjs": closed }), layer], MAIN);
-    // The contract's own statement is nearer than the directory's.
-    await lints(RAN, [base({ "src/ESPALIER.mjs": `${LOCKED}${closed}` }, reopen), layer], MAIN);
+test("an instance never sets a looser protection than a base gives it, whatever the base's own setting", async () => {
+  for (const looser of [OPEN, LOCKED]) {
+    const layer = { "src/Vault/ESPALIER.mjs": `${VAULT}${looser}` };
+    await refused("layer_weakens_base", [base({}, FROZEN), layer], /src\/\[contract@Pascal\]\/ESPALIER\.mjs/);
+    await refused("layer_weakens_base", [base({}, FROZEN), { "src/Vault/ESPALIER.mjs": looser }]);
+    await refused("layer_weakens_base", [unlocked({}, FROZEN), layer]);
+    // A directory around it answers where the contract says nothing, and the contract's own statement is nearer.
+    await refused("layer_weakens_base", [base({ "src/ESPALIER.mjs": FROZEN }), layer]);
+    await lints(RAN, [base({ "src/ESPALIER.mjs": FROZEN }, looser), layer], MAIN);
     // Matching paths, in either case.
-    await refused("layer_weakens_base", [unlocked({ "src/Vault/ESPALIER.mjs": `${VAULT}${closed}` }), layer]);
+    await refused("layer_weakens_base", [unlocked({ "src/Vault/ESPALIER.mjs": `${VAULT}${FROZEN}` }), layer]);
+  }
+  // Equal and stricter ones are free.
+  await lints(RAN, [base({}, FROZEN), { "src/Vault/ESPALIER.mjs": FROZEN }], MAIN);
+  await lints(RAN, [base(), { "src/Vault/ESPALIER.mjs": FROZEN }], MAIN);
+});
+
+test("a restated file and a file instance answer to the base's setting too", async () => {
+  const frozen = checked("contract", FROZEN);
+  const thaw = { "src/Vault/ESPALIER.mjs": VAULT, "src/Vault/main.tolk.mjs": OPEN };
+  const rule = { [`${CONTRACT}/main.tolk.mjs`]: frozen };
+  await refused("layer_weakens_base", [base(rule), thaw], /main\.tolk\.mjs/);
+  await refused("layer_weakens_base", [unlocked(rule), thaw]);
+  // The contract's directory freezes what its silent rule owns.
+  await refused("layer_weakens_base", [base({}, FROZEN), thaw]);
+  await lints(RAN, [unlocked(), thaw], MAIN);
+
+  const migrations = { "sql/[number=0000]_[name].sql.mjs": frozen };
+  for (const lock of [{ "sql/ESPALIER.mjs": LOCKED }, {}] as Files[]) {
+    await refused("layer_weakens_base", [{ ...lock, ...migrations }, { "sql/0001_users.sql.mjs": OPEN }]);
+    await lints(["sql/0001_users.sql: contract"], [{ ...lock, ...migrations }, { "sql/0001_users.sql.mjs": INERT }], { "sql/0001_users.sql": "" });
   }
 });
 
-test("a restated file and a file instance reopen a base's freeze only where no base locks", async () => {
-  const frozen = checked("contract", "export const frozen = true;\n");
-  const thaw = { "src/Vault/ESPALIER.mjs": VAULT, "src/Vault/main.tolk.mjs": "export const frozen = false;\n" };
-  const rule = { [`${CONTRACT}/main.tolk.mjs`]: frozen };
-  await refused("layer_weakens_base", [base(rule), thaw], /main\.tolk\.mjs/);
-  await lints(RAN, [unlocked(rule), thaw], MAIN);
-  // The contract's directory freezes what its silent rule owns.
-  await refused("layer_weakens_base", [base({}, "export const frozen = true;\n"), thaw]);
-
-  const migrations = { "sql/[number=0000]_[name].sql.mjs": frozen };
-  const one = { "sql/0001_users.sql.mjs": `export const instanceOf = "[number=0000]_[name].sql.mjs";\nexport const frozen = false;\n` };
-  await refused("layer_weakens_base", [{ "sql/ESPALIER.mjs": LOCKED, ...migrations }, one]);
-  await refused("layer_weakens_base", [{ "sql/ESPALIER.mjs": LOCKED, ...migrations }, { "sql/0001_users.sql.mjs": "export const frozen = false;\n" }]);
-  await lints(["sql/0001_users.sql: contract"], [migrations, one], { "sql/0001_users.sql": "" });
-});
-
-test("a declared group is an instance by its own instanceOf, and reopens only where no base locks", async () => {
+test("a declared group is an instance by its own instanceOf, and answers to the base's setting", async () => {
   const rule = (extra: string): Files => ({
     "sql/[number=0000]_[name].sql.mjs": `${extra}export const groups = { set: { by: ["number"], guidance: "" } };\n`,
   });
@@ -251,61 +272,53 @@ test("a declared group is an instance by its own instanceOf, and reopens only wh
     "sql/0001_[name].sql.mjs": `${reference}export function lint({ matches, emit }) { emit({ path: matches[0].path, code: "own", message: "ran" }); }\n`,
   }], files);
   await refused("locked_base_directory", [{ ...lock, ...rule("") }, { "sql/0001_[name].sql.mjs": INERT }]);
-  const thaw = { "sql/0001_[name].sql.mjs": `${reference}export const frozen = false;\n` };
-  await refused("layer_weakens_base", [{ ...lock, ...rule("export const frozen = true;\n") }, thaw]);
-  await lints([], [rule("export const frozen = true;\n"), thaw], files);
-
-  // `sealed = false` reads as reopening the rule's or the grouping's seal.
-  const unseal = { "sql/0001_[name].sql.mjs": `${reference}export const sealed = false;\n` };
-  const grouping = { "sql/[number=0000]_[name].sql.mjs": `export const groups = { set: { by: ["number"], guidance: "", sealed: true } };\n` };
-  await refused("layer_weakens_base", [{ ...lock, ...rule("export const sealed = true;\n") }, unseal]);
-  await refused("layer_weakens_base", [{ ...lock, ...grouping }, unseal]);
-  await lints([], [{ ...lock, ...rule("") }, unseal], files);
-  await lints([], [grouping, unseal], files);
+  const thaw = { "sql/0001_[name].sql.mjs": `${reference}${OPEN}` };
+  await refused("layer_weakens_base", [{ ...lock, ...rule(FROZEN) }, thaw]);
+  await refused("layer_weakens_base", [rule(FROZEN), thaw]);
+  await refused("layer_weakens_base", [{ ...lock, ...rule("") }, thaw]);
+  await lints([], [rule(""), thaw], files);
 
   // Inside a member: the contract's declaration of the same group speaks first.
-  const steps = base({
+  const steps = unlocked({
     [`${CONTRACT}/steps/[number=0000]_[name].sql.mjs`]: `export const groups = { step: { by: ["number"], guidance: "" } };\n`,
-    [`${CONTRACT}/steps/0001_[name].sql.mjs`]: `${reference}export const frozen = true;\nexport const optional = true;\n`,
+    [`${CONTRACT}/steps/0001_[name].sql.mjs`]: `${reference}${FROZEN}export const optional = true;\n`,
   });
-  const inner = (number: string): Files => ({ [`src/Vault/steps/${number}_[name].sql.mjs`]: `${reference}export const frozen = false;\n` });
+  const inner = (number: string): Files => ({ [`src/Vault/steps/${number}_[name].sql.mjs`]: `${reference}${OPEN}` });
   await refused("layer_weakens_base", [steps, inner("0001")]);
   await lints([...RAN], [steps, inner("0002")], { ...MAIN, "src/Vault/steps/0002_a.sql": "" });
 });
 
-test("a project may reopen what only it closed", async () => {
-  await lints([...RAN], [base(), {
-    "src/Vault/ESPALIER.mjs": "export const frozen = true;\nexport const sealed = true;\n",
-    "src/Vault/main.tolk.mjs": "export const frozen = false;\n",
-  }], MAIN);
+test("a project may open what only it closed, down to what its base gives", async () => {
+  await lints(RAN, [base(), { "src/Vault/ESPALIER.mjs": FROZEN, "src/Vault/main.tolk.mjs": LOCKED }], MAIN);
+  await lints(RAN, [unlocked(), { "src/Vault/ESPALIER.mjs": FROZEN, "src/Vault/main.tolk.mjs": OPEN }], MAIN);
 });
 
 // --- Locks ----------------------------------------------------------------
 
-test("locked = false where a layer beneath locks is refused, with or without a lock of its own above", async () => {
-  await refused("layer_weakens_base", [base(), { "src/ESPALIER.mjs": "export const locked = false;\n" }]);
-  await refused("layer_weakens_base", [base(), { "ESPALIER.mjs": LOCKED, "src/ESPALIER.mjs": "export const locked = false;\n" }]);
-  await refused("layer_weakens_base", [base(), { "src/Vault/ESPALIER.mjs": "export const locked = false;\n" }]);
-  await refused("layer_weakens_base", [base(), { "src/Vault/main.tolk.mjs": "export const locked = false;\n" }]);
+test("\"open\" where a layer beneath locks is refused, with or without a lock of its own above", async () => {
+  await refused("layer_weakens_base", [base(), { "src/ESPALIER.mjs": OPEN }]);
+  await refused("layer_weakens_base", [base(), { "ESPALIER.mjs": LOCKED, "src/ESPALIER.mjs": OPEN }]);
+  await refused("layer_weakens_base", [base(), { "src/Vault/ESPALIER.mjs": OPEN }]);
+  await refused("layer_weakens_base", [base(), { "src/Vault/main.tolk.mjs": OPEN }]);
   // Two layers down, although the one between says nothing.
-  await refused("layer_weakens_base", [base(), {}, { "src/ESPALIER.mjs": "export const locked = false;\n" }]);
+  await refused("layer_weakens_base", [base(), {}, { "src/ESPALIER.mjs": OPEN }]);
 });
 
 test("a module is locked when a layer locks its path and that layer or one beneath it has it", async () => {
-  const layer = { "src/Vault/ESPALIER.mjs": `export const guidance = ({ locked }) => \`locked: \${locked}\`;\n`, [`${CONTRACT}/main.tolk.mjs`]: INERT };
+  const layer = { "src/Vault/ESPALIER.mjs": `export const guidance = ({ protection }) => \`protection: \${protection}\`;\n`, [`${CONTRACT}/main.tolk.mjs`]: INERT };
   await lints(RAN, [base(), layer], MAIN, (repo) => {
     const { espalier } = repo;
-    assert.equal(espalier.modules.get("src/Vault/ESPALIER.mjs")?.locked, false);
-    assert.equal(espalier.nodes.get("src/Vault")?.body, "locked: false");
-    assert.equal(espalierLock(espalier, "src/Vault").locked, false);
-    assert.equal(espalierLock(espalier, "src").locked, true);
+    assert.equal(espalier.modules.get("src/Vault/ESPALIER.mjs")?.protection, "open");
+    assert.equal(espalier.nodes.get("src/Vault")?.body, "protection: open");
+    assert.equal(directorySetting(espalier, "src/Vault").protection, "open");
+    assert.equal(directorySetting(espalier, "src").protection, "locked");
     const rule = espalier.modules.get(`${CONTRACT}/main.tolk.mjs`)!;
-    assert.deepEqual([rule.locked, rule.lockedBy], [true, "src/ESPALIER.mjs"]);
+    assert.deepEqual([rule.protection, rule.protectedBy], ["locked", "src/ESPALIER.mjs"]);
   });
   await lints(RAN, [base(), { ...layer, "ESPALIER.mjs": LOCKED }], MAIN, (repo) => {
     const vault = repo.espalier.modules.get("src/Vault/ESPALIER.mjs")!;
-    assert.deepEqual([vault.locked, vault.lockedBy], [true, "ESPALIER.mjs"]);
-    assert.equal(repo.espalier.modules.get(`${CONTRACT}/main.tolk.mjs`)?.lockedBy, "src/ESPALIER.mjs");
+    assert.deepEqual([vault.protection, vault.protectedBy], ["locked", "ESPALIER.mjs"]);
+    assert.equal(repo.espalier.modules.get(`${CONTRACT}/main.tolk.mjs`)?.protectedBy, "src/ESPALIER.mjs");
   });
 });
 
@@ -370,19 +383,19 @@ test("a named level stays one, and what is not a step is refused", async () => {
   await lints(["routes/markets/: undeclared_instance", "routes/markets/route.ts: contract"],
     [routes({}, "export const abstract = true;\n"), { "routes/markets/ESPALIER.mjs": INERT }], { "routes/markets/route.ts": "" });
   await refused("malformed_node_description", [routes(), { "routes/markets/ESPALIER.mjs": "export const optional = true;\n" }]);
-  await refused("invalid_instance", [routes(), { "routes/markets/other.ts.mjs": INERT }]);
+  await refused("locked_base_directory", [routes(), { "routes/markets/other.ts.mjs": INERT }]);
   await refused("locked_base_directory", [routes(), { "routes/Bad/route.ts.mjs": INERT }]);
   await refused("locked_base_directory", [routes(), { "routes/markets/Bad/route.ts.mjs": INERT }]);
   await refused("invalid_instance", [routes(), { "routes/Bad/ESPALIER.mjs": `export const instanceOf = "[segment@kebab]+";\n` }]);
   await refused("locked_base_directory", [routes(), { "routes/route.ts.mjs": INERT }]);
   await refused("locked_base_directory", [routes(), { "routes/markets/[...path]/x.ts.mjs": INERT }]);
-  // A level the base has without a module becomes an instance; one it describes stays the level it says.
+  // A level the base names becomes an instance once a rule stands in it, described there or not.
   const inner = { "routes/api/x/ESPALIER.mjs": `export const instanceOf = "[segment@kebab]+";\nexport const optional = true;\n` };
   await lints(["routes/api/route.ts: contract"], [routes(inner), { "routes/api/route.ts.mjs": INERT }], { "routes/api/route.ts": "" });
-  await refused("locked_base_directory", [routes({ ...inner, "routes/api/ESPALIER.mjs": INERT }), { "routes/api/route.ts.mjs": INERT }], /named level/);
-  // Without the lock it is independent, as now.
+  await lints(["routes/api/route.ts: contract"], [routes({ ...inner, "routes/api/ESPALIER.mjs": INERT }), { "routes/api/route.ts.mjs": INERT }], { "routes/api/route.ts": "" });
+  // Without the lock it is an instance all the same.
   const { "routes/ESPALIER.mjs": _, ...bare } = routes();
-  await lints([], [bare, { "routes/markets/route.ts.mjs": INERT }], { "routes/markets/route.ts": "" });
+  await lints(["routes/markets/route.ts: contract"], [bare, { "routes/markets/route.ts.mjs": INERT }], { "routes/markets/route.ts": "" });
 });
 
 test("the directory holding a [segment](0..) contract is declared by an overlay, into the base's module or without one", async () => {
@@ -396,14 +409,14 @@ test("the directory holding a [segment](0..) contract is declared by an overlay,
   const { "routes/ESPALIER.mjs": _, ...bare } = zero({});
   await lints(["routes/route.ts: contract"], [{ "ESPALIER.mjs": LOCKED, ...bare }, declare], files);
   await lints(["routes/route.ts: contract"], [zero({}), declare, declare], files);
-  await refused("layer_weakens_base", [zero({}), { "routes/ESPALIER.mjs": `export const instanceOf = "[other](0..)";\n` }]);
-  await refused("layer_weakens_base", [routes(), { "routes/ESPALIER.mjs": `export const instanceOf = "[segment@kebab]+";\n` }]);
-  await refused("layer_weakens_base", [base(), { "src/ESPALIER.mjs": `export const instanceOf = "../[x]";\n` }]);
+  await refused("invalid_instance", [zero({}), { "routes/ESPALIER.mjs": `export const instanceOf = "[other](0..)";\n` }]);
+  await refused("invalid_instance", [routes(), { "routes/ESPALIER.mjs": `export const instanceOf = "[segment@kebab]+";\n` }]);
+  await refused("invalid_instance", [base(), { "src/ESPALIER.mjs": `export const instanceOf = "../[x]";\n` }]);
   // Refining the contract at depth zero bypasses nothing; naming a member there has no form.
   await lints(["routes/route.ts: contract", "routes/route.ts: own"], [zero({}), { ...declare, "routes/route.ts.mjs": checked("own") }], files);
   const members = { ...zero({}), "routes/[segment](0..)/[name].test.ts.mjs": INERT };
-  await refused("locked_base_directory", [members, { "routes/a.test.ts.mjs": INERT }], /recursive contract/);
-  await refused("locked_base_directory", [members, { "routes/parts/bar.ts.mjs": INERT }], /recursive contract/);
+  await refused("invalid_instance", [members, { "routes/a.test.ts.mjs": INERT }], /cannot be declared there yet/);
+  await refused("invalid_instance", [members, { "routes/parts/bar.ts.mjs": INERT }]);
 });
 
 test("a child that leads back still needs instanceOf, and steps beneath it do not", async () => {
@@ -422,18 +435,20 @@ test("a child that leads back still needs instanceOf, and steps beneath it do no
 });
 
 test("a freeze reaches through a recursive contract, its own directories included", async () => {
-  const thaw = { "routes/markets/ESPALIER.mjs": "export const frozen = false;\n" };
-  const FROZEN = "export const frozen = true;\n";
+  const thaw = { "routes/markets/ESPALIER.mjs": OPEN };
   await refused("layer_weakens_base", [routes({}, FROZEN), thaw]);
-  // Every real directory speaks before the contract's own ones.
-  await refused("layer_weakens_base", [routes({ "routes/[segment@kebab]+/parts/ESPALIER.mjs": FROZEN }), thaw], /parts\/ESPALIER\.mjs/);
-  await lints([], [routes(), thaw]);
-  const { "routes/ESPALIER.mjs": _, ...bare } = routes({}, FROZEN);
-  await lints([], [bare, thaw]);
+  await refused("layer_weakens_base", [routes(), thaw]);
+  const open = (extra: Files, contract?: string, segment?: string): Files => {
+    const { "routes/ESPALIER.mjs": _, ...bare } = routes(extra, contract, segment);
+    return bare;
+  };
+  await refused("layer_weakens_base", [open({}, FROZEN), thaw]);
+  await lints([], [open({}), thaw]);
   // At depth zero the contract's module speaks for the contract's file.
-  const zero = routes({}, FROZEN, "[segment](0..)");
-  await refused("layer_weakens_base", [zero, { "routes/route.ts.mjs": "export const frozen = false;\n" }]);
-  await lints([], [routes({}, INERT, "[segment](0..)"), { "routes/route.ts.mjs": "export const frozen = false;\n" }]);
+  const file = { "routes/route.ts.mjs": OPEN };
+  await refused("layer_weakens_base", [open({}, FROZEN, "[segment](0..)"), file]);
+  await refused("layer_weakens_base", [routes({}, INERT, "[segment](0..)"), file]);
+  await lints([], [open({}, INERT, "[segment](0..)"), file]);
 });
 
 // --- Downstream -----------------------------------------------------------
@@ -444,7 +459,7 @@ const FRAMEWORK: Files[] = [
     "src/app.ts.mjs": INERT,
     "src/clients/[service@kebab]/client.ts.mjs": checked("client"),
     "src/clients/[service@kebab]/ESPALIER.mjs": `export const description = "a service";\n`,
-    "src/routes/api/ESPALIER.mjs": `export const locked = false;\nexport const description = "the API";\n`,
+    "src/routes/api/ESPALIER.mjs": `${OPEN}export const description = "the API";\n`,
     "src/routes/api/alive/GET/ESPALIER.mjs": `export const instanceOf = "[segment]+";\n`,
     "src/routes/[segment]+/ESPALIER.mjs": "export const abstract = true;\n",
     "src/routes/[segment]+/route.ts.mjs": checked("route"),
@@ -452,15 +467,15 @@ const FRAMEWORK: Files[] = [
   { "src/routes/[segment]+/queries.ts.mjs": "export const optional = true;\n", "src/database/types.ts.mjs": INERT },
   {
     "ESPALIER.mjs": LOCKED,
-    "migrations/ESPALIER.mjs": "export const locked = false;\n",
-    "migrations/[number=00000]_[subject@snake].sql.mjs": checked("migration", "export const frozen = true;\n"),
+    "migrations/ESPALIER.mjs": OPEN,
+    "migrations/[number=00000]_[subject@snake].sql.mjs": checked("migration", FROZEN),
   },
 ];
 const PROJECT: Files = {
   "src/clients/cache/client.ts.mjs": `export const guidance = "Redis.";\n`,
   "src/routes/api/films/GET/ESPALIER.mjs": `export const instanceOf = "[segment]+";\nexport const description = "the films";\n`,
   "src/routes/api/films/GET/route.ts.mjs": checked("films"),
-  "migrations/00001_films.sql.mjs": `export const instanceOf = "[number=00000]_[subject@snake].sql";\nexport const frozen = false;\n`,
+  "migrations/00001_films.sql.mjs": `export const description = "films";\n`,
 };
 const PROJECT_FILES: Files = {
   "src/app.ts": "", "src/database/types.ts": "", "src/clients/cache/client.ts": "", "migrations/00001_films.sql": "",
@@ -475,7 +490,7 @@ test("a project on a framework whose last layer locks fills it in, and adds no a
   await refused("locked_base_directory", [...FRAMEWORK, { "src/jobs/[job].ts.mjs": INERT }]);
   // The first layer leaves api/ open, and the last one's lock covers it all the same.
   await refused("locked_base_directory", [...FRAMEWORK, { "src/routes/api/[...path]/x.ts.mjs": INERT }]);
-  await refused("layer_weakens_base", [...FRAMEWORK, { "src/routes/api/ESPALIER.mjs": "export const locked = false;\n" }]);
+  await refused("layer_weakens_base", [...FRAMEWORK, { "src/routes/api/ESPALIER.mjs": OPEN }]);
   // Where the locking layer itself opens a directory, anything may be added.
   await lints(["migrations/a.md: note", "src/routes/api/alive/GET/route.ts: route"], [...FRAMEWORK, { "migrations/[note].md.mjs": checked("note") }], {
     "src/app.ts": "", "src/database/types.ts": "", "src/routes/api/alive/GET/route.ts": "", "migrations/a.md": "",
@@ -483,7 +498,7 @@ test("a project on a framework whose last layer locks fills it in, and adds no a
 });
 
 test("a last layer that locks its root locks every rule of the open layers beneath it, and no instance of the project's", async () => {
-  const prose = `export const guidance = ({ locked }) => \`locked: \${locked}\`;\n`;
+  const prose = `export const guidance = ({ protection }) => \`protection: \${protection}\`;\n`;
   const [first, second, last] = FRAMEWORK as [Files, Files, Files];
   const layers = [
     { ...first, "src/app.ts.mjs": prose, "src/clients/[service@kebab]/ESPALIER.mjs": prose, "src/clients/ESPALIER.mjs": prose },
@@ -495,35 +510,31 @@ test("a last layer that locks its root locks every rule of the open layers benea
     "migrations/00001_films.sql: migration", "src/clients/cache/client.ts: client",
     "src/routes/api/alive/GET/route.ts: route", "src/routes/api/films/GET/route.ts: route", "src/routes/api/films/GET/route.ts: films",
   ], layers, PROJECT_FILES, ({ espalier }, app) => {
-    const record = (module: string) => { const { locked, lockedBy } = espalier.modules.get(module)!; return [locked, lockedBy]; };
+    const record = (module: string) => { const { protection, protectedBy } = espalier.modules.get(module)!; return [protection, protectedBy]; };
     for (const module of ["src/app.ts.mjs", "src/clients/[service@kebab]/client.ts.mjs", "src/clients/[service@kebab]/ESPALIER.mjs",
       "src/routes/[segment]+/queries.ts.mjs", "src/routes/api/ESPALIER.mjs", "src/database/types.ts.mjs", "ESPALIER.mjs"]) {
-      assert.deepEqual(record(module), [true, "ESPALIER.mjs"], module);
+      assert.deepEqual(record(module), ["locked", "ESPALIER.mjs"], module);
     }
     for (const module of ["src/clients/cache/ESPALIER.mjs", "src/clients/cache/client.ts.mjs", "src/routes/api/films/GET/ESPALIER.mjs", "src/routes/api/films/GET/route.ts.mjs"]) {
-      assert.deepEqual(record(module), [false, null], module);
+      assert.deepEqual(record(module), ["open", null], module);
     }
-    assert.deepEqual(record("migrations/[number=00000]_[subject@snake].sql.mjs"), [false, "migrations/ESPALIER.mjs"]);
-    assert.deepEqual(record("migrations/00001_films.sql.mjs"), [false, null]);
-    const directory = (at: string) => espalierLock(espalier, at).locked;
-    assert.deepEqual(["src", "src/clients", "src/routes/api", "src/database"].map(directory), [true, true, true, true]);
-    assert.deepEqual(["src/clients/cache", "src/routes/api/films", "migrations"].map(directory), [false, false, false]);
+    assert.deepEqual(record("migrations/[number=00000]_[subject@snake].sql.mjs"), ["frozen", "migrations/[number=00000]_[subject@snake].sql.mjs"]);
+    assert.deepEqual(record("migrations/00001_films.sql.mjs"), ["open", null]);
+    const directory = (at: string) => directorySetting(espalier, at).protection;
+    assert.deepEqual(["src", "src/clients", "src/routes/api", "src/database"].map(directory), ["locked", "locked", "locked", "locked"]);
+    assert.deepEqual(["src/clients/cache", "src/routes/api/films", "migrations"].map(directory), ["open", "open", "open"]);
 
     const rule = (at: string) => { const found = resolve(espalier, at); assert.ok(isOwnership(found)); return found.rule.module.guidance; };
-    assert.equal(rule("src/app.ts"), "locked: true");
-    assert.equal(rule("src/database/types.ts"), "locked: true");
-    assert.equal(espalier.nodes.get("src/clients/[service@kebab]")?.body, "locked: true");
-    assert.equal(espalier.nodes.get("src/clients/cache")?.body, "locked: false");
+    assert.equal(rule("src/app.ts"), "protection: locked");
+    assert.equal(rule("src/database/types.ts"), "protection: locked");
+    assert.equal(espalier.nodes.get("src/clients/[service@kebab]")?.body, "protection: locked");
+    assert.equal(espalier.nodes.get("src/clients/cache")?.body, "protection: open");
 
     const built = spawnSync(process.execPath, [cli, "build"], { cwd: app, encoding: "utf8" });
     assert.equal(built.status, 0, built.stderr);
     const map = readFileSync(path.join(app, "AGENTS.MD"), "utf8");
-    assert.match(map, /^ *\.\/ 🔒$/m);
-    assert.match(map, /migrations\/ 🔓/);
-    assert.match(map, /🔒 marks where a lock begins/);
-    const clients = readFileSync(path.join(app, "src/clients/AGENTS.MD"), "utf8");
-    assert.match(clients, /src\/clients\/ 🔒/);
-    assert.match(clients, /cache\/ 🔓/);
+    assert.match(map, /^    \.\/$/m, "a lock has no mark beside code");
+    assert.match(map, /Rules that come from an extended base cannot be changed here/);
     const explained = spawnSync(process.execPath, [cli, "explain", "src/app.ts"], { cwd: app, encoding: "utf8" });
     assert.match(explained.stdout, /Locked by\s+ESPALIER\.mjs/);
   });
@@ -565,11 +576,10 @@ const cliIn = (app: string) => (...args: string[]): { status: number | null; out
   return { status: result.status, out: result.stdout + result.stderr };
 };
 
-test("generated guidance says whose locks ask for authorization, and whose rules cannot be edited", async () => {
-  const BASE_RULES = /Rules that come from an extended base cannot be edited here\./;
-  const AUTHORIZATION = /in a locked directory, the members declared there included/;
-  const OWN = /The project has locks of its own too, set in `src\/Vault\/ESPALIER\.mjs`\./;
-  const LEGEND = /a locked rule of an extended base cannot be edited here, and changing what the project itself locks/;
+test("generated guidance says whose rules need approval, and whose cannot be changed", async () => {
+  const BASE_RULES = /Rules that come from an extended base cannot be changed here\./;
+  const APPROVAL = /So does adding a pattern, a constraint, an exception \(`instanceOf = null`\) or a name no pattern admits/;
+  const POINTER = /Before changing a rule, ask `espalier explain <path>` whether it is locked\./;
   const root = async (layers: Files[], expected: [RegExp, boolean][], vault = MAIN): Promise<void> => {
     await lints(RAN, layers, vault, (_, app) => {
       const built = cliIn(app)("build");
@@ -581,12 +591,12 @@ test("generated guidance says whose locks ask for authorization, and whose rules
   };
   const vault = { "src/Vault/ESPALIER.mjs": INERT };
   const locked = { "src/Vault/ESPALIER.mjs": LOCKED };
-  await root([base(), vault], [[BASE_RULES, true], [OWN, false], [AUTHORIZATION, false], [LEGEND, true]]);
-  await root([base(), locked], [[BASE_RULES, true], [OWN, true], [AUTHORIZATION, true], [LEGEND, true]]);
-  await root([unlocked(), { "src/Vault/ESPALIER.mjs": VAULT + LOCKED }], [[BASE_RULES, false], [OWN, false], [AUTHORIZATION, true], [LEGEND, true]]);
-  await root([unlocked(), { "src/Vault/ESPALIER.mjs": VAULT }], [[BASE_RULES, false], [AUTHORIZATION, false], [LEGEND, false]]);
+  await root([base(), vault], [[BASE_RULES, true], [APPROVAL, false], [POINTER, true]]);
+  await root([base(), locked], [[BASE_RULES, true], [APPROVAL, true], [POINTER, true]]);
+  await root([unlocked(), { "src/Vault/ESPALIER.mjs": VAULT + LOCKED }], [[BASE_RULES, true], [APPROVAL, true], [POINTER, true]]);
+  await root([unlocked(), { "src/Vault/ESPALIER.mjs": VAULT }], [[BASE_RULES, true], [APPROVAL, false], [POINTER, true]]);
   // One espalier alone says what it always has.
-  await root([{ ...base() }], [[BASE_RULES, false], [OWN, false], [AUTHORIZATION, true], [LEGEND, false]]);
+  await root([{ ...base() }], [[BASE_RULES, false], [APPROVAL, true], [POINTER, true]]);
 });
 
 test("a document without a module suggests one wherever creating it is the project's to do, and it then compiles", async () => {
@@ -616,8 +626,11 @@ test("a document without a module suggests one wherever creating it is the proje
       rmSync(at);
     }
   });
-  // Under the project's own lock each would need authorization.
-  await lints(ROUTE_RAN, [...stack, { ...overlay, "ESPALIER.mjs": LOCKED }], files, (_, app) => assert.deepEqual(suggested(app), []));
+  // A directory's first module is free under the project's own lock too.
+  await lints(ROUTE_RAN, [...stack, { ...overlay, "ESPALIER.mjs": LOCKED }], files, (_, app) => {
+    const modules = suggested(app);
+    assert.ok(modules.includes("espalier/src/Vault/lib/ESPALIER.mjs") && modules.includes("espalier/routes/markets/candles/ESPALIER.mjs"), modules.join());
+  });
 });
 
 test("explain names the instance a rule alone declares by the rules inside it", async () => {
@@ -630,42 +643,43 @@ test("explain names the instance a rule alone declares by the rules inside it", 
 
 // --- Guarding ------------------------------------------------------------
 
-test("a guard says which of its flags a base refuses, and writes nothing", async () => {
-  for (const [closure, flags] of [["frozen", [["--edit", "src/Vault/main.tolk"], ["--open", "src/Vault/"]]], ["sealed", [["--add", "src/Vault/"], ["--open", "src/Vault/"]]]] as const) {
-    await lints(RAN, [base({}, `export const ${closure} = true;\n`), {}], MAIN, (_, app) => {
-      for (const [flag, target] of flags) {
-        const { status, out } = cliIn(app)("guard", "--close", ".", flag, target, "--no-build");
-        assert.equal(status, 2);
-        assert.match(out, new RegExp(`${target}: ${flag} cannot open it, so nothing was written: src/\\[contract@Pascal\\]/ESPALIER\\.mjs ${closure === "frozen" ? "freezes" : "seals"} it in a base .*the base decides .*\\(guard_invalid_target\\)`));
-        assert.equal(existsSync(path.join(app, "espalier")), false);
-      }
-    });
-  }
+test("a guard refuses to open what a base freezes, and writes nothing", async () => {
+  await lints(RAN, [base({}, FROZEN), {}], MAIN, (_, app) => {
+    for (const target of ["src/Vault/main.tolk", "src/Vault/"]) {
+      const { status, out } = cliIn(app)("guard", "--close", ".", "--open", target, "--no-build");
+      assert.equal(status, 2);
+      assert.match(out, new RegExp(`${target}: --open cannot open it, so nothing was written: src/\\[contract@Pascal\\]/ESPALIER\\.mjs freezes it in a base .*the base decides .*\\(guard_invalid_target\\)`));
+      assert.equal(existsSync(path.join(app, "espalier")), false);
+    }
+  });
 });
 
-test("a guard closes over what a base reopens, except a lock, which only the project's own export lifts", async () => {
+test("a guard closes over what a base opens, with nothing to write there: each layer answers for itself", async () => {
   const at = "src/Vault/ESPALIER.mjs";
-  const reopened = "export const locked = false;\nexport const frozen = false;\nexport const sealed = false;\n";
-  const stack = (own: Files): Files[] => [unlocked({ [at]: `${VAULT}${reopened}` }), own];
-  const guarded = async (own: Files, exports: Record<string, boolean>): Promise<void> => {
-    await lints(RAN, stack(own), MAIN, async (_, app) => {
+  const guarded = async (own: Files): Promise<void> => {
+    await lints(RAN, [unlocked({ [at]: `${VAULT}${OPEN}` }), own], MAIN, async (_, app) => {
       const { status, out } = cliIn(app)("guard", "--close", ".", "--no-build");
       assert.equal(status, 0, out);
-      const source = readFileSync(path.join(app, "espalier", at), "utf8");
-      assert.deepEqual(Object.fromEntries([...source.matchAll(/^export const (locked|frozen|sealed) = (true|false);$/gm)].map((found) => [found[1], found[2] === "true"])), exports);
+      const module = path.join(app, "espalier", at);
+      // The project's own looser setting is taken away, and nothing takes its place.
+      if (existsSync(module)) assert.doesNotMatch(readFileSync(module, "utf8"), /^export const protection/m);
+      assert.equal(existsSync(module), Object.keys(own).length > 0);
       const repo = await open(undefined, app);
-      assert.deepEqual(espalierLock({ nodes: repo.espalier.nodes, layers: repo.espalier.layers!.slice(-1) }, "src/Vault").locked, true);
+      const owner = repo.resolve("src/Vault/main.tolk");
+      assert.deepEqual(fileSetting(repo.espalier, "src/Vault/main.tolk", owner), { protection: "frozen", by: "ESPALIER.mjs" });
       assert.equal(cliIn(app)("unguard", "--no-build").status, 0);
-      assert.equal(existsSync(path.join(app, "espalier", at)), Object.keys(own).length > 0);
+      if (Object.keys(own).length > 0) assert.equal(readFileSync(module, "utf8"), own[at]);
     });
   };
-  await guarded({}, { frozen: true, sealed: true });
-  // A module of the project's that says nothing leaves the base's word standing, and so would taking its own away.
-  await guarded({ [at]: INERT }, { frozen: true, sealed: true });
-  await guarded({ [at]: reopened }, { frozen: true, sealed: true });
-  // Nothing to write where the base reopens only a lock.
-  await lints(RAN, [unlocked({ "src/Vault/ESPALIER.mjs": `${VAULT}export const locked = false;\n` }), {}], MAIN, (_, app) => {
-    assert.match(cliIn(app)("guard", "--lock", ".", "--no-build").out, /1 written/);
-    assert.equal(cliIn(app)("unguard", "--no-build").status, 0);
-  });
+  await guarded({});
+  await guarded({ [at]: INERT });
+  await guarded({ [at]: OPEN });
+});
+
+test("a name a base makes an exception stays one under an overlay that says nothing of it", async () => {
+  const exception = { "src/[name].js.mjs": checked("contract"), "src/cat.js.mjs": checked("own", "export const instanceOf = null;\n") };
+  for (const lock of [{ "src/ESPALIER.mjs": LOCKED }, {}] as Files[]) {
+    await lints(["src/cat.js: own", "src/cat.js: more"], [{ ...lock, ...exception }, { "src/cat.js.mjs": checked("more") }], { "src/cat.js": "" });
+    await refused("layer_weakens_base", [{ ...lock, ...exception }, { "src/cat.js.mjs": `export const instanceOf = "[name].js.mjs";\n` }]);
+  }
 });

@@ -22,6 +22,8 @@ underscore is what keeps it out of the `--lang` names.
 
 A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
 
+Before changing a rule, read which rules may change in [`../espalier/AGENTS.MD`](../espalier/AGENTS.MD).
+
 ## `[language].gitignore` — a shipped ignore list
 
 One file per language, named for the language in lower

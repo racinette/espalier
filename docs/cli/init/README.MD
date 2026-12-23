@@ -54,10 +54,10 @@ skip:
 `name` is the repository directory's own name. It heads every document `build`
 writes. Rename it to the project's name, or remove it to omit the heading.
 
-`init` locks nothing, so every part of the new espalier is unlocked. To
-direct ordinary feature work into an established architecture, lock the
-modules that hold it, or the espalier root's `ESPALIER.mjs` for all of it,
-and run `espalier build`. See [LOCKS.MD](../../LOCKS.MD).
+`init` protects nothing, so every rule of the new espalier is open. Once the
+architecture is settled, export `protection = "locked"` from the espalier root's
+`ESPALIER.mjs`, or from the modules that hold the settled part, and run `espalier
+build`. See [LOCKS.MD](../../LOCKS.MD).
 
 It also writes a `.espalierignore` beside the configuration:
 
@@ -99,7 +99,7 @@ gitfiles. Remove that entry to govern metadata.
 
 The `.gitkeep` is there because git does not track empty directories. Without it the espalier root vanishes on the first commit and the next person to clone gets `espalier_root_missing` before they have written a line. The shipped `skip` list excludes `.gitkeep` explicitly — see [MATCHING.MD](../../MATCHING.MD#node-kinds).
 
-`AGENTS.MD` is the compact authoring contract. Skip lists that file, so the compiler does not treat it as a module. Delete the sentinel line at the top to keep a customized copy through later `migrate` runs. Read it with the directory convention; the matching reference is `espalier help authoring`.
+`AGENTS.MD` is the compact authoring contract. Skip lists that file, so the compiler does not treat it as a module. It opens with [the map of which rules may change](../../LOCKS.MD#the-rules-map), which `build` keeps up to date; a new espalier has nothing protected, so the first `build` leaves the file as it is. In a directory that holds rules already, `init` writes a line that says to run `build` in its place. Delete the sentinel line at the top to keep a customized copy; `build` then writes only the map in it. Read it with the directory convention; the matching reference is `espalier help authoring`.
 
 ## `--ignore-file` and `--no-ignore-file`
 

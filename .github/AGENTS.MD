@@ -9,26 +9,23 @@ release procedure itself is `RELEASING.md`, written for the person running it.
 ## Project layout
 
     .github/
-    ├─ workflows/         GitHub Actions workflows
+    ├─ workflows/      GitHub Actions workflows
     │  │
-    │  ├─ ci.yml          the checks every push and pull request runs
+    │  ├─ ci.yml       the checks every push and pull request runs
     │  │
-    │  └─ release.yml     validating and publishing a GitHub release to npm
+    │  └─ release.yml  validating and publishing a GitHub release to npm
     │
-    ├─ RELEASE-0.17.0.md  the notes of the release being prepared (instance of
-    │                     RELEASE-[major=0+].[minor=0+].[patch=0+].md)
+    ├─ RELEASING.md    how a release is prepared and published
     │
-    ├─ RELEASE-0.18.0.md  the notes of the release being prepared (instance of
-    │                     RELEASE-[major=0+].[minor=0+].[patch=0+].md)
-    │
-    ├─ RELEASING.md       how a release is prepared and published
-    │
-    └─ RELEASE-[major=0+].[minor=0+].[patch=0+].md ❄️ 1+
-       one release's notes, published as its GitHub release
+    └─ RELEASE-[major=0+].[minor=0+].[patch=0+].md 1+
+       one release's notes, published as its GitHub release (23 frozen members
+       declared)
 
-❄️ marks where a freeze begins: the files it follows are frozen, and so is everything under it; an existing file keeps its content and is never removed, so add a new one instead where the contract admits it (`espalier help locks`). A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
+A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
 
 In `[major=0+]`, the text after `=` is a mask: each character matches one character of the name. `0` matches a digit. `+` repeats the element before it one or more times. `espalier help matching` has the full grammar.
+
+Before changing a rule, read which rules may change in [`../espalier/AGENTS.MD`](../espalier/AGENTS.MD).
 
 ## `RELEASING.md` — how a release is prepared and published
 
@@ -37,26 +34,19 @@ A step that changes, such as a new file whose version must be bumped, changes
 here in the same commit, because this page is what the next release is run
 from.
 
-## `RELEASE-[major=0+].[minor=0+].[patch=0+].md` ❄️ — one release's notes, published as its GitHub release
+## `RELEASE-[major=0+].[minor=0+].[patch=0+].md` — one release's notes, published as its GitHub release
 
 Written for someone upgrading: what changed that they will notice, what they
 must do about it, and what `espalier migrate` does for them. Opens with
 `# Espalier <version>`. The file is the release body `gh release create
 --notes-file` publishes, so it is written before the release is tagged.
 Published notes are frozen: the GitHub release already carries them, so a
-correction is a new release's notes. The notes of the release being prepared
-are reopened by a declaration of their own, `RELEASE-X.Y.Z.md.mjs` with
-`frozen = false`, deleted once that release is published.
+correction is a new release's notes. Publishing a release adds its module,
+`RELEASE-X.Y.Z.md.mjs` with `protection = "frozen"`; the notes of the release
+being prepared stay editable until then.
 
-Concrete instances, each bound by this contract and by its own section:
-
-### `RELEASE-0.17.0.md` — the notes of the release being prepared
-
-Not yet published, so still editable.
-
-### `RELEASE-0.18.0.md` — the notes of the release being prepared
-
-Not yet published, so still editable.
+23 members are declared only to freeze them: their files do not change once
+merged.
 
 ### Adding new instances
 
@@ -69,7 +59,7 @@ A `RELEASE-[major=0+].[minor=0+].[patch=0+].md` needs no declaration. Declaring 
 Runs on every supported Node version. It holds a push to what a release must
 pass, so a release never discovers a failure CI could have reported. A pull
 request is also checked against its target branch with `lint --base`, so a
-change to a locked module, a frozen file or a sealed collection fails until
+change to a locked module or a frozen file fails until
 someone authorized overrides it.
 
 ### `release.yml` — validating and publishing a GitHub release to npm

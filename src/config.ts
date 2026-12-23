@@ -15,7 +15,7 @@ export const IGNORE_FILENAME = ".espalierignore";
 
 /**
  * The removed `build.guidanceMode`, read only by migrate: `fixed` becomes
- * `locked = true` on the espalier root's ESPALIER.mjs. docs/LOCKS.MD.
+ * `protection = "locked"` on the espalier root's ESPALIER.mjs. docs/LOCKS.MD.
  */
 export function parseLegacyGuidanceMode(value: unknown): "evolving" | "fixed" {
   if (value !== "evolving" && value !== "fixed") {
@@ -130,8 +130,8 @@ export function locateConfig(explicit: string | undefined, cwd: string): string 
   }
 }
 
-export function readConfigFile(configPath: string): { text: string; values: Record<string, unknown> } {
-  const text = readFileSync(configPath, "utf8");
+export function readConfigFile(configPath: string, planned?: string): { text: string; values: Record<string, unknown> } {
+  const text = planned ?? readFileSync(configPath, "utf8");
   let raw: unknown;
   try {
     raw = parseYaml(text);
@@ -256,6 +256,12 @@ export function resolveExtends(specifier: string, fromConfigPath: string): strin
   fail("extends_not_found", `extends "${specifier}" did not resolve to a configuration file`, { specifier });
 }
 
+interface LoadOptions {
+  ignoreRemoved?: boolean;
+  /** Read in place of the named file's own text, as `migrate` plans to write it. */
+  text?: string;
+}
+
 /**
  * Reads and validates a repository's configuration. A base revision is read
  * with `ignoreRemoved`: it predates the change being checked, so it may still
@@ -264,7 +270,7 @@ export function resolveExtends(specifier: string, fromConfigPath: string): strin
  * locks, so none were in force there. docs/LOCKS.MD "Checking against a base
  * revision".
  */
-export function loadConfig(explicit: string | undefined, cwd: string, options: { ignoreRemoved?: boolean } = {}): Config {
+export function loadConfig(explicit: string | undefined, cwd: string, options: LoadOptions = {}): Config {
   const configPath = locateConfig(explicit, cwd);
   return loadConfigChain(configPath, new Set<string>(), options, null);
 }
@@ -272,7 +278,7 @@ export function loadConfig(explicit: string | undefined, cwd: string, options: {
 function loadConfigChain(
   configPath: string,
   visited: Set<string>,
-  options: { ignoreRemoved?: boolean },
+  options: LoadOptions,
   label: string | null,
 ): Config {
   const canonical = canonicalConfigPath(configPath);
@@ -283,7 +289,7 @@ function loadConfigChain(
   nextVisited.add(canonical);
 
   const root = path.dirname(configPath);
-  const { values } = readConfigFile(configPath);
+  const { values } = readConfigFile(configPath, label === null ? options.text : undefined);
 
   for (const key of Object.keys(values)) {
     if (key === "version" || key === "pin") {
@@ -377,7 +383,7 @@ function loadConfigChain(
       fail("config_unknown_key", "build.inline has been removed; run espalier migrate to use the ESPALIER.mjs fold export");
     }
     if ("guidanceMode" in entries && options.ignoreRemoved !== true) {
-      fail("config_unknown_key", "build.guidanceMode has been removed; run espalier migrate, which turns fixed into `locked = true` on the espalier root's ESPALIER.mjs");
+      fail("config_unknown_key", "build.guidanceMode has been removed; run espalier migrate, which turns fixed into `protection = \"locked\"` on the espalier root's ESPALIER.mjs");
     }
     for (const key of Object.keys(entries)) {
       if (!KNOWN_BUILD.has(key) && !(options.ignoreRemoved === true && (key === "inline" || key === "guidanceMode"))) {

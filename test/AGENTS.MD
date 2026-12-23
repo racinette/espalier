@@ -26,6 +26,8 @@ passed with the fix reverted.
 
 A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
 
+Before changing a rule, read which rules may change in [`../espalier/AGENTS.MD`](../espalier/AGENTS.MD).
+
 ## `[name].test.ts` — a test module
 
 Opens with a comment saying what this file covers and why

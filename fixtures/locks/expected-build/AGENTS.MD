@@ -7,19 +7,21 @@
     ./
     ├─ clients/
     │
-    ├─ components/ 📪  shared UI components
+    ├─ components/ ❄️  shared UI components
     │
     ├─ locales/
     ├─ migrations/
     ├─ src/
     │  │
-    │  └─ core/ 🔒     the runtime every feature builds on
+    │  └─ core/        the runtime every feature builds on
     │
     ├─ themes/
     │
-    └─ vendor/ ❄️📪    third-party code, kept as received
+    └─ vendor/ ❄️      third-party code, kept as received
 
-🔒 marks where a lock begins: what it follows is locked, and so is everything under it; changing what a locked module declares in the espalier needs explicit authorization (`espalier help locks`). ❄️ marks where a freeze begins: the files it follows are frozen, and so is everything under it; an existing file keeps its content and is never removed, so add a new one instead where the contract admits it (`espalier help locks`). 📪 marks where a seal begins: no file, or for a grouping no group, joins or leaves the collection there or under it (`espalier help locks`).
+❄️ marks files that do not change once merged, and everything under it: add a new file where a pattern admits one; a frozen directory or declared group admits none (`espalier help locks`).
+
+Before changing a rule, ask `espalier explain <path>` whether it is locked.
 
 ## Other repository paths
 
@@ -107,37 +109,25 @@ A new node can also bypass existing restrictions; check which rules will
 apply. When the work conflicts with the intended architecture, report the
 design gap instead of hiding it in a catch-all or relaxing the rules.
 
-A module marked 🔒 in **Project layout** or in a heading is locked, and so
-is everything under it until a 🔓 reopens it. Work inside a locked module is
-ordinary: editing, creating, and deleting files the espalier already admits
-needs nothing more. A change to the espalier that alters what a locked module
-declares needs explicit authorization naming that change, however obvious it
-is: the module's own guidance, checks, or requirements, or which modules exist
-in a locked directory, the members declared there included. Report the
-path and architectural role the work needs, pause the affected work, and
-continue with anything else that fits. Do not design around the lock, place
-the work in a catch-all, or widen an unlocked pattern to admit it.
+Some rules here are finished: `espalier explain <path>` says which.
 
-Adding, removing, or changing a `locked` export is itself a policy change and
-always needs explicit authorization. Once a change to a locked module is
-authorized, agree on any open design, preserve existing guarantees unless
-changing them is part of that agreement, and follow the project's review
-workflow. `espalier help locks` says exactly what each lock covers and how a
-project can enforce locks in review.
+Work the rules already admit needs nothing more: editing, creating and deleting
+files, and adding a member of a pattern with its first note.
 
-Files where a ❄️ is marked in **Project layout** or in a heading are frozen, and
-so is everything under it until a ☀️ thaws it. Never edit, rename, or delete
-a frozen file, even to fix it: when the work needs different content, add a new
-file where the contract admits one, such as the next migration. A `frozen`
-export is part of the espalier, so changing one is governed like any other
-change to it.
+Changing or removing a locked rule, its guidance and its `protection`
+included, needs explicit approval that names the change, however obvious it is.
+So does adding a pattern, a constraint, an exception (`instanceOf = null`) or a
+name no pattern admits where the rules are locked. Report the path and the role
+the work needs, pause that part, and continue with the rest. Do not place the
+work in a catch-all or widen an open pattern to avoid asking.
+`espalier help locks` has the details.
 
-Collections marked 📪 are sealed, and so is everything under them until a 📬
-opens it again: no file joins or leaves a sealed directory,
-rule, or declared group, and no group joins or leaves a sealed grouping. Their
-files stay editable unless frozen. When the work needs a file added to a sealed
-collection, or one removed or renamed, report the path it needs and wait for
-explicit authorization, as for a lock.
+Files marked ❄️ in **Project layout** or in a heading are frozen, and so is
+everything under the mark until a ☀️, and the members it counts as frozen.
+Once merged, never edit, rename or delete one, even to fix it: add a new file
+where a pattern admits one, such as the next migration. A frozen directory or
+declared group takes no new file either; report the path the work needs and
+wait for approval.
 
 Use `espalier build --force` only to restore a generated file whose provenance
 marker was removed; it authorizes overwriting an unmarked document at a

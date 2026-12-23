@@ -1,4 +1,4 @@
-// Locks, frozen files and sealed collections checked against a base revision. docs/LOCKS.MD
+// Locks and frozen files checked against a base revision. docs/LOCKS.MD
 // "Checking against a base revision". A fixture is one tree, and this check
 // needs a history: each case commits a base and changes the working tree.
 
@@ -12,7 +12,7 @@ import { check } from "../src/api.js";
 
 const RULE = 'export const description = "x"; export const guidance = "";\n';
 
-const CHECKS = ["locked_module_changed", "locked_directory_changed", "locked_config_changed", "lock_changed", "untraceable_import", "frozen_file_changed", "sealed_collection_changed"];
+const CHECKS = ["locked_module_changed", "locked_directory_changed", "locked_config_changed", "untraceable_import", "frozen_file_changed"];
 
 /** Runs git in a scratch repository, failing loudly. */
 function git(root: string, ...args: string[]): void {
@@ -51,45 +51,35 @@ async function compare(
 }
 
 const CLIENTS = {
-  "espalier/clients/[provider].ts.mjs": `${RULE}export const abstract = true; export const locked = true;\n`,
+  "espalier/clients/[provider].ts.mjs": `${RULE}export const abstract = true; export const protection = "locked";\n`,
   "espalier/clients/stripe.ts.mjs": 'export const instanceOf = "[provider].ts.mjs"; export const description = "stripe"; export const guidance = "Intents.";\n',
   "clients/stripe.ts": "",
 };
 
-test("a locked contract freezes what it says, and its members are its directory's to lock", async () => {
+test("a locked contract covers its members' notes, and an open one leaves them", async () => {
+  const note = (guidance: string) => `export const description = "stripe"; export const guidance = "${guidance}";\n`;
   assert.deepEqual(await compare(CLIENTS, (put) => {
-    put("espalier/clients/stripe.ts.mjs", 'export const instanceOf = "[provider].ts.mjs"; export const description = "stripe"; export const guidance = "Intents only.";\n');
-  }), []);
-  // In an unlocked directory a member may be declared or removed: that is a module joining or leaving it.
+    put("espalier/clients/stripe.ts.mjs", note("Intents only."));
+  }), ["locked_module_changed espalier/clients/stripe.ts.mjs"]);
+  // In an open directory a member may be declared, and says what it likes.
   assert.deepEqual(await compare(CLIENTS, (put) => {
-    put("espalier/clients/adyen.ts.mjs", 'export const instanceOf = "[provider].ts.mjs"; export const description = "adyen"; export const guidance = "";\n');
+    put("espalier/clients/adyen.ts.mjs", note("Sessions."));
     put("clients/adyen.ts", "");
   }), []);
-  assert.deepEqual(await compare(CLIENTS, (put, remove) => {
-    remove("espalier/clients/stripe.ts.mjs");
-    remove("clients/stripe.ts");
-    put("espalier/clients/[provider].ts.mjs", `${RULE}export const abstract = true; export const locked = true; // edited\n`);
+  assert.deepEqual(await compare(CLIENTS, (put) => {
+    put("espalier/clients/[provider].ts.mjs", `${RULE}export const abstract = true; export const protection = "locked"; // edited\n`);
   }), ["locked_module_changed espalier/clients/[provider].ts.mjs"]);
-  // The directory's lock is what closes the member list.
-  const closed = { ...CLIENTS, "espalier/clients/ESPALIER.mjs": "export const locked = true;\n" };
-  assert.deepEqual(await compare(closed, (put) => {
-    put("espalier/clients/adyen.ts.mjs", 'export const instanceOf = "[provider].ts.mjs"; export const description = "adyen"; export const guidance = "";\n');
-    put("clients/adyen.ts", "");
-  }), ["locked_directory_changed espalier/clients/adyen.ts.mjs"]);
-});
-
-test("a non-abstract contract's lock leaves its members to its directory", async () => {
-  const open = { "espalier/[name].ts.mjs": `${RULE}export const locked = true;\n`, "a.ts": "" };
-  assert.deepEqual(await compare(open, (put) => {
-    put("espalier/b.ts.mjs", 'export const instanceOf = "[name].ts.mjs"; export const description = "b"; export const guidance = "";\n');
-    put("b.ts", "");
+  // A member that opens itself is its own to edit.
+  const opened = { ...CLIENTS, "espalier/clients/stripe.ts.mjs": `${note("Intents.")}export const protection = "open";\n` };
+  assert.deepEqual(await compare(opened, (put) => {
+    put("espalier/clients/stripe.ts.mjs", `${note("Intents only.")}export const protection = "open";\n`);
   }), []);
 });
 
 const CORE = {
-  "espalier/src/core/ESPALIER.mjs": "export const locked = true;\n",
+  "espalier/src/core/ESPALIER.mjs": 'export const protection = "locked";\n',
   "espalier/src/core/http.ts.mjs": 'import { helper } from "../../../lib/helper.mjs";\nexport const description = "http"; export const guidance = helper;\n',
-  "espalier/src/core/plugins/ESPALIER.mjs": "export const locked = false;\n",
+  "espalier/src/core/plugins/ESPALIER.mjs": 'export const protection = "open";\n',
   "lib/helper.mjs": 'export const helper = "Retry nothing.";\n',
   ".espalierignore": "lib/\n",
   "src/core/http.ts": "",
@@ -141,14 +131,14 @@ test("a changed file locked modules import is reported once, on the file, naming
   }
 });
 
-test("changing a lock always needs authorization, unlocking included", async () => {
+test("adding a lock or a freeze is free, and removing or loosening one changes a locked module", async () => {
   assert.deepEqual(await compare(CORE, (put) => {
-    put("espalier/src/core/plugins/ESPALIER.mjs", "export const locked = true;\n");
-  }), ["lock_changed espalier/src/core/plugins/ESPALIER.mjs"]);
+    put("espalier/src/core/plugins/ESPALIER.mjs", 'export const protection = "locked";\n');
+  }), []);
   // Removing a lock is judged by the base, where the directory was locked.
   assert.deepEqual(await compare(CORE, (put) => {
     put("espalier/src/core/ESPALIER.mjs", "");
-  }), ["lock_changed espalier/src/core/ESPALIER.mjs", "locked_module_changed espalier/src/core/ESPALIER.mjs"]);
+  }), ["locked_module_changed espalier/src/core/ESPALIER.mjs"]);
 });
 
 test("a locked module that imports a computed path is reported, since nothing can follow it", async () => {
@@ -164,7 +154,7 @@ test("a locked module that imports a computed path is reported, since nothing ca
 
 test("a template with a substitution is a computed path, and one without is a literal", async () => {
   const importing = (template: string) => ({
-    "espalier/main.ts.mjs": `${RULE}export const locked = true; const name = "a"; export const load = () => import(\`${template}\`);\n`,
+    "espalier/main.ts.mjs": `${RULE}export const protection = "locked"; const name = "a"; export const load = () => import(\`${template}\`);\n`,
     "tools/data-a.mjs": "export const value = 1;\n",
     ".espalierignore": "tools/\n",
     "main.ts": "",
@@ -177,8 +167,8 @@ test("a template with a substitution is a computed path, and one without is a li
 
 test("import.meta imports nothing, in a locked module or in a file it imports", async () => {
   const base = {
-    "espalier/direct.ts.mjs": `${RULE}export const locked = true; export const here = import.meta.url;\n`,
-    "espalier/indirect.ts.mjs": `import "../tools/helper.mjs"; ${RULE}export const locked = true;\n`,
+    "espalier/direct.ts.mjs": `${RULE}export const protection = "locked"; export const here = import.meta.url;\n`,
+    "espalier/indirect.ts.mjs": `import "../tools/helper.mjs"; ${RULE}export const protection = "locked";\n`,
     "tools/helper.mjs": "export const here = import.meta.url;\n",
     ".espalierignore": "tools/\n",
     "direct.ts": "",
@@ -193,7 +183,7 @@ test("import.meta imports nothing, in a locked module or in a file it imports", 
 test("the addons module counts as part of every locked rule", async () => {
   const config = `root: espalier\nignoreFiles: []\nskip: []\naddons: tools/addons.mjs\n`;
   const base = {
-    "espalier/main.ts.mjs": `${RULE}export const locked = true;\n`,
+    "espalier/main.ts.mjs": `${RULE}export const protection = "locked";\n`,
     "tools/addons.mjs": "export default { prepare: () => ({}) };\n",
     ".espalierignore": "tools/\n",
     "main.ts": "",
@@ -213,7 +203,7 @@ test("a base without an espalier has no locks", async () => {
     mkdirSync(path.join(root, "espalier"));
     writeFileSync(path.join(root, "espalier.config.yaml"), `root: espalier\nignoreFiles: []\nskip: []\n`);
     writeFileSync(path.join(root, ".espalierignore"), ".git\nREADME\n");
-    writeFileSync(path.join(root, "espalier/main.ts.mjs"), `${RULE}export const locked = true;\n`);
+    writeFileSync(path.join(root, "espalier/main.ts.mjs"), `${RULE}export const protection = "locked";\n`);
     writeFileSync(path.join(root, "main.ts"), "");
     // Introducing the espalier is a decision no lock was in force to cover.
     assert.deepEqual(await check({ cwd: root, jobs: 1, base: "HEAD" }), []);
@@ -223,9 +213,9 @@ test("a base without an espalier has no locks", async () => {
 });
 
 test("a base still recording a version is read, and a revision that is not there is refused", async () => {
-  assert.deepEqual(await compare({ "espalier/main.ts.mjs": `${RULE}export const locked = true;\n`, "main.ts": "" }, (put) => {
+  assert.deepEqual(await compare({ "espalier/main.ts.mjs": `${RULE}export const protection = "locked";\n`, "main.ts": "" }, (put) => {
     put("espalier.config.yaml", `root: espalier\nignoreFiles: []\nskip: []\n`);
-    put("espalier/main.ts.mjs", `${RULE}export const locked = true; // edited\n`);
+    put("espalier/main.ts.mjs", `${RULE}export const protection = "locked"; // edited\n`);
   }, `pin: 0.0.1\nversion: 1\nroot: espalier\nignoreFiles: []\nskip: []\n`), ["locked_module_changed espalier/main.ts.mjs"]);
   const root = mkdtempSync(path.join(os.tmpdir(), "espalier-locks-"));
   try {
@@ -239,7 +229,7 @@ test("a base still recording a version is read, and a revision that is not there
   }
 });
 
-test("a base from before locks is read without its removed keys, and adding a lock is a change", async () => {
+test("a base from before locks is read without its removed keys, and adding a lock is free", async () => {
   const before = `root: espalier\nignoreFiles: []\nskip: []\nbuild:\n  guidanceMode: fixed\n  inline: false\n`;
   assert.deepEqual(await compare({ "espalier/main.ts.mjs": RULE, "main.ts": "" }, (put) => {
     put("espalier.config.yaml", `root: espalier\nignoreFiles: []\nskip: []\n`);
@@ -247,8 +237,8 @@ test("a base from before locks is read without its removed keys, and adding a lo
   }, before), []);
   assert.deepEqual(await compare({ "espalier/main.ts.mjs": RULE, "main.ts": "" }, (put) => {
     put("espalier.config.yaml", `root: espalier\nignoreFiles: []\nskip: []\n`);
-    put("espalier/ESPALIER.mjs", "export const locked = true;\n");
-  }, before), ["lock_changed espalier/ESPALIER.mjs"]);
+    put("espalier/ESPALIER.mjs", 'export const protection = "locked";\n');
+  }, before), []);
 });
 
 test("a root nested in its repository compares its own files", async () => {
@@ -261,12 +251,12 @@ test("a root nested in its repository compares its own files", async () => {
     };
     put("espalier.config.yaml", `root: espalier\nignoreFiles: []\nskip: []\n`);
     put(".espalierignore", ".git\n");
-    put("espalier/frozen.sql.mjs", 'export const description = "x"; export const guidance = ""; export const frozen = true;\n');
-    put("espalier/sealed/ESPALIER.mjs", "export const sealed = true;\n");
-    put("espalier/sealed/[name=a+].ts.mjs", RULE);
-    put("espalier/main.ts.mjs", `${RULE}export const locked = true;\n`);
+    put("espalier/frozen.sql.mjs", 'export const description = "x"; export const guidance = ""; export const protection = "frozen";\n');
+    put("espalier/snapshot/ESPALIER.mjs", 'export const protection = "frozen";\n');
+    put("espalier/snapshot/[name=a+].ts.mjs", RULE);
+    put("espalier/main.ts.mjs", `${RULE}export const protection = "locked";\n`);
     put("frozen.sql", "create table a;\n");
-    put("sealed/a.ts", "");
+    put("snapshot/a.ts", "");
     put("main.ts", "");
     writeFileSync(path.join(top, "README"), "");
     git(top, "init", "-q");
@@ -274,13 +264,13 @@ test("a root nested in its repository compares its own files", async () => {
     git(top, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "base");
     assert.deepEqual(await check({ cwd: root, jobs: 1, base: "HEAD" }), []);
     put("frozen.sql", "create table b;\n");
-    put("sealed/b.ts", "");
-    put("espalier/main.ts.mjs", `${RULE}export const locked = true; // edited\n`);
+    put("snapshot/b.ts", "");
+    put("espalier/main.ts.mjs", `${RULE}export const protection = "locked"; // edited\n`);
     const issues = await check({ cwd: root, jobs: 1, base: "HEAD" });
     assert.deepEqual(issues.filter((issue) => CHECKS.includes(issue.code)).map((issue) => `${issue.code} ${issue.path}`).sort(), [
       "frozen_file_changed frozen.sql",
+      "frozen_file_changed snapshot/b.ts",
       "locked_module_changed espalier/main.ts.mjs",
-      "sealed_collection_changed sealed/b.ts",
     ]);
   } finally {
     rmSync(top, { recursive: true, force: true });
@@ -289,24 +279,26 @@ test("a root nested in its repository compares its own files", async () => {
 
 const MIGRATIONS = {
   "espalier/migrations/[num=0000][ord=00]_[table=a+].sql.mjs": `${RULE}export const groups = { set: { by: ["num", "table"], description: "a set", guidance: "" } };\n`,
-  "espalier/migrations/0001[ord=00]_users.sql.mjs": 'export const instanceOf = "[num=0000][ord=00]_[table=a+].sql.mjs"; export const description = "users"; export const guidance = ""; export const frozen = true;\n',
+  "espalier/migrations/0001[ord=00]_users.sql.mjs": 'export const instanceOf = "[num=0000][ord=00]_[table=a+].sql.mjs"; export const description = "users"; export const guidance = ""; export const protection = "frozen";\n',
   "migrations/000101_users.sql": "create table users;\n",
   "migrations/000201_orders.sql": "create table orders;\n",
 };
 
-test("a frozen group keeps its files; other groups and new files stay open", async () => {
+test("a frozen group keeps its files and admits none; other groups stay open", async () => {
   assert.deepEqual(await compare(MIGRATIONS, (put) => {
     put("migrations/000201_orders.sql", "create table orders (id int);\n");
-    put("migrations/000102_users.sql", "create index on users (id);\n");
+    put("migrations/000202_orders.sql", "create index on orders (id);\n");
+    put("migrations/000301_items.sql", "create table items;\n");
   }), []);
   assert.deepEqual(await compare(MIGRATIONS, (put) => {
     put("migrations/000101_users.sql", "create table users (id int);\n");
-  }), ["frozen_file_changed migrations/000101_users.sql"]);
+    put("migrations/000102_users.sql", "create index on users (id);\n");
+  }), ["frozen_file_changed migrations/000101_users.sql", "frozen_file_changed migrations/000102_users.sql"]);
 });
 
 test("a frozen file whose rule admits others is told to add one; a named file is not", async () => {
   const base = {
-    "espalier/ESPALIER.mjs": "export const frozen = true;\n",
+    "espalier/ESPALIER.mjs": 'export const protection = "frozen";\n',
     "espalier/main.ts.mjs": RULE,
     "espalier/migrations/[n=0000].sql.mjs": RULE,
     "main.ts": "a\n",
@@ -322,9 +314,9 @@ test("a frozen file whose rule admits others is told to add one; a named file is
   ]);
 });
 
-test("a frozen directory keeps every file beneath it, and deleting or renaming one is a change", async () => {
+test("a frozen directory keeps every file beneath it, and adding, deleting or renaming one is a change", async () => {
   const vendor = {
-    "espalier/vendor/ESPALIER.mjs": "export const frozen = true;\n",
+    "espalier/vendor/ESPALIER.mjs": 'export const protection = "frozen";\n',
     "espalier/vendor/[file].js.mjs": RULE,
     "vendor/a.js": "a\n",
     "vendor/b.js": "b\n",
@@ -333,17 +325,17 @@ test("a frozen directory keeps every file beneath it, and deleting or renaming o
     remove("vendor/a.js");
     put("vendor/c.js", "b\n");
     remove("vendor/b.js");
-  }), ["frozen_file_changed vendor/a.js", "frozen_file_changed vendor/b.js"]);
-  // frozen = false reopens a rule inside a frozen directory.
-  assert.deepEqual(await compare({ ...vendor, "espalier/vendor/[file].js.mjs": `${RULE}export const frozen = false;\n` }, (put) => {
+  }), ["frozen_file_changed vendor/a.js", "frozen_file_changed vendor/b.js", "frozen_file_changed vendor/c.js"]);
+  // "open" reopens a rule inside a frozen directory.
+  assert.deepEqual(await compare({ ...vendor, "espalier/vendor/[file].js.mjs": `${RULE}export const protection = "open";\n` }, (put) => {
     put("vendor/a.js", "changed\n");
   }), []);
 });
 
-test("an instance's own frozen comes before its contract's", async () => {
+test("an instance's own setting comes before its contract's", async () => {
   const base = {
-    "espalier/clients/[provider].ts.mjs": `${RULE}export const frozen = true;\n`,
-    "espalier/clients/stripe.ts.mjs": 'export const instanceOf = "[provider].ts.mjs"; export const description = "stripe"; export const guidance = ""; export const frozen = false;\n',
+    "espalier/clients/[provider].ts.mjs": `${RULE}export const protection = "frozen";\n`,
+    "espalier/clients/stripe.ts.mjs": 'export const instanceOf = "[provider].ts.mjs"; export const description = "stripe"; export const guidance = ""; export const protection = "open";\n',
     "clients/stripe.ts": "a\n",
     "clients/adyen.ts": "a\n",
   };
@@ -353,9 +345,9 @@ test("an instance's own frozen comes before its contract's", async () => {
   }), ["frozen_file_changed clients/adyen.ts"]);
 });
 
-test("a declared directory stays frozen and sealed by its contract, unless it reopens itself", async () => {
+test("a declared directory stays frozen by its contract, unless it reopens itself", async () => {
   const commands = {
-    "espalier/docs/[command]/ESPALIER.mjs": 'export const description = "a command"; export const frozen = true; export const sealed = true;\n',
+    "espalier/docs/[command]/ESPALIER.mjs": 'export const description = "a command"; export const protection = "frozen";\n',
     "espalier/docs/[command]/[page].md.mjs": RULE,
     "espalier/docs/build/ESPALIER.mjs": 'export const instanceOf = "../[command]"; export const description = "build";\n',
     "docs/build/a.md": "a\n",
@@ -363,41 +355,67 @@ test("a declared directory stays frozen and sealed by its contract, unless it re
   assert.deepEqual(await compare(commands, (put) => {
     put("docs/build/a.md", "b\n");
     put("docs/build/b.md", "b\n");
-  }), ["frozen_file_changed docs/build/a.md", "sealed_collection_changed docs/build/b.md"]);
-  const reopened = { ...commands, "espalier/docs/build/ESPALIER.mjs": 'export const instanceOf = "../[command]"; export const description = "build"; export const frozen = false;\n' };
+  }), ["frozen_file_changed docs/build/a.md", "frozen_file_changed docs/build/b.md"]);
+  const reopened = { ...commands, "espalier/docs/build/ESPALIER.mjs": 'export const instanceOf = "../[command]"; export const description = "build"; export const protection = "open";\n' };
   assert.deepEqual(await compare(reopened, (put) => {
     put("docs/build/a.md", "b\n");
   }), []);
 });
 
-test("a sealed directory or rule admits no file in or out, and its files stay editable", async () => {
-  const locales = {
-    "espalier/locales/[lang=a+].json.mjs": `${RULE}export const sealed = true;\n`,
-    "espalier/docs/ESPALIER.mjs": "export const sealed = true;\n",
-    "espalier/docs/[page].md.mjs": RULE,
+test("a freeze on a pattern holds for each thing it matches, and new things may come", async () => {
+  const releases = {
+    "espalier/locales/[lang=a+].json.mjs": `${RULE}export const protection = "frozen";\n`,
+    "espalier/releases/v[release=0+]/ESPALIER.mjs": 'export const protection = "frozen";\n',
+    "espalier/releases/v[release=0+]/[page].md.mjs": RULE,
     "locales/en.json": "{}\n",
-    "locales/fr.json": "{}\n",
-    "docs/a.md": "a\n",
+    "releases/v1/notes.md": "one\n",
   };
-  assert.deepEqual(await compare(locales, (put) => {
-    put("locales/en.json", '{"hello": "hello"}\n');
-    put("docs/a.md", "b\n");
-  }), []);
-  assert.deepEqual(await compare(locales, (put, remove) => {
+  assert.deepEqual(await compare(releases, (put) => {
     put("locales/de.json", "{}\n");
-    remove("locales/fr.json");
-    put("docs/b.md", "b\n");
-  }), ["sealed_collection_changed docs/b.md", "sealed_collection_changed locales/de.json", "sealed_collection_changed locales/fr.json"]);
+    put("releases/v2/notes.md", "two\n");
+    put("releases/v2/more.md", "two\n");
+  }), []);
+  assert.deepEqual(await compare(releases, (put) => {
+    put("locales/en.json", "{ }\n");
+    put("releases/v1/more.md", "one\n");
+  }), ["frozen_file_changed locales/en.json", "frozen_file_changed releases/v1/more.md"]);
 });
 
-test("sealed = false takes a directory out of the seals above it, and a seal below it counts again", async () => {
+test("a frozen pattern admits a new file unless the next statement freezes something that had files", async () => {
+  const inside = (setting: string, more: Record<string, string> = {}) => ({
+    "espalier/sql/ESPALIER.mjs": `export const protection = "${setting}";\n`,
+    "espalier/sql/[n=0000].sql.mjs": `${RULE}export const protection = "frozen";\n`,
+    "sql/0001.sql": "a\n",
+    ...more,
+  });
+  const add = (put: (name: string, contents: string) => void): void => put("sql/0002.sql", "b\n");
+  assert.deepEqual(await compare(inside("open"), add), []);
+  assert.deepEqual(await compare(inside("locked"), add), []);
+  assert.deepEqual(await compare(inside("frozen"), add), ["frozen_file_changed sql/0002.sql"]);
+  // "open" on the directory ends the question before a frozen one above it is asked.
+  const above = { "espalier/ESPALIER.mjs": 'export const protection = "frozen";\n' };
+  assert.deepEqual(await compare(inside("open", above), add), []);
+  // A frozen directory with no files at the base passes the question on, here to nothing.
+  const { "sql/0001.sql": _file, ...empty } = inside("frozen");
+  assert.deepEqual(await compare(empty, add), []);
+});
+
+test("a finding on a file that joined says so, and names the module that froze it", async () => {
+  const vendor = { "espalier/vendor/ESPALIER.mjs": 'export const protection = "frozen";\n', "espalier/vendor/[file].js.mjs": RULE, "vendor/a.js": "a\n" };
+  assert.deepEqual(await compare(vendor, (put) => {
+    put("vendor/a.js", "b\n");
+    put("vendor/b.js", "b\n");
+  }, undefined, (issue) => `${issue.path} ${JSON.stringify([(issue as { metadata?: Record<string, unknown> }).metadata!["added"], (issue as { metadata?: Record<string, unknown> }).metadata!["frozenBy"]])}`),
+  ['vendor/a.js [false,"vendor/ESPALIER.mjs"]', 'vendor/b.js [true,"vendor/ESPALIER.mjs"]']);
+});
+
+test("an open directory leaves the freezes above it, and a freeze below it counts again", async () => {
   const guarded = {
-    "espalier/ESPALIER.mjs": "export const sealed = true;\n",
+    "espalier/ESPALIER.mjs": 'export const protection = "frozen";\n',
     "espalier/[module].ts.mjs": RULE,
-    "espalier/components/[component]/ESPALIER.mjs": "export const sealed = true;\n",
     "espalier/components/[component]/[part].tsx.mjs": RULE,
-    "espalier/components/Checkout/ESPALIER.mjs": 'export const instanceOf = "../[component]"; export const sealed = false;\n',
-    "espalier/components/[component]/assets/ESPALIER.mjs": "export const sealed = true;\n",
+    "espalier/components/Checkout/ESPALIER.mjs": 'export const protection = "locked";\n',
+    "espalier/components/[component]/assets/ESPALIER.mjs": 'export const protection = "frozen";\n',
     "espalier/components/[component]/assets/[file].svg.mjs": RULE,
     "main.ts": "",
     "components/Button/index.tsx": "",
@@ -412,13 +430,13 @@ test("sealed = false takes a directory out of the seals above it, and a seal bel
     put("other.ts", "");
     put("components/Button/icon.tsx", "");
     put("components/Checkout/assets/card.svg", "");
-  }), ["sealed_collection_changed components/Button/icon.tsx", "sealed_collection_changed components/Checkout/assets/card.svg", "sealed_collection_changed other.ts"]);
+  }), ["frozen_file_changed components/Button/icon.tsx", "frozen_file_changed components/Checkout/assets/card.svg", "frozen_file_changed other.ts"]);
 });
 
 test("a rule and a declaration need no prose: an empty contract, and a declaration that only freezes", async () => {
   const bare = {
     "espalier/[name].ts.mjs": "",
-    "espalier/a.ts.mjs": 'export const instanceOf = "[name].ts.mjs"; export const frozen = true;\n',
+    "espalier/a.ts.mjs": 'export const instanceOf = "[name].ts.mjs"; export const protection = "frozen";\n',
     "a.ts": "a\n",
     "b.ts": "b\n",
   };
@@ -426,41 +444,6 @@ test("a rule and a declaration need no prose: an empty contract, and a declarati
     put("a.ts", "changed\n");
     put("b.ts", "changed\n");
   }), ["frozen_file_changed a.ts"]);
-});
-
-const SETS = {
-  "espalier/migrations/[num=0000][ord=00]_[table=a+].sql.mjs": `${RULE}export const groups = { set: { by: ["num", "table"], sealed: true, description: "a set", guidance: "" } };\n`,
-  "migrations/000101_users.sql": "a\n",
-  "migrations/000201_orders.sql": "a\n",
-};
-
-test("a sealed grouping admits no group in or out, and its groups admit new files", async () => {
-  assert.deepEqual(await compare(SETS, (put) => {
-    put("migrations/000102_users.sql", "b\n");
-    put("migrations/000201_orders.sql", "b\n");
-  }), []);
-  assert.deepEqual(await compare(SETS, (put, remove) => {
-    put("migrations/000301_items.sql", "a\n");
-    put("migrations/000302_items.sql", "a\n");
-    remove("migrations/000201_orders.sql");
-  }), ["sealed_collection_changed migrations/000201_orders.sql", "sealed_collection_changed migrations/000301_items.sql", "sealed_collection_changed migrations/000302_items.sql"]);
-});
-
-test("a sealed declared group admits no file in or out, while other groups stay open", async () => {
-  const sealed = {
-    "espalier/migrations/[num=0000][ord=00]_[table=a+].sql.mjs": `${RULE}export const groups = { set: { by: ["num", "table"], description: "a set", guidance: "" } };\n`,
-    "espalier/migrations/0001[ord=00]_users.sql.mjs": 'export const instanceOf = "[num=0000][ord=00]_[table=a+].sql.mjs"; export const description = "users"; export const guidance = ""; export const sealed = true;\n',
-    "migrations/000101_users.sql": "a\n",
-    "migrations/000201_orders.sql": "a\n",
-  };
-  assert.deepEqual(await compare(sealed, (put) => {
-    put("migrations/000101_users.sql", "b\n");
-    put("migrations/000202_orders.sql", "a\n");
-    put("migrations/000301_items.sql", "a\n");
-  }), []);
-  assert.deepEqual(await compare(sealed, (put) => {
-    put("migrations/000102_users.sql", "a\n");
-  }), ["sealed_collection_changed migrations/000102_users.sql"]);
 });
 
 /** One contract for every feature's steps, and two named features. */
@@ -474,34 +457,10 @@ const FEATURES = (rule: string, more: Record<string, string> = {}): Record<strin
 });
 const STEP = (name: string, exports = ""): string => `export const instanceOf = "[num=0000]_[t=a+].sql.mjs"; export const description = "${name}";${exports}\n`;
 
-test("a group a named instance declares is its directory's to allow, whatever locks the grouping", async () => {
-  const base = FEATURES(`${RULE}export const locked = true; export const groups = { step: { by: ["num"], abstract: true } };\n`, {
-    "espalier/features/[feature]/steps/0001_[t=a+].sql.mjs": STEP("first"),
-  });
-  const declare = (put: (name: string, contents: string) => void): void => {
-    put("espalier/features/checkout/steps/0002_[t=a+].sql.mjs", STEP("checkout's second"));
-    put("features/checkout/steps/0002_a.sql", "a\n");
-  };
-  assert.deepEqual(await compare(base, declare), []);
-  assert.deepEqual(await compare({ ...base, "espalier/features/ESPALIER.mjs": "export const locked = true;\n" }, declare),
-    ["locked_directory_changed espalier/features/checkout/steps/0002_[t=a+].sql.mjs"]);
-});
-
-test("a seal an instance adds to an inherited grouping holds only its own files", async () => {
-  const base = FEATURES(`${RULE}export const groups = { step: { by: ["num"] } };\n`, {
-    "espalier/features/checkout/steps/[num=0000]_[t=a+].sql.mjs": "export const groups = { step: { sealed: true } };\n",
-  });
-  assert.deepEqual(await compare(base, (put) => {
-    put("features/checkout/steps/0001_b.sql", "a\n");
-    put("features/checkout/steps/0002_a.sql", "a\n");
-    put("features/orders/steps/0002_a.sql", "a\n");
-  }), ["sealed_collection_changed features/checkout/steps/0002_a.sql"]);
-});
-
 test("an instance's own declaration of a group answers before the contract's", async () => {
   const base = FEATURES(`${RULE}export const groups = { step: { by: ["num"] } };\n`, {
-    "espalier/features/[feature]/steps/0001_[t=a+].sql.mjs": STEP("first", " export const frozen = true;"),
-    "espalier/features/checkout/steps/0001_[t=a+].sql.mjs": STEP("checkout's first", " export const frozen = false;"),
+    "espalier/features/[feature]/steps/0001_[t=a+].sql.mjs": STEP("first", ' export const protection = "frozen";'),
+    "espalier/features/checkout/steps/0001_[t=a+].sql.mjs": STEP("checkout's first", ' export const protection = "open";'),
   });
   assert.deepEqual(await compare(base, (put) => {
     put("features/checkout/steps/0001_a.sql", "b\n");
@@ -572,13 +531,13 @@ test("a base from before directory modules declared their directories is read as
 });
 
 // A static directory that only its directory module describes is declared on
-// both sides, since the installed espalier reads both, so its locks, freezes
-// and seals compare as any directory's do.
-test("a directory only its directory module declares keeps its lock, freeze and seal against a base", async () => {
+// both sides, since the installed espalier reads both, so its setting compares
+// as any directory's does.
+test("a directory only its directory module declares keeps its freeze against a base", async () => {
   const vendor = {
     "espalier/main.ts.mjs": RULE,
     "main.ts": "",
-    "espalier/vendor/ESPALIER.mjs": 'export const description = "vendored"; export const locked = true; export const frozen = true; export const sealed = true;\n',
+    "espalier/vendor/ESPALIER.mjs": 'export const description = "vendored"; export const protection = "frozen";\n',
     "vendor/a.txt": "a\n",
   };
   assert.deepEqual(await compare(vendor, (put) => {
@@ -587,16 +546,15 @@ test("a directory only its directory module declares keeps its lock, freeze and 
   assert.deepEqual(await compare(vendor, (put) => {
     put("espalier/vendor/[file].txt.mjs", RULE);
   }), ["locked_directory_changed espalier/vendor/[file].txt.mjs"]);
-  // Nothing owns vendor/a.txt: a seal holds every file beneath it, owned or
-  // not, and a freeze only the files something owns, as in any directory.
+  // A frozen directory holds every file beneath it, owned or not.
   assert.deepEqual(await compare(vendor, (put) => {
     put("vendor/a.txt", "b\n");
     put("vendor/b.txt", "b\n");
-  }), ["sealed_collection_changed vendor/b.txt"]);
+  }), ["frozen_file_changed vendor/a.txt", "frozen_file_changed vendor/b.txt"]);
   assert.deepEqual(await compare({ ...vendor, "espalier/vendor/[file].txt.mjs": RULE }, (put) => {
     put("vendor/a.txt", "b\n");
     put("vendor/b.txt", "b\n");
-  }), ["frozen_file_changed vendor/a.txt", "sealed_collection_changed vendor/b.txt"]);
+  }), ["frozen_file_changed vendor/a.txt", "frozen_file_changed vendor/b.txt"]);
 });
 
 /**
@@ -616,7 +574,7 @@ function history(script: string, steps: Array<(put: (name: string, contents: str
   put("espalier.config.yaml", "root: espalier\nignoreFiles: []\nskip: []\nlint:\n  bases: tools/bases.mjs\n");
   put(".espalierignore", ".git\ntools\n");
   put("tools/bases.mjs", script);
-  put("espalier/migrations/[num=0000]_[name=a+].sql.mjs", `${RULE}export const frozen = true;\n`);
+  put("espalier/migrations/[num=0000]_[name=a+].sql.mjs", `${RULE}export const protection = "frozen";\n`);
   put("migrations/0001_users.sql", "a\n");
   git(root, "init", "-q");
   commit("release");
@@ -639,7 +597,10 @@ test("lint.bases checks against every revision its module returns, so an unfreez
   const root = history(LAST_TAG, [unfreeze, edit]);
   try {
     const issues = await check({ cwd: root, jobs: 1, base: "HEAD~1" });
-    assert.deepEqual(issues.map((issue) => [issue.code, issue.path, issue.metadata["base"]]), [["frozen_file_changed", "migrations/0001_users.sql", "v1"]]);
+    assert.deepEqual(issues.map((issue) => [issue.code, issue.path, issue.metadata["base"]]), [
+      ["locked_module_changed", "espalier/migrations/[num=0000]_[name=a+].sql.mjs", "v1"],
+      ["frozen_file_changed", "migrations/0001_users.sql", "v1"],
+    ]);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -661,7 +622,7 @@ test("the lint.bases module is the base's copy, so a change cannot choose what i
     writeFileSync(path.join(root, "tools/bases.mjs"), "export default ({ base }) => [base];\n");
     writeFileSync(path.join(root, "migrations/0001_users.sql"), "b\n");
     const issues = await check({ cwd: root, jobs: 1, base: "HEAD" });
-    assert.deepEqual(issues.map((issue) => [issue.code, issue.metadata["base"]]), [["frozen_file_changed", "v1"]]);
+    assert.deepEqual(issues.map((issue) => [issue.code, issue.metadata["base"]]), [["locked_config_changed", "v1"], ["locked_module_changed", "v1"], ["frozen_file_changed", "v1"]]);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -690,7 +651,7 @@ test("a lint.bases module that fails, or returns no revisions or something else,
 
 test("under locks, changing lint.bases or the module it names is a locked configuration change", async () => {
   const lockedBase = {
-    "espalier/ESPALIER.mjs": "export const locked = true;\n",
+    "espalier/ESPALIER.mjs": 'export const protection = "locked";\n',
     "espalier/main.ts.mjs": RULE,
     "main.ts": "",
     "tools/bases.mjs": "export default ({ base }) => [base];\n",

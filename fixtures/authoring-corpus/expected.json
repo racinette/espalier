@@ -17,6 +17,7 @@
     "exit": 0,
     "report": [
       { "kind": "written", "path": "AGENTS.MD" },
+      { "kind": "written", "path": "espalier/AGENTS.MD" },
       { "kind": "written", "path": "fixtures/AGENTS.MD" }
     ]
   }

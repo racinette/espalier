@@ -1,7 +1,7 @@
 vendor/                                  third-party code, kept as received
 
+  Locked by  vendor/ESPALIER.mjs
   Frozen by  vendor/ESPALIER.mjs
-  Sealed by  vendor/ESPALIER.mjs
 
   Declared here:
     ├─ patches/ ☀️         local patches to the vendored code
@@ -10,11 +10,10 @@ vendor/                                  third-party code, kept as received
     │
     └─ [file].js 0+        a vendored script
 
-  ❄️ marks where a freeze begins: the files it follows are frozen, and so is
-  everything under it until a ☀️ thaws it; an existing file keeps its content
-  and is never removed, so add a new one instead where the contract admits it
-  (`espalier help locks`). A count after a pattern, such as `0+` or `1+`, is the
-  fewest matching names that must exist.
+  ❄️ marks files that do not change once merged, and everything under it until a
+  ☀️: add a new file where a pattern admits one; a frozen directory or declared
+  group admits none (`espalier help locks`). A count after a pattern, such as
+  `0+` or `1+`, is the fewest matching names that must exist.
 
   Every path under vendor/ must fit the project layout or a documented
   repository-specific purpose.

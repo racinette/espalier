@@ -69,19 +69,15 @@ const USAGE = `espalier <command> [options]
   --rule <module>       run one rule module only
   --no-guidance         omit guidance bodies from output
   --jobs <n|auto>       maximum workers (default: lint.jobs, otherwise auto)
-  --base <rev>          check locks, frozen files and seals against a git revision
+  --base <rev>          check protected rules and files against a git revision
 
   explain only:
   --concise             show a human summary without authored prose
 
   guard only:
-  --close <target>      lock, freeze and seal it; repeat for more
-  --freeze <target>     existing files keep their content
-  --seal <target>       no file joins or leaves
-  --lock <target>       its espalier modules need authorization
-  --open <dir>          inside what is closed: edit, add and remove files
-  --edit <target>       inside what is closed: edit existing files
-  --add <dir>           inside what is closed: add and remove files
+  --close <target>      nothing there changes; repeat for more
+  --lock <target>       its rules do not change
+  --open <target>       inside what is closed: files may change, rules may not
   --no-build            do not rebuild the generated documentation
   --dry-run             print what would be written, write nothing
 
@@ -175,7 +171,7 @@ async function main(): Promise<number> {
         "no-guidance": { type: "boolean" },
         ...(command === "lint" ? { jobs: { type: "string" as const }, base: { type: "string" as const, multiple: true as const } } : {}),
         ...(command === "explain" ? { concise: { type: "boolean" as const } } : {}),
-        ...(command === "guard" ? Object.fromEntries(["close", "freeze", "seal", "lock", "open", "edit", "add"]
+        ...(command === "guard" ? Object.fromEntries(["close", "lock", "open"]
           .map((flag) => [flag, { type: "string" as const, multiple: true as const }])) : {}),
         ...(command === "guard" || command === "unguard" ? { "no-build": { type: "boolean" as const } } : {}),
       },
@@ -282,8 +278,7 @@ async function main(): Promise<number> {
       const list = (flag: string): string[] => (values[flag] as string[] | undefined) ?? [];
       return await guard({
         ...common,
-        close: list("close"), freeze: list("freeze"), seal: list("seal"), lock: list("lock"),
-        open: list("open"), edit: list("edit"), add: list("add"),
+        close: list("close"), lock: list("lock"), open: list("open"),
       }, reporter);
     }
 

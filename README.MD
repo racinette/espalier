@@ -444,22 +444,29 @@ espalier build --check
 
 ## Who changes the espalier
 
-Any module of the espalier can be locked with `export const locked = true`,
-a directory module for its whole subtree. A locked module needs explicit
-authorization before anything it declares changes; an unlocked one takes the
-changes a task implies, and proposals for open designs. Locks never apply to
-the project's files; `frozen` and `sealed` do. `frozen` keeps existing files
-such as applied migrations as they are while new ones are added, and `sealed`
-keeps a collection, such as the languages a product ships, from gaining or
-losing a file. `espalier lint --base origin/main` reports every change that
-touches a lock, a frozen file or a sealed collection, so a project can require
-approval for it, and a module the project writes can add revisions to check
-against, such as its last release. See [locks](docs/LOCKS.MD).
+A rule applies to everything it matches, and `protection` says what is finished:
 
-The same exports can fence one piece of work. `espalier guard --close .
---open src/components/Checkout/` locks, freezes and seals everything but the
-checkout component for an agent building it on a branch, and `espalier
-unguard` takes the fence back. See [`espalier guard`](docs/cli/guard/README.MD).
+```js
+export const protection = "locked"; // "open", "locked" or "frozen"
+```
+
+Any module may say it, and a directory module says it for everything beneath.
+`"open"`, the default, takes the changes a task implies, and proposals for open
+designs. `"locked"` means the rules are settled: changing one, or adding a rule
+that escapes them, needs approval, while writing code and adding members of a
+pattern do not. `"frozen"` fixes the files as well once they are merged, such as
+applied migrations, while a frozen pattern still takes new ones.
+
+`espalier lint --base origin/main` reports every change that needs approval, so
+a project can require it, and a module the project writes can add revisions to
+check against, such as its last release. `espalier build` writes a map of which
+rules may change into `espalier/AGENTS.MD`, where an agent about to change one
+reads first. See [locked and frozen rules](docs/LOCKS.MD).
+
+The same setting can fence one piece of work. `espalier guard --close .
+--open src/components/Checkout/` freezes everything but the checkout component
+for an agent building it on a branch, and `espalier unguard` takes the fence
+back. See [`espalier guard`](docs/cli/guard/README.MD).
 
 Authorized architecture changes are design decisions to discuss. Before changing rules,
 architectural guidance, or configuration policy, the agent explains the gap,

@@ -115,29 +115,24 @@ every member of the group it admits can be created. See
 whose declaration [narrows its rule](../../INSTANCES.MD#narrowing-a-group) and
 does not admit the file is refused too, naming the declaration to widen.
 
-## Sealed collections
+## Frozen directories and groups
 
-A file joining a [sealed collection](../../LOCKS.MD#sealed-collections) is
-written, and `create` warns once for each collection the new files join,
-naming them and the module whose `sealed` export closed it. The warning is
-shown after the files are written, and after a preview. It counts as
-`lint --base` does: a file of a group a sealed grouping already has joins
-nothing, and a file that starts a new group joins it.
+A file joining a [frozen](../../LOCKS.MD#frozen-files) directory or declared
+group that has files already is written, and `create` warns once for each module
+that refuses some, after the files are written and after a preview:
 
 ```text
-written   migrations/000201_orders.sql
+written   vendor/patch.ts
 
 1 written
 
-`migrations/000201_orders.sql` joins a collection sealed by `espalier/migrations/[num=0000][ord=00]_[table=a+].sql.mjs groups.set`; `lint --base` reports it as `sealed_collection_changed` against any base where that seal is in force
+`vendor/patch.ts` joins what `espalier/vendor/ESPALIER.mjs` freezes; `lint --base` reports it as `frozen_file_changed` against any base where that freeze is in force
 ```
 
-It is a warning, and `create` exits `0`, because whether the file may join
-is a question about a base revision, and `create` has none. A seal the same
-change adds, such as a sealed declaration written for a new migration set,
-admits the files created with it: `create` still warns, and `lint --base`
-sees that the seal was not in force at the base and reports nothing. Against a base where it was, the file
-is a `sealed_collection_changed` that needs authorization.
+It is a warning, and `create` exits `0`, because whether the file may join is a
+question about a revision, and `create` has none: a freeze the same change adds
+admits the files created with it. A frozen pattern takes new files, so creating
+the next migration warns of nothing.
 
 ## Beneath a recursive directory
 
@@ -249,8 +244,8 @@ is a level like any other.
 A concrete directory selects the structural directory node that declares its
 contents. Espalier recursively creates every required static or resolved leaf
 beneath that node. A broader sibling contributes no required files or template
-options to an independent winning branch. An `instanceOf` branch inherits
-its base files and templates. A dynamic directory below it is an uninstantiated
+options to an exception or a narrower pattern. A named instance inherits
+its contract's files and templates. A dynamic directory below it is an uninstantiated
 collection, so creation does not invent a name for it or create anything under
 it. Dynamic file collections are likewise absent. Optional leaves are absent
 unless selected with `--with` or `--with-optional`. Required and selected named

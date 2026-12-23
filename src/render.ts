@@ -5,7 +5,9 @@
 // disk — a renderer that could read a file could produce output that depends
 // on something other than the espalier.
 
-import { LEGACY_NODE_DESCRIPTION, NODE_DESCRIPTION, constraintScopedDirectories, directoryFrozen, directorySealed, espalierLock, groupingAbstract, rootGrouping, type Constraint, type Espalier, type EspalierLayer, type GroupInstance, type LayerSource, type LoadedModule, type NodeDoc, type StructuralRule, type TrieNode } from "./compile.js";
+import { LEGACY_NODE_DESCRIPTION, NODE_DESCRIPTION, constraintScopedDirectories, groupingAbstract, rootGrouping, type Constraint, type Espalier, type EspalierLayer, type GroupInstance, type LayerSource, type LoadedModule, type NodeDoc, type StructuralRule, type TrieNode } from "./compile.js";
+import { directorySpeakers, settle } from "./protection.js";
+import { MANY_MEMBERS } from "./rulesMap.js";
 import path from "node:path";
 import { PROVENANCE } from "./files.js";
 import { CASE_STYLES, bindSegment, literalLooking, optionalCaptureNames, segmentName, specificity, matchSegment, unquote, type CaptureValue, type CaseStyle, backrefNames, isStrictSubset, type Part, type Segment } from "./pattern.js";
@@ -90,112 +92,72 @@ const FORCE_GUIDANCE = `Use \`espalier build --force\` only to restore a generat
 marker was removed; it authorizes overwriting an unmarked document at a
 planned output path.`;
 
-const LOCKED = `A module marked 🔒 in **Project layout** or in a heading is locked, and so
-is everything under it until a 🔓 reopens it. Work inside a locked module is
-ordinary: editing, creating, and deleting files the espalier already admits
-needs nothing more. A change to the espalier that alters what a locked module
-declares needs explicit authorization naming that change, however obvious it
-is: the module's own guidance, checks, or requirements, or which modules exist
-in a locked directory, the members declared there included. Report the
-path and architectural role the work needs, pause the affected work, and
-continue with anything else that fits. Do not design around the lock, place
-the work in a catch-all, or widen an unlocked pattern to admit it.
+const locked = (where: string): string => `Some rules here are finished: ${where}
 
-Adding, removing, or changing a \`locked\` export is itself a policy change and
-always needs explicit authorization. Once a change to a locked module is
-authorized, agree on any open design, preserve existing guarantees unless
-changing them is part of that agreement, and follow the project's review
-workflow. \`espalier help locks\` says exactly what each lock covers and how a
-project can enforce locks in review.`;
+Work the rules already admit needs nothing more: editing, creating and deleting
+files, and adding a member of a pattern with its first note.
 
-const FROZEN = `Files where a ❄️ is marked in **Project layout** or in a heading are frozen, and
-so is everything under it until a ☀️ thaws it. Never edit, rename, or delete
-a frozen file, even to fix it: when the work needs different content, add a new
-file where the contract admits one, such as the next migration. A \`frozen\`
-export is part of the espalier, so changing one is governed like any other
-change to it.`;
+Changing or removing a locked rule, its guidance and its \`protection\`
+included, needs explicit approval that names the change, however obvious it is.
+So does adding a pattern, a constraint, an exception (\`instanceOf = null\`) or a
+name no pattern admits where the rules are locked. Report the path and the role
+the work needs, pause that part, and continue with the rest. Do not place the
+work in a catch-all or widen an open pattern to avoid asking.
+\`espalier help locks\` has the details.`;
 
-const SEALED = `Collections marked 📪 are sealed, and so is everything under them until a 📬
-opens it again: no file joins or leaves a sealed directory,
-rule, or declared group, and no group joins or leaves a sealed grouping. Their
-files stay editable unless frozen. When the work needs a file added to a sealed
-collection, or one removed or renamed, report the path it needs and wait for
-explicit authorization, as for a lock.`;
+const FROZEN = `Files marked ❄️ in **Project layout** or in a heading are frozen, and so is
+everything under the mark until a ☀️, and the members it counts as frozen.
+Once merged, never edit, rename or delete one, even to fix it: add a new file
+where a pattern admits one, such as the next migration. A frozen directory or
+declared group takes no new file either; report the path the work needs and
+wait for approval.`;
 
-const BASE_LOCKED = `Rules that come from an extended base cannot be edited here. In a directory
-the base locks, you may add guidance or checks to its rules and declare
-instances of its contracts; a new pattern, a new constraint, or a rule for a
-path the base does not accept is refused. When the work needs one, report the
-path and role it needs, since the change belongs in the base.`;
+const BASE = `Rules that come from an extended base cannot be changed here. You may add
+guidance or checks to them and declare members of the base's patterns. Where
+the base is locked, a new pattern, a new constraint or a path it does not
+accept is refused. When the work needs one, report the path and the role: the
+change belongs in the base.`;
 
 /**
- * What the espalier's locks ask of whoever works in it. A project that
- * extends a base answers to the base's locks one way and to its own another,
- * and a mark does not say which it is, so its own are named.
- * docs/LOCKS.MD "In generated guidance".
+ * What the espalier's locks ask of whoever works in it. A base answers one
+ * way and the project's own locks another. docs/LOCKS.MD "What agents read".
  */
-function lockGuidance(espalier: Espalier): string[] {
+function lockGuidance(espalier: Espalier, guide: string | null): string[] {
   const { layers } = espalier;
-  if (layers === undefined) return hasLocks(espalier) ? [LOCKED] : [];
-  const base = layers.slice(0, -1).some((layer) => lockingModules(layer).length > 0);
-  const own = lockingModules(layers.at(-1)!);
+  const own = [...layers.at(-1)!.protection.values()].some((protection) => protection !== "open");
   return [
-    ...(base ? [BASE_LOCKED] : []),
-    ...(base && own.length > 0 ? [`The project has locks of its own too, set in ${listing(own.map(codeSpan))}. The next
-two paragraphs hold for what those cover, additions the base would allow
-included; any other 🔒 is the base's.`] : []),
-    ...(own.length > 0 ? [LOCKED] : []),
+    ...(layers.length > 1 ? [BASE] : []),
+    ...(own ? [locked(guide === null
+      ? "`espalier explain <path>` says which."
+      : `the map in [${codeSpan(guide)}](${guide})\nshows which.`)] : []),
   ];
 }
 
 /**
- * The locked part is stated only for an espalier that has a lock, the
- * frozen part only for one that freezes something, and the sealed part only
- * for one that seals something. docs/LOCKS.MD.
+ * The locked part is stated only for an espalier that locks or freezes
+ * something, and the frozen part only for one that freezes something.
+ * docs/LOCKS.MD.
  */
-function architectureGuidance(espalier: Espalier): string {
+function architectureGuidance(espalier: Espalier, guide: string | null): string {
   return [
     UNLOCKED,
-    ...lockGuidance(espalier),
+    ...lockGuidance(espalier, guide),
     ...(hasFrozen(espalier) ? [FROZEN] : []),
-    ...(hasSealed(espalier) ? [SEALED] : []),
   ].join("\n\n");
 }
 
-function workingGuidance(espalier: Espalier): string {
-  return [WORKFLOW, architectureGuidance(espalier), FORCE_GUIDANCE].join("\n\n");
+function workingGuidance(espalier: Espalier, guide: string | null): string {
+  return [WORKFLOW, architectureGuidance(espalier, guide), FORCE_GUIDANCE].join("\n\n");
 }
 
 /** Whether any module of this espalier freezes files. */
 function hasFrozen(espalier: Espalier): boolean {
-  return [...espalier.nodes.values()].some((doc) => doc.frozenExport === true)
-    || [...subtree(espalier.root)].some((visit) => visit.node.rule?.module.frozenExport === true
-      || visit.node.rule?.module.groups.some((grouping) => grouping.instances.some((instance) => instance.module.frozenExport === true)) === true);
+  return espalier.layers.some((layer) => [...layer.protection.values()].includes("frozen"));
 }
 
-/** Whether any module of this espalier seals a collection. */
-function hasSealed(espalier: Espalier): boolean {
-  return [...espalier.nodes.values()].some((doc) => doc.sealed === true)
-    || [...subtree(espalier.root)].some((visit) => visit.node.rule?.module.sealed === true
-      || visit.node.rule?.module.groups.some((grouping) => grouping.sealed || grouping.instances.some((instance) => instance.module.sealed === true)) === true);
-}
-
-/** Whether any module of this espalier is locked. */
-function hasLocks(espalier: Espalier): boolean {
-  const locked = (node: TrieNode): boolean =>
-    node.rule?.module.locked === true || [...node.children.values()].some(locked);
-  return [...espalier.nodes.values()].some((doc) => doc.lockExport === true)
-    || locked(espalier.root)
-    || espalier.constraints.some((constraint) => constraint.module.locked)
-    || [...subtree(espalier.root)].some((visit) => visit.node.rule?.module.groups.some((grouping) => grouping.instances.some((instance) => instance.module.locked)) === true);
-}
-
-/** The modules of one layer that lock something, by path. */
-function lockingModules(layer: EspalierLayer): string[] {
-  return [
-    ...[...layer.nodes].filter(([, doc]) => doc.lockExport === true).map(([at]) => at === "" ? NODE_DESCRIPTION : `${at}/${NODE_DESCRIPTION}`),
-    ...[...layer.rules].filter(([, own]) => own === true).map(([module]) => module),
-  ].sort();
+/** Whether a rule may not be changed freely anywhere: something is protected, or comes from a base. */
+function hasProtected(espalier: Espalier): boolean {
+  return espalier.layers.length > 1 || espalier.layers.some((layer) => [...layer.protection.values()].some((protection) => protection !== "open"));
 }
 
 export const BOUNDARY = `## Governance boundary
@@ -623,12 +585,10 @@ export interface MapEntry {
    * to the contract".
    */
   wayBack?: true;
-  /** The node's module, or its directory's, is locked. docs/LOCKS.MD. */
-  locked?: true;
   /** The files the node covers keep their content. docs/LOCKS.MD "Frozen files". */
   frozen?: true;
-  /** No file joins or leaves the node's module's files. docs/LOCKS.MD "Sealed collections". */
-  sealed?: true;
+  /** For a file contract, its declared members that the map counts here and does not list. */
+  counted?: Counted;
   /** How specific the declared name is: docs/MATCHING.MD "Ownership". */
   rank: "static" | "resolved" | "bound" | "dynamic";
   /** The name's captures, in order, each with what it accepts; absent when it has none. */
@@ -729,7 +689,8 @@ function bindingsAt(espalier: Espalier, at: string): Record<string, CaptureValue
  * explain also of one the repository occupies, which `instance` answers for a
  * level's repository path. docs/MATCHING.MD "The parent as a level".
  * Beneath each `compact` directory, by authored path, the map leaves out what
- * it only inherits; explain passes none.
+ * it only inherits, and it leaves out the members `counted` with their
+ * contract; explain passes neither.
  */
 export function mapEntries(
   espalier: Espalier,
@@ -738,8 +699,10 @@ export function mapEntries(
   stopAt: readonly string[] = [],
   instance: (level: string) => boolean = () => false,
   compact: ReadonlySet<string> = new Set(),
+  counted: ReadonlyMap<string, Counted> = new Map(),
 ): MapEntry[] {
   const entries: MapEntry[] = [];
+  const unlisted = new Set([...counted.values()].flatMap(({ members }) => members));
   const display = new Map<string, string>();
   const segments = new Map<string, Segment>();
   const names = (parent: TrieNode, authored: string, rendered: string, captures: Record<string, CaptureValue>): void => {
@@ -766,6 +729,7 @@ export function mapEntries(
     // part of the structure disappears between two placement points.
     if (stopAt.some((boundary) => absolute.startsWith(`${boundary}/`))) continue;
     if (inherited(espalier, compact, absolute)) continue;
+    if (unlisted.has(absolute)) continue;
 
     const directory = isDirectory(visit.node);
     const shown = display.get(visit.at) ?? visit.at;
@@ -782,10 +746,9 @@ export function mapEntries(
       ...(literalLooking(visit.node.segment) ? { literal: true } : {}),
       ...((example) => example === undefined ? {} : { example })(quotedExamples(espalier).get(visit.node.segment)),
       ...((directory ? visit.node.abstract === true : visit.node.rule?.module.abstract === true) ? { abstract: true } : {}),
+      ...(counted.has(absolute) ? { counted: counted.get(absolute)! } : {}),
       ...(wayBacks.has(visit.node) ? { wayBack: true as const } : {}),
-      ...((directory ? espalierLock(espalier, absolute).locked : visit.node.rule?.module.locked === true) ? { locked: true } : {}),
       ...(nodeFrozen(espalier, visit.node, absolute) ? { frozen: true } : {}),
-      ...(nodeSealed(espalier, visit.node, absolute) ? { sealed: true } : {}),
       required:
         visit.node.instanceOf !== undefined ? !visit.node.optional
         : visit.node.declaredLevel !== undefined ? !visit.node.declaredLevel.optional
@@ -837,10 +800,9 @@ function inherited(espalier: Espalier, compact: ReadonlySet<string>, absolute: s
  * their own. Each keeps its row in the map and its line under the contract,
  * and loses what it would only repeat: the contract's entries beneath its row
  * and a section of generated sentences. Saying something of its own is any
- * of guidance, a reference implementation, a `locked`, `frozen` or `sealed`
- * export, a section or constraint of its own, or a module in its subtree
- * outside the deeper instances and levels it holds. A description alone does
- * not count: the row and the contract's list carry it.
+ * of guidance, a reference implementation, a section or constraint of its own,
+ * or a module in its subtree outside the deeper instances and levels it holds.
+ * A description or a `protection` alone does not count: the row carries both.
  * docs/cli/build/README.MD "Folding subtrees".
  */
 function compactPlacements(espalier: Espalier, point: Placement, homes: ReadonlyMap<string, string>): Set<string> {
@@ -849,7 +811,7 @@ function compactPlacements(espalier: Espalier, point: Placement, homes: Readonly
     const contract = sharedContract(espalier, folded);
     if (contract === null || homes.get(contract) !== point.path) continue;
     const doc = folded.doc!;
-    if (doc.body !== "" || doc.referenceImplementation !== undefined || doc.lockExport !== undefined || doc.frozenExport !== undefined || doc.sealed !== undefined) continue;
+    if (doc.body !== "" || doc.referenceImplementation !== undefined) continue;
     if (folded.sections.length > 0 || folded.constraints.length > 0) continue;
     const deeper = [...espalier.steps.keys()].filter((step) => step.startsWith(`${folded.at}/`));
     const own = [...espalier.modules.keys()].some((module) =>
@@ -881,44 +843,12 @@ function sharedContract(espalier: Espalier, point: Placement): string | null {
  * directory or which depth is being talked about.
  * docs/cli/build/README.MD "Suffixes".
  */
-/** Whether a map node's files are frozen: its rule's own export, else the nearest directory module's. */
+/** Whether a map node's files are frozen, by its rule, a contract of it, or a directory module. */
 function nodeFrozen(espalier: Espalier, node: TrieNode, authored: string): boolean {
-  const own = node.rule?.module.frozenExport;
-  if (own !== undefined) return own;
-  const cut = authored.lastIndexOf("/");
-  const directory = node.rule === null ? authored : cut === -1 ? "" : authored.slice(0, cut);
-  const level = node.refines === undefined ? null : levelSpeakers(espalier, directory);
-  if (level !== null) {
-    for (const rule of [...(node.rule?.inherited ?? [])].reverse()) if (rule.module.frozenExport !== undefined) return rule.module.frozenExport;
-    return levelStatement(espalier, level, (doc) => doc.frozenExport, directoryFrozen);
-  }
-  return directoryFrozen(espalier.nodes, directory, espalier.steps).locked;
-}
-
-/**
- * The directory modules that speak for a node the parent of a `[name](0..)`
- * contract refines at depth zero: the parent's refining directories on the
- * way, deepest first, then the contract's equivalent directory, whose order
- * runs through the contract's module before the parent's. Null for any other
- * directory. docs/LOCKS.MD "Beneath a recursive directory".
- */
-function levelSpeakers(espalier: Espalier, directory: string): { real: string[]; contract: string } | null {
-  const parts = directory.split("/").filter(Boolean);
-  let node = espalier.root;
-  let found: { depth: number; contract: string[] } | null = node.levelOf === undefined ? null : { depth: 0, contract: [node.levelOf.display] };
-  for (const [index, part] of parts.entries()) {
-    const next = [...node.children.values()].find((child) => child.display === part && isDirectory(child));
-    // Only the parent refines at depth zero; beneath the contract, a step or a
-    // child named at its real path, the order is the contract's.
-    if (next === undefined || next.segment.repeat === true || next.stepOf !== undefined || next.through !== undefined) return null;
-    if (found !== null) found.contract.push(next.refines?.display ?? next.display);
-    else if (next.levelOf !== undefined) found = { depth: index + 1, contract: [...parts.slice(0, index + 1), next.levelOf.display] };
-    node = next;
-  }
-  if (found === null) return null;
-  const real: string[] = [];
-  for (let depth = parts.length; depth > found.depth; depth -= 1) real.push(parts.slice(0, depth).join("/"));
-  return { real, contract: found.contract.join("/") };
+  const speakers = node.rule === null ? directorySpeakers(espalier, authored)
+    : [node.rule, ...[...(node.rule.inherited ?? [])].reverse()].map((rule) => rule.modulePath)
+      .concat(directorySpeakers(espalier, above(authored), authored));
+  return settle(espalier.layers, speakers).protection === "frozen";
 }
 
 /**
@@ -957,95 +887,34 @@ function undeclaredLevel(espalier: Espalier, node: TrieNode, authored: string): 
 }
 
 /**
- * Whether no file joins or leaves a map node: its rule seals its own files, or
- * the node lies in a sealed directory that no nearer one reopens. A rule's
- * `sealed = false` reopens nothing; only a directory takes its subtree out.
+ * The mark for where a freeze begins or ends: none where a node continues what
+ * is above it, so a fully frozen directory carries one ❄️. Locks have no mark:
+ * beside code one reads as "do not touch", where the work belongs. The rules
+ * map shows them. docs/cli/build/README.MD "Marks".
  */
-function nodeSealed(espalier: Espalier, node: TrieNode, authored: string): boolean {
-  if (node.rule?.module.sealed === true) return true;
-  const cut = authored.lastIndexOf("/");
-  const directory = node.rule === null ? authored : cut === -1 ? "" : authored.slice(0, cut);
-  const level = node.refines === undefined ? null : levelSpeakers(espalier, directory);
-  if (level !== null) return levelStatement(espalier, level, (doc) => doc.sealed, directorySealed);
-  return directorySealed(espalier.nodes, directory, espalier.steps).locked;
+export function changeMarks(frozen: boolean, above: boolean): string[] {
+  return frozen === above ? [] : [frozen ? "❄️" : "☀️"];
 }
 
-/** Whether a node, or the directory a map is drawn from, is locked, frozen and sealed. */
-export interface Closures {
-  locked: boolean;
-  frozen: boolean;
-  sealed: boolean;
-}
-
-const OPEN: Closures = { locked: false, frozen: false, sealed: false };
-
-/** Each closure's mark when it closes and when it reopens. docs/cli/build/README.MD "Marks". */
-const CLOSURE_MARKS = [
-  ["locked", "🔒", "🔓"],
-  ["frozen", "❄️", "☀️"],
-  ["sealed", "📪", "📬"],
-] as const;
-
-/**
- * The marks for where a node's state differs from the state it sits in: a
- * closing mark where it closes, an opening one where it reopens, and none
- * where it continues what is above it, so a fully locked espalier carries one
- * 🔒, on the map's first line.
- */
-export function changeMarks(own: Closures, parent: Closures): string[] {
-  return CLOSURE_MARKS.flatMap(([key, closed, open]) => own[key] === parent[key] ? [] : [own[key] ? closed : open]);
-}
-
-/** A directory's closures, by the nearest module above it that says each. */
-function directoryClosures(espalier: Espalier, at: string): Closures {
-  // A directory of a level that refines one of the contract's is the
-  // contract's at depth zero; the level itself is a directory of its own.
-  const level = levelSpeakers(espalier, at);
-  if (level !== null && level.real.length > 0) {
-    return {
-      locked: espalierLock(espalier, at).locked,
-      frozen: levelStatement(espalier, level, (doc) => doc.frozenExport, directoryFrozen),
-      sealed: levelStatement(espalier, level, (doc) => doc.sealed, directorySealed),
-    };
-  }
-  return {
-    locked: espalierLock(espalier, at).locked,
-    frozen: directoryFrozen(espalier.nodes, at, espalier.steps).locked,
-    sealed: directorySealed(espalier.nodes, at, espalier.steps).locked,
-  };
-}
-
-/** The first statement in the order of `levelSpeakers`. */
-function levelStatement(
-  espalier: Espalier,
-  level: { real: string[]; contract: string },
-  statement: (doc: NodeDoc) => boolean | undefined,
-  contract: typeof directoryFrozen,
-): boolean {
-  for (const at of level.real) {
-    const doc = espalier.nodes.get(at);
-    const said = doc === undefined ? undefined : statement(doc);
-    if (said !== undefined) return said;
-  }
-  return contract(espalier.nodes, level.contract, espalier.steps).locked;
+/** Whether a freeze covers the files beneath a directory. */
+function directoryFrozen(espalier: Espalier, at: string): boolean {
+  return settle(espalier.layers, directorySpeakers(espalier, at)).protection === "frozen";
 }
 
 const above = (at: string): string => at.includes("/") ? at.slice(0, at.lastIndexOf("/")) : "";
 
-const entryClosures = (entry: MapEntry): Closures => ({ locked: entry.locked === true, frozen: entry.frozen === true, sealed: entry.sealed === true });
-
-/** Each map entry's closure marks, against its parent entry or, at the top, the map's own directory. */
-function closureMarks(entries: readonly MapEntry[], root: Closures): Map<MapEntry, string[]> {
+/** Each map entry's freeze mark, against its parent entry or, at the top, the map's own directory. */
+function closureMarks(entries: readonly MapEntry[], root: boolean): Map<MapEntry, string[]> {
   const byPath = new Map(entries.map((entry) => [entry.path, entry]));
   return new Map(entries.map((entry) => {
     const parent = byPath.get(`${parentOf(entry.path)}/`);
-    return [entry, changeMarks(entryClosures(entry), parent === undefined ? root : entryClosures(parent))];
+    return [entry, changeMarks(entry.frozen === true, parent === undefined ? root : parent.frozen === true)];
   }));
 }
 
 /**
- * The compact marks that follow a name: a lock, freeze or seal that begins or
- * ends there, 📋 abstract, 🔁 a recursive directory, 🔙 a way back, and for
+ * The compact marks that follow a name: a freeze that begins or ends
+ * there, 📋 abstract, 🔁 a recursive directory, 🔙 a way back, and for
  * any other pattern the fewest matches that must exist. A named entry needs
  * no mark: it must exist unless its suffix says `optional`. The legend under
  * the map explains the ones a document uses. docs/cli/build/README.MD "Marks".
@@ -1080,8 +949,53 @@ function suffixes(entry: MapEntry): string[] {
     marks.push(`{${held}} repeats what [${held}] matched`);
   }
   if (entry.optional === true) marks.push("optional");
+  if (entry.counted !== undefined) marks.push(countedMembers(entry.counted));
 
   return marks;
+}
+
+/** `22 frozen members declared`, or how many of them are frozen. */
+function countedMembers({ members, frozen }: Counted, noun = "members"): string {
+  const all = frozen === members.length;
+  return `${members.length}${all ? " frozen" : ""} ${noun} declared${all || frozen === 0 ? "" : `, ${frozen} frozen`}`;
+}
+
+/** Declared members that say nothing of their own, by authored path, and how many of them are frozen. */
+interface Counted {
+  members: string[];
+  frozen: number;
+}
+
+/**
+ * The declared file members a document counts rather than lists, by their
+ * contract's authored path: those that say nothing of their own beyond
+ * `instanceOf` and `protection`, where a contract has four or more. A freeze
+ * written on each finished file, as on published notes, would otherwise add a
+ * row and a section with each. `explain` lists every one.
+ * docs/cli/build/README.MD "Counted members".
+ */
+function countedIn(espalier: Espalier, point: Placement): Map<string, Counted> {
+  const counted = new Map<string, Counted>();
+  if (point.node === null) return counted;
+  const visit = (parent: TrieNode, at: string): void => {
+    for (const contract of parent.children.values()) {
+      const path = under(at, contract.display);
+      if (contract.rule === null || isDirectory(contract)) { visit(contract, path); continue; }
+      const { description } = contract.rule.module;
+      const members = instancesOf(parent, contract).filter(({ rule }) => {
+        const own = rule!.module;
+        return own.guidance.trim() === "" && own.referenceImplementation === null && own.groups.length === 0 && !own.optional
+          && (own.description === null || own.description === description) && !declaresGroupsHere(rule!, at);
+      });
+      if (members.length < MANY_MEMBERS) continue;
+      counted.set(path, {
+        members: members.map((member) => under(at, member.display)),
+        frozen: members.filter((member) => nodeFrozen(espalier, member, under(at, member.display))).length,
+      });
+    }
+  };
+  visit(point.node, point.at);
+  return counted;
 }
 
 const parentOf = (path: string): string => {
@@ -1102,7 +1016,7 @@ const parentOf = (path: string): string => {
 /**
  * Columns a line occupies in a monospace font: an emoji mark takes two,
  * whether JavaScript counts it as one code unit (❄️ before its selector) or
- * two (🔒, 📋).
+ * two (📋).
  */
 function displayWidth(text: string): number {
   let width = 0;
@@ -1120,7 +1034,7 @@ const padTo = (text: string, width: number): string => text + " ".repeat(Math.ma
 /** The narrowest description column worth sharing a line with its name. */
 const MIN_DESCRIPTION = 30;
 
-export function drawMap(entries: MapEntry[], width: number, root: Closures = OPEN): string[] {
+export function drawMap(entries: MapEntry[], width: number, root = false): string[] {
   const closures = closureMarks(entries, root);
   if (entries.length === 0) return [];
 
@@ -1215,12 +1129,12 @@ export function drawMap(entries: MapEntry[], width: number, root: Closures = OPE
 
 function renderMap(espalier: Espalier, point: Placement, entries: MapEntry[]): string | null {
   if (point.node === null) return null;
-  const lines = drawMap(entries, WIDTH - 4, directoryClosures(espalier, point.at));
+  const lines = drawMap(entries, WIDTH - 4, directoryFrozen(espalier, point.at));
   // A map without its root is a forest. The espalier root has no authored
   // directory name, so `./` names it without confusing the config's project
   // name for a path; every deeper point can name its repository-relative path.
-  // The first line states the directory's own closures, which every line below continues.
-  const marks = changeMarks(directoryClosures(espalier, point.at), OPEN).join("");
+  // The first line states the directory's own freeze, which every line below continues.
+  const marks = changeMarks(directoryFrozen(espalier, point.at), false).join("");
   const root = (point.path === "" ? "./" : `${point.path}/`) + (marks === "" ? "" : ` ${marks}`);
   return [root, ...lines].map((line) => `    ${line}`.trimEnd()).join("\n");
 }
@@ -1528,11 +1442,10 @@ export function constraintGroups(espalier: Espalier): ConstraintGroup[] {
 export { isDirectory, subtree };
 
 /** A structural path as seen from the document section that introduces it. */
-function constraintHeading(group: ConstraintGroup, level: number, shown: Shown, directory: Closures): string[] {
+function constraintHeading(group: ConstraintGroup, level: number): string[] {
   const description = group.members[0]!.module.description;
   const heading = description === null ? "" : ` — ${description}`;
-  // A constraint owns no files, so only its lock can differ from its directory's.
-  return [`${"#".repeat(level)} ${group.name}${lockMark(shown, { ...directory, locked: group.members[0]!.module.locked }, directory)}${heading}`];
+  return [`${"#".repeat(level)} ${group.name}${heading}`];
 }
 
 function constraintBody(group: ConstraintGroup): string[] {
@@ -1586,8 +1499,8 @@ function parentOfSection(point: Placement, at: string): TrieNode | null {
 
 const HELP_INSTANCES = `See ${codeSpan("espalier help instances")}.`;
 
-/** The lock, freeze and seal marks a section heading carries after its name. */
-function lockMark(shown: Shown, own: Closures, parent: Closures): string {
+/** The freeze mark a section heading carries after its name. */
+function freezeMark(shown: Shown, own: boolean, parent: boolean): string {
   const marks = changeMarks(own, parent);
   for (const mark of marks) shown.marks.add(mark);
   return marks.length === 0 ? "" : ` ${marks.join("")}`;
@@ -1600,7 +1513,7 @@ function lockMark(shown: Shown, own: Closures, parent: Closures): string {
  */
 interface Shown {
   names: Segment[];
-  /** The closure marks its headings carry, such as 🔒 or ☀️. */
+  /** The freeze marks its headings carry, ❄️ or ☀️. */
   marks: Set<string>;
 }
 
@@ -1681,21 +1594,24 @@ function ruleBody(module: LoadedModule): string[] {
 const groupingTitle = (by: string[]): string => by.length === 0 ? "all files in a directory" : `by ${listing(by.map((name) => codeSpan(name)))}`;
 
 /** A declared group's heading and its own guidance. */
-function groupInstanceBlocks(instance: GroupInstance, directory: string, captures: Record<string, CaptureValue>, level: number, shown: Shown, rule: Closures): string[] {
+function groupInstanceBlocks(instance: GroupInstance, directory: string, captures: Record<string, CaptureValue>, level: number, shown: Shown, rule: boolean): string[] {
   const segment = bindSegment(instance.segment, captures);
   const name = segmentName(segment);
   const described = instance.module.description === null ? "" : ` — ${instance.module.description}`;
   shown.names.push(segment);
   return [
-    // A group is frozen or thawed by its own statement before its rule's, and
-    // its seal adds a collection of its own to its rule's.
-    `${"#".repeat(level)} ${codeSpan(`${directory}${name}`)}${lockMark(shown, {
-      locked: instance.module.locked,
-      frozen: instance.module.frozenExport ?? rule.frozen,
-      sealed: rule.sealed || instance.module.sealed === true,
-    }, rule)}${described}`,
+    // A group is frozen or thawed by its own statement before its rule's.
+    `${"#".repeat(level)} ${codeSpan(`${directory}${name}`)}${freezeMark(shown, instance.module.statement === undefined ? rule : instance.module.statement === "frozen", rule)}${described}`,
     ...(instance.module.guidance.trim() === "" ? [] : [instance.module.guidance.trim()]),
   ];
+}
+
+/** What a document says of the declared members it counts. */
+function countedLine(counted: Counted, noun = "members"): string {
+  const { members, frozen } = counted;
+  return wrap(frozen === members.length
+    ? `${members.length} ${noun} are declared only to freeze them: their files do not change once merged.`
+    : `${members.length} ${noun} are declared with nothing more to say${frozen === 0 ? "." : `. ${frozen} of them ${frozen === 1 ? "is" : "are"} frozen, so their files do not change once merged.`}`);
 }
 
 /** Whether a named instance at `directory` declares groups of a grouping the rule inherits. */
@@ -1708,7 +1624,7 @@ const declaresGroupsHere = (rule: StructuralRule, directory: string): boolean =>
  * own files, so they are stated here, under the rule, rather than beside the
  * contract that defines the grouping.
  */
-function declaredHereSections(rule: StructuralRule, at: string, title: { text: string; captures: Record<string, CaptureValue> }, level: number, shown: Shown, closures: Closures): string[] {
+function declaredHereSections(rule: StructuralRule, at: string, title: { text: string; captures: Record<string, CaptureValue> }, level: number, shown: Shown, closures: boolean): string[] {
   const here = at.slice(0, Math.max(at.lastIndexOf("/"), 0));
   const directory = title.text.slice(0, title.text.lastIndexOf("/") + 1);
   return [...(rule.inherited ?? []), rule].flatMap((source) => source.module.groups.flatMap((grouping) => {
@@ -1728,7 +1644,7 @@ function declaredHereSections(rule: StructuralRule, at: string, title: { text: s
  * under it as a contract's instances nest under the contract, named by the
  * rule's name with their values written in. docs/cli/build/README.MD "Groupings".
  */
-function groupingSections(module: LoadedModule, title: { text: string; captures: Record<string, CaptureValue> }, level: number, shown: Shown, rule: Closures): string[] {
+function groupingSections(module: LoadedModule, title: { text: string; captures: Record<string, CaptureValue> }, level: number, shown: Shown, rule: boolean): string[] {
   const directory = title.text.slice(0, title.text.lastIndexOf("/") + 1);
   return module.groups.flatMap((grouping) => {
     // Groups a named instance declares are stated in its own document.
@@ -1737,23 +1653,33 @@ function groupingSections(module: LoadedModule, title: { text: string; captures:
     const { description } = rootGrouping(grouping);
     // A grouping with nothing to say is omitted with its heading, as an empty
     // rule section is. docs/cli/build/README.MD "Rendering".
-    if (!grouping.extends && description === null && grouping.guidance.trim() === "" && instances.length === 0 && !abstract && !grouping.sealed) return [];
+    if (!grouping.extends && description === null && grouping.guidance.trim() === "" && instances.length === 0 && !abstract) return [];
     const blocks = [
-      `${"#".repeat(level)} Together, ${groupingTitle(grouping.by)}${lockMark(shown, { ...rule, sealed: rule.sealed || grouping.sealed }, rule)}${description === null ? "" : ` — ${description}`}`,
+      `${"#".repeat(level)} Together, ${groupingTitle(grouping.by)}${description === null ? "" : ` — ${description}`}`,
       ...(grouping.extends ? [`Adds to the inherited ${codeSpan(grouping.name)} grouping.`] : []),
       ...(grouping.guidance.trim() === "" ? [] : [grouping.guidance.trim()]),
     ];
     if (instances.length === 0 && !abstract) return blocks;
+    const silent = instances.filter(({ module: own }) => own.guidance.trim() === "" && own.description === null);
+    const counted = silent.length < MANY_MEMBERS ? [] : silent;
+    if (counted.length > 0) {
+      blocks.push(countedLine({
+        members: counted.map(({ segment }) => segmentName(segment)),
+        frozen: counted.filter(({ module: own }) => own.statement === undefined ? rule : own.statement === "frozen").length,
+      }, "groups"));
+    }
     // An addition to an inherited grouping lists only its own groups; the
     // inherited grouping's are stated with it.
-    blocks.push(grouping.extends
+    if (counted.length === 0 || counted.length < instances.length) blocks.push(grouping.extends
       ? instances.length === 0
         ? `No groups are declared here beyond the inherited ${codeSpan(grouping.name)} grouping's.`
         : `Declared here, beside the inherited ${codeSpan(grouping.name)} grouping's groups, each bound by this grouping and by its own section:`
       : instances.length === 0
         ? "No groups are declared yet."
         : "Declared groups, each bound by this grouping and by its own section:");
-    for (const instance of instances) blocks.push(...groupInstanceBlocks(instance, directory, title.captures, level + 1, shown, rule));
+    for (const instance of instances) {
+      if (!counted.includes(instance)) blocks.push(...groupInstanceBlocks(instance, directory, title.captures, level + 1, shown, rule));
+    }
     blocks.push(
       `${"#".repeat(level + 1)} Adding new groups`,
       abstract
@@ -1781,6 +1707,8 @@ interface Documents {
   shown: Shown;
   /** The folded instances and named levels it renders without a section, by authored path. */
   compact: ReadonlySet<string>;
+  /** The file members it counts under their contract, by the contract's authored path. */
+  counted: ReadonlyMap<string, Counted>;
 }
 
 /**
@@ -1839,7 +1767,7 @@ function renderSections(espalier: Espalier, point: Placement, level: number, doc
       const heading = section.doc.description === null ? "" : ` — ${section.doc.description}`;
       const title = shownAt(espalier, point, section.at);
       documents.shown.names.push(...title.segments);
-      blocks.push(`${hashes} ${codeSpan(`${title.text}/`)}${lockMark(documents.shown, directoryClosures(espalier, section.at), directoryClosures(espalier, above(section.at)))}${heading}`);
+      blocks.push(`${hashes} ${codeSpan(`${title.text}/`)}${freezeMark(documents.shown, directoryFrozen(espalier, section.at), directoryFrozen(espalier, above(section.at)))}${heading}`);
       if (section.doc.body !== "") blocks.push(section.doc.body);
       // One directory the contract matches, in the line a rule's reference takes.
       if (section.doc.referenceImplementation !== undefined) blocks.push(`Reference implementation: ${section.doc.referenceImplementation}`);
@@ -1900,11 +1828,7 @@ function renderSections(espalier: Espalier, point: Placement, level: number, doc
     // guidance as a TODO, so a freshly adopted project hits this on every node.
     // Its groupings count only when they have something to say themselves.
     const title = shownAt(espalier, point, section.at);
-    const closures: Closures = {
-      locked: module.locked,
-      frozen: node !== null && nodeFrozen(espalier, node, section.at),
-      sealed: node !== null ? nodeSealed(espalier, node, section.at) : module.sealed === true,
-    };
+    const closures = node !== null && nodeFrozen(espalier, node, section.at);
     const groupings = [
       ...(inherited ? [] : groupingSections(module, title, level + 1, documents.shown, closures)),
       ...declaredHereSections(section.rule, section.at, title, level + 1, documents.shown, closures),
@@ -1913,26 +1837,25 @@ function renderSections(espalier: Espalier, point: Placement, level: number, doc
 
     const heading = module.description === null ? "" : ` — ${module.description}`;
     documents.shown.names.push(...title.segments);
-    blocks.push(`${hashes} ${codeSpan(title.text)}${lockMark(documents.shown, closures, directoryClosures(espalier, above(section.at)))}${heading}`, ...body);
+    blocks.push(`${hashes} ${codeSpan(title.text)}${freezeMark(documents.shown, closures, directoryFrozen(espalier, above(section.at)))}${heading}`, ...body);
     // Instances first: a paragraph after a grouping's heading would read as
     // part of that grouping.
     if (instances.length > 0 || module.abstract) {
-      blocks.push(instances.length === 0
-        ? "No instances are declared yet."
-        : "Concrete instances, each bound by this contract and by its own section:");
+      const counted = documents.counted.get(section.at);
+      const unlisted = new Set(counted?.members);
+      // Before the listed ones: after a member's heading it would read as part of that member.
+      if (counted !== undefined) blocks.push(countedLine(counted));
+      if (instances.length === 0) blocks.push("No instances are declared yet.");
+      if (instances.some((instance) => !unlisted.has(instance.at))) blocks.push("Concrete instances, each bound by this contract and by its own section:");
       for (const instance of instances) {
-        if (instance.kind !== "rule") continue;
+        if (instance.kind !== "rule" || unlisted.has(instance.at)) continue;
         const own = ruleBody(instance.rule.module);
         const described = instance.rule.module.description === null ? "" : ` — ${instance.rule.module.description}`;
         const instanceNode = nodeAt(point, instance.at);
         const named = shownAt(espalier, point, instance.at);
         documents.shown.names.push(...named.segments);
-        const state: Closures = {
-          locked: instance.rule.module.locked,
-          frozen: instanceNode !== null && nodeFrozen(espalier, instanceNode, instance.at),
-          sealed: instanceNode !== null ? nodeSealed(espalier, instanceNode, instance.at) : instance.rule.module.sealed === true,
-        };
-        blocks.push(`${hashes}# ${codeSpan(named.text)}${lockMark(documents.shown, state, directoryClosures(espalier, above(instance.at)))}${described}`, ...own);
+        const state = instanceNode !== null && nodeFrozen(espalier, instanceNode, instance.at);
+        blocks.push(`${hashes}# ${codeSpan(named.text)}${freezeMark(documents.shown, state, directoryFrozen(espalier, above(instance.at)))}${described}`, ...own);
         blocks.push(...groupingSections(instance.rule.module, named, level + 2, documents.shown, state));
       }
       blocks.push(...addingInstances(node!.display, false, module.abstract, level + 1));
@@ -1946,7 +1869,7 @@ function renderSections(espalier: Espalier, point: Placement, level: number, doc
     blocks.push(`${hashes} Constraints`);
     for (const group of groups) {
       blocks.push(
-        ...constraintHeading(group, level + 1, documents.shown, directoryClosures(espalier, above(group.members[0]!.modulePath))),
+        ...constraintHeading(group, level + 1),
         ...constraintSelection(group),
         ...constraintBody(group),
       );
@@ -2159,23 +2082,14 @@ export function quotedExamples(espalier: Espalier): Map<Segment, string> {
 
 /**
  * The marks a map and its document's headings carry, each explained once.
- * Explain's map has no headings. In an espalier that extends another, a lock
- * may be the base's, which no one can lift here. docs/cli/build/README.MD "Marks".
+ * Explain's map has no headings. docs/cli/build/README.MD "Marks".
  */
-export function marksLegend(entries: readonly MapEntry[], root: Closures = OPEN, headings: ReadonlySet<string> = new Set(), layered = false): string | null {
+export function marksLegend(entries: readonly MapEntry[], root = false, headings: ReadonlySet<string> = new Set()): string | null {
   const used = new Set([...headings, ...[...closureMarks(entries, root).values()].flat()]);
   const sentences: string[] = [];
   const help = codeSpan("espalier help locks");
-  if (used.has("🔒") || used.has("🔓")) {
-    sentences.push(`🔒 marks where a lock begins: what it follows is locked, and so is everything under it${used.has("🔓") ? " until a 🔓 reopens it" : ""}; ${layered
-      ? "a locked rule of an extended base cannot be edited here, and changing what the project itself locks needs explicit authorization"
-      : "changing what a locked module declares in the espalier needs explicit authorization"} (${help}).`);
-  }
   if (used.has("❄️") || used.has("☀️")) {
-    sentences.push(`❄️ marks where a freeze begins: the files it follows are frozen, and so is everything under it${used.has("☀️") ? " until a ☀️ thaws it" : ""}; an existing file keeps its content and is never removed, so add a new one instead where the contract admits it (${help}).`);
-  }
-  if (used.has("📪") || used.has("📬")) {
-    sentences.push(`📪 marks where a seal begins: no file, or for a grouping no group, joins or leaves the collection there or under it${used.has("📬") ? " until a 📬 opens it again" : ""} (${help}).`);
+    sentences.push(`❄️ marks files that do not change once merged, and everything under it${used.has("☀️") ? " until a ☀️" : ""}: add a new file where a pattern admits one; a frozen directory or declared group admits none (${help}).`);
   }
   if (entries.some((entry) => entry.abstract === true)) {
     sentences.push("📋 marks an abstract contract: every match must be declared in the espalier, and an undeclared one is reported.");
@@ -2278,6 +2192,14 @@ function contractRules(espalier: Espalier, contract: string): boolean {
   return node !== undefined && [...subtree(node)].some((visit) => visit.node.rule !== null && visit.node.rule.module.guidance.trim() !== "");
 }
 
+/** Where to look before changing a rule, in an espalier with rules that may not change freely. */
+function rulesPointer(espalier: Espalier, guide: string | null): string | null {
+  if (!hasProtected(espalier)) return null;
+  return guide === null
+    ? `Before changing a rule, ask ${codeSpan("espalier explain <path>")} whether it is locked.`
+    : `Before changing a rule, read which rules may change in [${codeSpan(guide)}](${guide}).`;
+}
+
 /** The body every document shares: prose, project layout, sections and other paths. */
 function core(
   espalier: Espalier,
@@ -2290,19 +2212,21 @@ function core(
   espalierGuidance = true,
   filename = "AGENTS.MD",
   homes: ReadonlyMap<string, string> = new Map(),
+  guide: string | null = null,
 ): string[] {
   const blocks: string[] = [];
   const compact = compactPlacements(espalier, point, homes);
-  const documents: Documents = { below: stopAt, filename, current: point.path, homes, shown: { names: [], marks: new Set() }, compact };
+  const counted = countedIn(espalier, point);
+  const documents: Documents = { below: stopAt, filename, current: point.path, homes, shown: { names: [], marks: new Set() }, compact, counted };
 
   blocks.push(...directoryProse(espalier, point, documents));
   if (espalierGuidance && nested && point.at === "") {
     blocks.push(BOUNDARY, `## Architecture changes
 
-${architectureGuidance(espalier)}`);
+${architectureGuidance(espalier, guide)}`);
   }
 
-  const entries = point.node === null ? [] : mapEntries(espalier, point.node, point.at, stopAt, undefined, compact);
+  const entries = point.node === null ? [] : mapEntries(espalier, point.node, point.at, stopAt, undefined, compact, counted);
   const map = renderMap(espalier, point, entries);
   const closed = renderClosedSet(point);
 
@@ -2323,19 +2247,20 @@ ${architectureGuidance(espalier)}`);
     const description = folded.doc?.description == null ? "" : ` — ${folded.doc.description}`;
     const title = shownAt(espalier, point, folded.at);
     documents.shown.names.push(...title.segments);
-    blocks.push(`${"#".repeat(level)} ${codeSpan(`${title.text}/`)}${lockMark(documents.shown, directoryClosures(espalier, folded.at), directoryClosures(espalier, above(folded.at)))}${description}`, ...body);
+    blocks.push(`${"#".repeat(level)} ${codeSpan(`${title.text}/`)}${freezeMark(documents.shown, directoryFrozen(espalier, folded.at), directoryFrozen(espalier, above(folded.at)))}${description}`, ...body);
   }
   blocks.push(...renderOutside(outside, level));
   if (closed !== null) blocks.push(closed);
-  // The map's root line carries the document's own directory's lock.
-  for (const mark of changeMarks(directoryClosures(espalier, point.at), OPEN)) documents.shown.marks.add(mark);
+  // The map's root line carries the document's own directory's freeze.
+  for (const mark of changeMarks(directoryFrozen(espalier, point.at), false)) documents.shown.marks.add(mark);
   const legends = [
-    marksLegend(entries, directoryClosures(espalier, point.at), documents.shown.marks, espalier.layers !== undefined),
+    marksLegend(entries, directoryFrozen(espalier, point.at), documents.shown.marks),
     maskLegend([...entries.map((entry) => entry.segment), ...documents.shown.names], (segment) => {
       const entry = entries.find((each) => each.segment === segment);
       const example = entry?.example ?? quotedExamples(espalier).get(segment) ?? null;
       return { directory: entry === undefined ? segment.fileStem === undefined : entry.path.endsWith("/"), example };
     }),
+    rulesPointer(espalier, guide),
   ].filter((legend): legend is string => legend !== null);
   blocks.splice(legendAt, 0, ...legends);
   return blocks;
@@ -2352,6 +2277,8 @@ export function renderDocument(
   nested = false,
   espalierGuidance = true,
   filename = "AGENTS.MD",
+  /** The guide with the rules map, as a link from this document; null where there is none. */
+  guide: string | null = null,
 ): string {
   const prefix = point.at === "" ? "" : `${point.at}/`;
   const stopAt = points
@@ -2366,8 +2293,8 @@ export function renderDocument(
   const blocks = [
     marker(espalierRoot, point.at, point.doc?.sources),
     ...heading(name, point.path),
-    ...core(espalier, point, 2, named, outside, stopAt, nested, espalierGuidance, filename, homes),
+    ...core(espalier, point, 2, named, outside, stopAt, nested, espalierGuidance, filename, homes, guide),
   ];
-  if (espalierGuidance && point.at === "" && !nested) blocks.push(workingGuidance(espalier));
+  if (espalierGuidance && point.at === "" && !nested) blocks.push(workingGuidance(espalier, guide));
   return `${blocks.join("\n\n")}\n`;
 }

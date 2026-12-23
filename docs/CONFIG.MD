@@ -185,43 +185,45 @@ extends: "@scope/react-framework/espalier"
 
 Layers merge into one virtual rule tree while each module keeps its physical location on disk for ESM imports. Cross-layer `instanceOf` resolves against the merged tree.
 
-- **Matching virtual paths** merge monotonically on top of the base module (even when the base module is locked): `guidance` appends, `lint` runs for every contributing layer, and enforcement flags (`frozen`, `sealed`, `abstract`, `optional`, `minMatches`, `targets`, `aggregate`, `instanceOf`, `groups`) can only tighten (weakening fails with `layer_weakens_base`). Presentation and scaffolding exports (`description`, `template`, `fold`, `referenceImplementation`) inherit when omitted and override when explicitly exported.
-- **`locked` does not merge.** Each layer's locks are [its own](LOCKS.MD#across-layers). `locked = false` at a path a layer beneath locks is `layer_weakens_base`, even where it would lift only the overlay's own lock: it reads as unlocking the base, which it cannot do.
-- **New virtual paths** are allowed in a directory no base locks, patterns that overlap the base's included. In one a base locks, they are limited to what [Building on a locked base](#building-on-a-locked-base) lists.
+- **Matching virtual paths** merge monotonically on top of the base module, whatever it is set to: `guidance` appends, `lint` runs for every contributing layer, and enforcement flags (`abstract`, `optional`, `minMatches`, `targets`, `aggregate`, `instanceOf`, `groups`) can only tighten (weakening fails with `layer_weakens_base`). Presentation and scaffolding exports (`description`, `template`, `fold`, `referenceImplementation`) inherit when omitted and override when explicitly exported.
+- **`protection` does not merge.** Each layer answers by its own nearest statement, and the strictest answer holds. One that is looser than a base gives is `layer_weakens_base`. See [LOCKS.MD](LOCKS.MD#with-extends).
+- **New virtual paths** are limited to what [Building on a base](#building-on-a-base) lists.
 
-Generated documents from `espalier build` mark base-supplied directories as read-only using the `extends` label instead of linking into `node_modules/`. `espalier explain` names the layers each rule and directory module comes from. `espalier guard` writes marks strictly into the local espalier root, and cannot open what [a base closes](LOCKS.MD#what-a-base-closes).
+Generated documents from `espalier build` mark base-supplied directories as read-only using the `extends` label instead of linking into `node_modules/`. `espalier explain` names the layers each rule and directory module comes from. `espalier guard` writes marks strictly into the local espalier root, and cannot open what [a base froze](LOCKS.MD#with-extends).
 
-### Building on a locked base
+### Building on a base
 
-An unlocked base is a set of defaults: a project may replace a rule for a name, or follow it by writing `instanceOf`. A locked base is a set of rules a project may refine and never bypass: a name one of its contracts covers follows that contract without saying so. Neither asks for approval of the project's own modules. The compiler enforces the difference, so no base revision is needed to check it.
+A base is a set of rules a project refines and never replaces. A name one of its contracts admits follows that contract, and a rule that a project should be free to leave out is left out of the base. [`protection`](LOCKS.MD) in the base decides how much the project may add beside its rules. None of this asks for approval of the project's own modules: the compiler enforces it, so no revision is needed to check it.
 
-Whatever is locked, a module at a path the base declares merges with it. In a directory a base locks, an overlay may add a module at a new path only when it is one of these:
+A module at a path the base declares merges with it. At a new path, an overlay may always add one of these:
 
 | Added module | Why it bypasses nothing |
 |---|---|
-| an instance of a base's contract, [implicit](INSTANCES.MD#under-a-bases-lock) or declared with `instanceOf` | the contract still owns the path, and its checks run |
-| a module inside a declared directory instance | an instance cannot add to its contract, make a required file optional or drop a check |
+| an [instance](INSTANCES.MD) of a base's contract | the contract still owns the path, and its checks run |
+| a module inside a directory instance, for a path the contract declares | it adds to the contract's rule |
 | a group declaration | it owns no file |
 | the module of a [named level](INSTANCES.MD#directories-on-the-way), or of a directory on the way to a declaration | the contract still owns the directory |
-| a directory module, without `instanceOf`, for a directory the base has without one | the directory already exists; `abstract = true` there only tightens |
+| a directory module for a directory the base has without one | the directory already exists; `abstract = true` there only tightens |
 
-An ordinary contract and an abstract one are treated alike. Any other module is `locked_base_directory`, because it would accept a path the base does not, or take one from the rule that owns it: a name no contract of the base admits, or a new pattern, which may overlap the base's and is not one name that could follow it. A new constraint is refused too, unless it is inside one declared directory instance. It takes no path, but it is a rule for every member rather than a statement about one, so it is architecture and belongs in a layer.
+Where the base is open, it may also add rules of its own where the base is silent: a name no contract admits, a pattern that shares no name with one of the base's, a constraint, and, inside an instance, a module for a path the contract does not declare. Where the base is `"locked"` or `"frozen"`, each of those is `locked_base_directory`, because it would accept a path the base does not or add a rule to every member. A constraint inside one declared directory instance is a statement about that member, and is accepted.
 
-A module answers to every layer beneath its own, so one that any of them refuses is refused. One declaration merges with an existing module instead of adding one: the directory holding a `[segment](0..)` contract is [declared an instance](INSTANCES.MD#declaring-the-parent) by its own module, so an overlay may add that `instanceOf` where the base has none. Any other `instanceOf` added to or changed on a base's directory or rule is `layer_weakens_base`.
+An exception to a base's rule, `instanceOf = null` at a name one of its patterns admits, and a pattern that overlaps one of the base's, even a broader one, are refused whatever the base is set to: `locked_base_directory` in a protected place, `layer_weakens_base` in an open one.
 
-**Lock the last layer.** An unlocked base is there to be built on, and a locked one to be used. A package that offers both keeps its composable layers unlocked and locks the layer a project extends:
+A module answers to every layer beneath its own, so one that any of them refuses is refused. The directory holding a `[segment](0..)` contract is [declared an instance](INSTANCES.MD#declaring-the-parent) by its own module, so an overlay may add that `instanceOf` where the base has none. Any other `instanceOf` added to or changed on a base's directory or rule is `layer_weakens_base`.
+
+**Lock the last layer.** An open base is there to be built on, and a locked one to be used. A package that offers both keeps its composable layers open and locks the layer a project extends:
 
 ```text
-base (unlocked) → postgres-base (unlocked) → postgres (locked) → a project
+base (open) → postgres-base (open) → postgres (locked) → a project
 ```
 
-A project that needs more architecture, such as a test file in every endpoint or a check across all of `src/`, writes a layer of its own on `postgres-base` and locks that. The project itself fills the architecture in: it adds members, describes them, and may hold them to more. No layer has powers another lacks; only the locks beneath it differ.
+A project that needs more architecture, such as a test file in every endpoint or a check across all of `src/`, writes a layer of its own on `postgres-base` and locks that. The project itself fills the architecture in: it adds members, describes them, and may hold them to more. No layer has powers another lacks; only the settings beneath it differ.
 
-**A new version of a base may lock more.** Locking a directory, or adding a contract to a locked one, makes names the project already declares follow it. One that does not fit the contract then fails to compile, which is how the project learns of the new rule. The change that upgrades the base and mends the overlay can still be [checked against the revision before it](LOCKS.MD#reading-a-revision-after-a-base-upgrade).
+**A new version of a base may hold more.** A contract it adds makes names the project already declares follow it, and a directory it locks refuses rules the project added there. What does not fit then fails to compile, which is how the project learns of the new rule. The change that upgrades the base and mends the overlay can still be [checked against the revision before it](LOCKS.MD#reading-a-revision).
 
 Three things a base's lock does not do:
 
-- **It does not follow a copied template.** Rules copied into a project are the project's own and editable, so a lock there asks for authorization of every declaration.
+- **It does not follow a copied template.** Rules copied into a project are the project's own, and a lock there asks approval for changing them.
 - **It does not close a member list.** A base cannot stop a project from declaring members of an abstract contract. One that ships a fixed list writes each member as a named rule, with no pattern beside them.
 - **It does not reach `.espalierignore`.** A project can still put a path outside its espalier, whatever a base locks.
 
@@ -562,14 +564,12 @@ about the generated document's edit target.
 
 ### Architecture changes
 
-Whether an agent may change a part of the espalier on its own judgment, or
-needs explicit authorization first, is not configuration. It is declared in
-the espalier itself, with `locked` on the modules it covers; a lock on the
-root directory module covers everything. A lock in an [extended](#extends)
-base limits what an overlay may add instead. See [LOCKS.MD](LOCKS.MD).
-`build.guidanceMode` is rejected with migration guidance: `espalier migrate`
-removes it, and turns `fixed` into `locked = true` on the espalier root's
-`ESPALIER.mjs`.
+Whether an agent may change a rule on its own judgment or needs approval first
+is not configuration. The espalier says so itself, with
+[`protection`](LOCKS.MD) on the modules it covers; on the root directory module
+it covers everything. `build.guidanceMode` is rejected with migration guidance:
+`espalier migrate` removes it, and turns `fixed` into `protection = "locked"` on
+the espalier root's `ESPALIER.mjs`.
 
 ### Ownership
 

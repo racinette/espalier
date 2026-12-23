@@ -19,113 +19,133 @@ place is a list that stops matching the modules.
 ## Project layout
 
     src/
-    ├─ adopt.ts           the adopt command (instance of [module].ts)
+    ├─ adopt.ts              the adopt command (instance of [module].ts)
     │
-    ├─ api.ts             the programmatic surface (instance of [module].ts)
+    ├─ api.ts                the programmatic surface (instance of [module].ts)
     │
-    ├─ artifacts.ts       the target-neutral generated artifact model (instance
-    │                     of [module].ts)
+    ├─ artifacts.ts          the target-neutral generated artifact model
+    │                        (instance of [module].ts)
     │
-    ├─ build.ts           the build command (instance of [module].ts)
+    ├─ build.ts              the build command (instance of [module].ts)
     │
-    ├─ children.ts        finding where one espalier's authority ends (instance
-    │                     of [module].ts)
+    ├─ children.ts           finding where one espalier's authority ends
+    │                        (instance of [module].ts)
     │
-    ├─ cli.ts             argument parsing and dispatch (instance of
-    │                     [module].ts)
+    ├─ cli.ts                argument parsing and dispatch (instance of
+    │                        [module].ts)
     │
-    ├─ compile.ts         reading the espalier tree into a matcher (instance of
-    │                     [module].ts)
+    ├─ compile.ts            reading the espalier tree into a matcher (instance
+    │                        of [module].ts)
     │
-    ├─ config.ts          finding and validating the configuration (instance of
-    │                     [module].ts)
+    ├─ config.ts             finding and validating the configuration (instance
+    │                        of [module].ts)
     │
-    ├─ context.ts         the lint context handed to rules (instance of
-    │                     [module].ts)
+    ├─ context.ts            the lint context handed to rules (instance of
+    │                        [module].ts)
     │
-    ├─ create.ts          the create command (instance of [module].ts)
+    ├─ create.ts             the create command (instance of [module].ts)
     │
-    ├─ errors.ts          operational failures (instance of [module].ts)
+    ├─ errors.ts             operational failures (instance of [module].ts)
     │
-    ├─ examples.ts        the examples command (instance of [module].ts)
+    ├─ examples.ts           the examples command (instance of [module].ts)
     │
-    ├─ execution.ts       addon lifecycle and isolated lint invocations
-    │                     (instance of [module].ts)
+    ├─ execution.ts          addon lifecycle and isolated lint invocations
+    │                        (instance of [module].ts)
     │
-    ├─ explain.ts         the explain command (instance of [module].ts)
+    ├─ explain.ts            the explain command (instance of [module].ts)
     │
-    ├─ explainText.ts     the human layout for explain (instance of [module].ts)
+    ├─ explainText.ts        the human layout for explain (instance of
+    │                        [module].ts)
     │
-    ├─ files.ts           walking the repository (instance of [module].ts)
+    ├─ files.ts              walking the repository (instance of [module].ts)
     │
-    ├─ git.ts             reading a base revision from git (instance of
-    │                     [module].ts)
+    ├─ git.ts                reading a base revision from git (instance of
+    │                        [module].ts)
     │
-    ├─ guard.ts           the guard command (instance of [module].ts)
+    ├─ guard.ts              the guard command (instance of [module].ts)
     │
-    ├─ guardMarks.ts      the marks a guard leaves in espalier modules (instance
-    │                     of [module].ts)
+    ├─ guardMarks.ts         the marks a guard leaves in espalier modules
+    │                        (instance of [module].ts)
     │
-    ├─ help.ts            the help command (instance of [module].ts)
+    ├─ help.ts               the help command (instance of [module].ts)
     │
-    ├─ ignore.ts          gitignore-syntax matching (instance of [module].ts)
+    ├─ ignore.ts             gitignore-syntax matching (instance of [module].ts)
     │
-    ├─ implementation.ts  fresh rule implementations (instance of [module].ts)
+    ├─ implementation.ts     fresh rule implementations (instance of
+    │                        [module].ts)
     │
-    ├─ init.ts            the init command (instance of [module].ts)
+    ├─ init.ts               the init command (instance of [module].ts)
     │
-    ├─ layers.ts          what an overlay may add under a base's lock (instance
-    │                     of [module].ts)
+    ├─ layers.ts             whether a module added to an espalier leaves its
+    │                        rules holding (instance of [module].ts)
     │
-    ├─ lint.ts            the lint command (instance of [module].ts)
+    ├─ lint.ts               the lint command (instance of [module].ts)
     │
-    ├─ linter.ts          contextual typing helpers for rule linters (instance
-    │                     of [module].ts)
+    ├─ linter.ts             contextual typing helpers for rule linters
+    │                        (instance of [module].ts)
     │
-    ├─ locks.ts           checking a change against a base revision's locks,
-    │                     frozen files and seals (instance of [module].ts)
+    ├─ locks.ts              checking a change against a base revision's locks
+    │                        and frozen files (instance of [module].ts)
     │
-    ├─ match.ts           ownership, requiredness, and the deepest recognized
-    │                     node (instance of [module].ts)
+    ├─ match.ts              ownership, requiredness, and the deepest recognized
+    │                        node (instance of [module].ts)
     │
-    ├─ migrate.ts         the migrate command (instance of [module].ts)
+    ├─ migrate.ts            the migrate command (instance of [module].ts)
     │
-    ├─ nested.ts          running the espaliers below this one (instance of
-    │                     [module].ts)
+    ├─ migrateProtection.ts  the part of `migrate` that asks the compiler
+    │                        (instance of [module].ts)
     │
-    ├─ output.ts          formats and destinations (instance of [module].ts)
+    ├─ nested.ts             running the espaliers below this one (instance of
+    │                        [module].ts)
     │
-    ├─ pattern.ts         path segments and what they match (instance of
-    │                     [module].ts)
+    ├─ output.ts             formats and destinations (instance of [module].ts)
     │
-    ├─ render.ts          turning the espalier into documentation (instance of
-    │                     [module].ts)
+    ├─ pattern.ts            path segments and what they match (instance of
+    │                        [module].ts)
     │
-    ├─ repository.ts      what lint and explain both work from (instance of
-    │                     [module].ts)
+    ├─ protection.ts         which `protection` applies to a module, a directory
+    │                        or a file (instance of [module].ts)
     │
-    ├─ suppression.ts     ignoring a warning at the site (instance of
-    │                     [module].ts)
+    ├─ render.ts             turning the espalier into documentation (instance
+    │                        of [module].ts)
     │
-    ├─ targets.ts         constraint target selection (instance of [module].ts)
+    ├─ repository.ts         what lint and explain both work from (instance of
+    │                        [module].ts)
     │
-    ├─ template.ts        file-creation template definitions (instance of
-    │                     [module].ts)
+    ├─ rulesMap.ts           the map of which rules may change, and the guide
+    │                        that carries it (instance of [module].ts)
     │
-    ├─ unguard.ts         the unguard command (instance of [module].ts)
+    ├─ suppression.ts        ignoring a warning at the site (instance of
+    │                        [module].ts)
     │
-    ├─ version.ts         the running package version (instance of [module].ts)
+    ├─ targets.ts            constraint target selection (instance of
+    │                        [module].ts)
     │
-    ├─ visibility.ts      filesystem visibility from external ignore files
-    │                     (instance of [module].ts)
+    ├─ template.ts           file-creation template definitions (instance of
+    │                        [module].ts)
     │
-    ├─ worker.ts          the lint worker entry point (instance of [module].ts)
+    ├─ unguard.ts            the unguard command (instance of [module].ts)
     │
-    ├─ workers.ts         the bounded lint worker pool (instance of [module].ts)
+    ├─ upgrade.ts            reading an espalier written before `protection`
+    │                        (instance of [module].ts)
     │
-    └─ [module].ts 📋 0+  an implementation module
+    ├─ version.ts            the running package version (instance of
+    │                        [module].ts)
+    │
+    ├─ visibility.ts         filesystem visibility from external ignore files
+    │                        (instance of [module].ts)
+    │
+    ├─ worker.ts             the lint worker entry point (instance of
+    │                        [module].ts)
+    │
+    ├─ workers.ts            the bounded lint worker pool (instance of
+    │                        [module].ts)
+    │
+    └─ [module].ts 📋 0+     an implementation module
 
 📋 marks an abstract contract: every match must be declared in the espalier, and an undeclared one is reported. A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
+
+Before changing a rule, read which rules may change in [`../espalier/AGENTS.MD`](../espalier/AGENTS.MD).
 
 ## `[module].ts` — an implementation module
 
@@ -345,9 +365,9 @@ so a line-ending conversion is never reported as an edit.
 
 ### `guard.ts` — the guard command
 
-Closes parts of a repository for one piece of work by writing `locked`,
-`frozen` and `sealed` exports, and the declarations an opening needs, into
-the espalier. It resolves each target to the one module that speaks for exactly
+Closes parts of a repository for one piece of work by writing `protection`
+exports, and the declarations an opening needs, into the espalier.
+It resolves each target to the one module that speaks for exactly
 what the target names, plans every write before making one, and compiles the
 written espalier before reporting success, taking the guard back if it does
 not. Every edit goes through `guardMarks.ts`, never around it, so `unguard`
@@ -406,18 +426,18 @@ with `migrate`, so its sentinel and `skip` conditions are one rule for both
 commands (`docs/AUTHORING.MD`). It neither loads a repository nor imports rule
 modules. The command is specified in `docs/cli/init/README.MD`.
 
-### `layers.ts` — what an overlay may add under a base's lock
+### `layers.ts` — whether a module added to an espalier leaves its rules holding
 
-Answers one question for `compile.ts`: whether a module an overlay adds
-where a layer beneath it locks belongs to one of the base's contracts.
-`adoptOverlay` is the only place that decides it. A name a contract covers is
-given the `instanceOf` its module left out, so every later pass sees a declared
-instance and none has a case for an implicit one. The base's own compiled tree
-answers what would own a path, through `match.ts`'s `selectChild`, so this
-agrees with ownership without matching again. Whether an instance is valid is
-not decided here: planning and composing instances refuse a wrong one alike,
-however it was declared. An espalier without `extends` never reaches this
-module.
+Answers one question about an espalier and a module added to it: whether every
+rule there still holds as before, the module is a rule of its own, or it takes
+something away from a rule. `classifier` is the only place that decides it, so
+what a base's lock refuses and what a project's own lock asks approval for
+cannot drift apart. The espalier's compiled tree answers what would own a path,
+through `match.ts`'s `selectChild`, so this agrees with ownership without
+matching again. Which names are members of which pattern is not decided here:
+`compile.ts` makes a name an instance where instances are composed, and refuses
+a wrong one, declared or not. `checkOverlay` turns the answers into refusals
+for an espalier that extends another.
 
 ### `lint.ts` — the lint command
 
@@ -443,18 +463,18 @@ Exports identity helpers and the context types they apply.
 Plain lint functions remain valid; typing helpers must not introduce a second
 runtime protocol.
 
-### `locks.ts` — checking a change against a base revision's locks, frozen files and seals
+### `locks.ts` — checking a change against a base revision's locks and frozen files
 
 Judges a change against a base revision: the espalier by the locks in force
 there, so a change cannot unlock what it edits, and the files by what was
-frozen and sealed there. `docs/LOCKS.MD` "Checking against a base revision" is the
+frozen there. `docs/LOCKS.MD` "Checking against a base revision" is the
 specification. The base is opened as a repository of its own from a temporary
-copy, so ownership, freezing and sealing are answered by the same code as
+copy, so ownership and freezing are answered by the same code as
 everywhere else; nothing here re-derives them. Of an espalier that extends another,
 only the project's own layer is compared, by the project's own locks, never the
 merged tree: an edit to a base is its developer's, whichever way `extends`
 reaches it, and is not a project's to report. The revision is still read with
-its bases, whose freezes and seals hold the project's files. Files on both sides
+its bases, whose freezes hold the project's files. Files on both sides
 are classified by the base revision's espalier, since that is what a change is
 judged by. A module is compared together with every
 repository file it imports, read with `es-module-lexer`, never with patterns
@@ -480,15 +500,27 @@ check gets only the captures its own declaration names.
 ### `migrate.ts` — the migrate command
 
 The one command that must read a configuration holding removed settings, so it
-never calls `loadConfig` or opens a repository. It edits the configuration and
-rule sources as text, which keeps comments and key order, and never imports
-authored code or compiles the espalier. Within each project, every check on
+never opens a repository. It edits the configuration and rule sources as text,
+which keeps comments and key order, and imports no authored code. The one part
+that has to compile the espalier is `migrateProtection.ts`. Within each project, every check on
 what it rewrites runs before the first write, so a refusal leaves that
 project's files untouched. `--dry-run` takes the same path as a real run and
 differs only at the write calls, and discovers children from the planned
 `.espalierignore`. The dry-run notice comes from `cli.ts` once per
 invocation, never from here, because this function recurses into every child.
 What it rewrites and refuses is specified in `docs/cli/migrate/README.MD`.
+
+### `migrateProtection.ts` — the part of `migrate` that asks the compiler
+
+Rewrites the exports `protection` replaced, and writes `instanceOf = null` where
+a name was a rule of its own. What a module says now is `upgrade.ts`'s to
+decide, from an espalier compiled as it was written; this file only turns the
+answer into source text and into words for a person. It compiles a temporary
+copy holding the changes planned so far and writes nothing itself: `migrate.ts`
+writes, once every project check has passed. A source is edited by the
+positions the parser gives, never by a pattern over the text, and what cannot
+be rewritten that way is left and reported. Specified in
+`docs/cli/migrate/README.MD`.
 
 ### `nested.ts` — running the espaliers below this one
 
@@ -538,6 +570,16 @@ relies on compilation having proven that every segment splits one way
 a placeholder keys with a NUL, so a literal bracketed name never shares a node
 with a capture.
 
+### `protection.ts` — which `protection` applies to a module, a directory or a file
+
+Holds the one order in which modules speak for a place, and the one answer read
+from it: `settle` for the setting, `refusesFile` for whether a file may be
+added. The rule side reads the order along authored paths, here; the file side
+reads it along repository paths, in `match.ts`, which resolves them, and both
+hand it to the same two functions. Layers are never merged first: each answers
+by its own statements and the strictest answer holds. Specified in
+`docs/LOCKS.MD`, with the reasons in `design/PROTECTION.MD`.
+
 ### `render.ts` — turning the espalier into documentation
 
 Generated documents state each piece of guidance once. Text an
@@ -575,6 +617,14 @@ is always decided by the espalier above it, not by the config. Nothing
 below it reaches back up, and a change that would need it to is a change to
 think about twice.
 
+### `rulesMap.ts` — the map of which rules may change, and the guide that carries it
+
+Two things: the map, drawn from the settled `protection` of the project's own layer
+and from which layers hold a place, and the text of the guide at the espalier's
+root with that map in it. `init`, `migrate` and `build` all take the guide's text
+from here, so none of them undoes what another wrote. Nothing here writes a file.
+Specified in `docs/LOCKS.MD` "The rules map" and `docs/cli/build/README.MD`.
+
 ### `suppression.ts` — ignoring a warning at the site
 
 Finds the ignore markers in the governed files `lint` already holds in its
@@ -611,6 +661,18 @@ Takes back the guard in place by reading the espalier's files, never by
 compiling them, so a guard comes back out of an espalier that no longer
 compiles. Every module is restored in memory first; one edited since the guard
 is refused before anything is written. Specified in `docs/cli/unguard/README.MD`.
+
+### `upgrade.ts` — reading an espalier written before `protection`
+
+Holds the one table from the exports `protection` replaced to what they say now,
+and what counted as an exception without saying so. `compile.ts` hands it each
+module it reads when asked to, and takes the translated settings back; so
+`lint --base`, which reads a revision this way, and `migrate`, which rewrites
+modules by what was found, follow the same table. A layer is judged by itself,
+since a base may be upgraded before or after the project that extends it.
+Whether a lock, a freeze or a seal covered a module is asked along the order
+`protection.ts` gives today. Rewriting source text is `migrate.ts`'s, never
+done here. Specified in `docs/cli/migrate/README.MD` "`protection`".
 
 ### `version.ts` — the running package version
 

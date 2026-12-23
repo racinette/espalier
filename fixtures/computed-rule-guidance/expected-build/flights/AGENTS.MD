@@ -6,14 +6,16 @@ Local directory guidance (locked).
 
 ## Project layout
 
-    flights/ 🔒
+    flights/
     ├─ search.ts       flight search (locked) (instance of [module].ts)
     │
     ├─ flights.json    flight manifest
     │
     └─ [module].ts 0+  shared operation (locked)
 
-🔒 marks where a lock begins: what it follows is locked, and so is everything under it; changing what a locked module declares in the espalier needs explicit authorization (`espalier help locks`). A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
+A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
+
+Before changing a rule, ask `espalier explain <path>` whether it is locked.
 
 ## `flights.json` — flight manifest
 
@@ -50,7 +52,7 @@ These paths are part of the repository but serve specific purposes outside the p
 
 | Paths | Purpose |
 | --- | --- |
-| `AGENTS.MD` | Generated repository guidance; edits here will be overwritten. Modify [`ESPALIER.mjs`](../espalier/flights/ESPALIER.mjs) to change this document's persistent guidance. |
+| `AGENTS.MD` | Generated repository guidance; edits here will be overwritten. Modify [`ESPALIER.mjs`](../espalier/flights/ESPALIER.mjs) to change this document's persistent guidance; it is locked, so that needs approval. |
 
 Every path under flights/ must fit the project layout or a documented
 repository-specific purpose.

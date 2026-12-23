@@ -11,6 +11,8 @@ G19 stripe instance guidance.
     clients/stripe/
     └─ client.ts  the Stripe client
 
+Before changing a rule, ask `espalier explain <path>` whether it is locked.
+
 ## `client.ts` — the Stripe client
 
 Inherits `clients/[provider]/client.ts`, whose guidance in `../AGENTS.MD` applies here.

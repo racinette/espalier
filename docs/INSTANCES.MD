@@ -13,15 +13,18 @@ declared as an instance.
 
 ## Declaring a file
 
-Write a module at the file's own name, beside the contract, and name the
-contract in `instanceOf`:
+Write a module at the file's own name, beside the contract:
 
 ```js
 // espalier/clients/stripe.ts.mjs
-export const instanceOf = "[provider].ts.mjs";
 export const description = "the Stripe client";
 export const guidance = `Uses payment intents, never charges.`;
 ```
+
+A name that a pattern beside it admits is a member of that pattern, so the
+module need not say it. `export const instanceOf = "[provider].ts.mjs"` says the
+same out loud and changes nothing. [Members and
+exceptions](#members-and-exceptions) has the few cases that need it.
 
 A file named by back-references can be declared the same way. Each
 feature's entry file, named after its feature, joins the feature's modules:
@@ -41,34 +44,66 @@ directory named by a back-reference cannot be declared an instance.
 
 `description` and `guidance` are what a declaration usually carries, and like
 every rule export they are optional: a declaration may exist only to
-[freeze or seal](LOCKS.MD) one member. `lint` is optional too, and adds to the
+[freeze](LOCKS.MD#frozen-files) one member. `lint` is optional too, and adds to the
 inherited check rather than replacing it. The contract's `template` creates the file
 unless the instance supplies its own.
 
 ## Declaring a directory
 
-Write `ESPALIER.mjs` in a directory of the instance's name and name the
-contract in `instanceOf`:
+Write `ESPALIER.mjs` in a directory of the instance's name:
 
 ```js
 // espalier/app/about/ESPALIER.mjs
-export const instanceOf = "../[route]";
 export const description = "the about page";
 export const guidance = `Company history and the team. No marketing copy.`;
 ```
 
 The directory inherits every file the contract declares. It may add guidance
 to an inherited file by declaring that file too, and may make an optional
-inherited file required, but it cannot add files the contract does not
-declare, make a required file optional, or remove a check.
+inherited file required. It cannot make a required file optional or remove a
+check. It may declare files of its own for paths the contract is silent on, such
+as `packages/api/src/[file].ts` where the contract fixes only
+`packages/[package]/package.json`. Such a module is a new rule, so it needs
+approval where the contract is [locked](LOCKS.MD#what-locked-means), and it may
+not take a name from one of the contract's.
 
-Both forms are checked at compile time: the contract must be a sibling pattern
-that admits the name. [MATCHING.MD](MATCHING.MD#named-instances) has the
+A directory needs no module of its own to be an instance: `app/about/page.tsx.mjs`
+alone makes `app/about/` one.
+
+Where `instanceOf` is written, the contract must be a sibling pattern that admits
+the name, or compilation fails with `invalid_instance`. [MATCHING.MD](MATCHING.MD#named-instances) has the
 composition and requiredness rules in full.
 
-Where a project [extends](CONFIG.MD#extends) a base that locks the directory,
-both are instances without `instanceOf`; see
-[Under a base's lock](#under-a-bases-lock).
+## Members and exceptions
+
+A static name beside a pattern that admits it is one of two things. By default it
+is a member, and the pattern's guidance and checks apply. A rule that is meant to
+be separate says so:
+
+```js
+// espalier/tests/coverage.test.mjs.mjs, beside [name].test.mjs.mjs
+export const instanceOf = null;
+export const guidance = "Checks the coverage report, so it runs after the others.";
+```
+
+It is then a rule of its own: nothing of the pattern applies to it, its
+[`protection`](LOCKS.MD) included. `instanceOf = null` where no pattern admits
+the name is `invalid_instance`, so a stale one does not linger. A directory is an
+exception as a whole, by its `ESPALIER.mjs`. Under a
+[base](CONFIG.MD#building-on-a-base) no exception to the base's rules is
+accepted.
+
+Where several patterns admit the name, the member's contract is the one that
+would own it. Two patterns are never members of each other: the narrower one
+owns the names both admit, and needs no `instanceOf = null`.
+
+Beneath a [recursive contract](#declaring-an-instance-at-depth), the instance
+is the deepest directory on the path in which the contract declares the rule
+found beneath it. One above it is a [named level](#directories-on-the-way).
+Three declarations need `instanceOf` written, because without it they mean
+something else: a [group](#declaring-a-group), whose module is a pattern; a
+[child that leads back](#through-a-child-that-leads-back); and the
+[directory that holds](#declaring-the-parent) a `[segment](0..)` contract.
 
 ## What a declaration changes
 
@@ -151,8 +186,8 @@ the contract's required files in it: an absent one is
 `missing_required_file`. `optional = true` lets the whole instance be absent;
 once it exists, its required files are required. It may restate the
 contract's files, as a [declared directory](#declaring-a-directory) does, to
-add guidance or a check, or to make an optional file required. It cannot add
-a file the contract does not declare, make a required file optional, or
+add guidance or a check, or to make an optional file required, and may declare
+files the contract is silent on. It cannot make a required file optional or
 remove a check; each is `invalid_instance`. The contract's checks run, then
 its own, and its files stay in the contract's collections.
 
@@ -179,16 +214,15 @@ one of three things, decided by what the rule tree holds beneath it:
 
 | It is | When | Meaning |
 |---|---|---|
-| a declared instance | its directory module exports `instanceOf` | above |
-| independent | it has no `instanceOf`, and a structural rule module beneath it belongs to no declared instance | a static directory that owns its subtree and wins its name from the contract |
-| a named level | it has no `instanceOf`, and every structural rule module beneath it belongs to a declared instance | a step of the contract: the contract still owns the repository directory |
+| a declared instance | its directory module names the contract with `instanceOf`, or it is the deepest level on the path of a structural rule module | above |
+| independent | its directory module says `instanceOf = null` | a static directory that owns its subtree and wins its name from the contract |
+| a named level | neither, and it is on the way to a declared instance or has a directory module | a step of the contract: the contract still owns the repository directory |
 
 Only structural rule modules decide this, since only they own files. A
 constraint beneath a named level, such as
 `routes/markets/[...path]/no-fetch.ts.mjs`, leaves it a named level, and runs
-on the files the contract owns there. A directory that would be both
-independent and a named level, because it holds a structural rule module of
-its own beside a declared instance, is `invalid_instance`: it would shadow the
+on the files the contract owns there. An independent directory that holds a
+declared instance of the contract is `invalid_instance`: it would shadow the
 contract its child names.
 
 A **named level** is a level of the contract that the rule tree names
@@ -197,7 +231,7 @@ without declaring it an instance: it is a
 contract's files occupy it, and an undeclared instance after. It needs no
 module. It may have a directory module without `instanceOf`, which states
 things about that one repository directory: `description` and `guidance`, and
-`locked`, `frozen`, `sealed` and `fold`. Such a module declares no
+`protection` and `fold`. Such a module declares no
 membership. The directory is not required, and under an abstract contract an
 occupied one is still undeclared. `optional` or `abstract` on it is
 `malformed_node_description`. Its document, when it has one, opens by calling
@@ -258,7 +292,7 @@ The child at its real path is one of two things:
 | It is | When | Meaning |
 |---|---|---|
 | a declared instance of the child | its directory module exports `instanceOf` naming the child by its own segment, such as `"@[slot]"` | required, as any declared directory is, with the child's required files; `optional = true` lets it be absent. It may restate the child's files, and under `{name}(0..)` the contract's leaves at its level, by the rules of a declared instance |
-| on the way | it has no `instanceOf` | transparent: what it names is the directories beneath it, and its directory module may carry `description`, `guidance`, `locked`, `frozen`, `sealed` and `fold` about that one directory |
+| on the way | it has no `instanceOf` | transparent: what it names is the directories beneath it, and its directory module may carry `description`, `guidance`, `protection` and `fold` about that one directory |
 
 Each of these is `invalid_instance`:
 
@@ -354,7 +388,7 @@ declare it with `export const instanceOf = "[segment](0..)";` in `espalier/app/E
 `espalier create` refuses the parent, and a file the contract owns in it, as
 `invalid_create_target`, naming the same.
 
-A freeze or seal keeps its order in a declared parent: for the files the
+`protection` keeps its order in a declared parent: for the files the
 contract owns there the contract's directory module speaks before the
 parent's, and it never reaches the parent's own; see
 [LOCKS.MD](LOCKS.MD#beneath-a-recursive-directory).
@@ -424,10 +458,9 @@ by the rule's `lint` and the grouping's `lint` as before. What it adds:
 - Requiredness. A declared group must have at least one file in every
   directory the rule reaches, or `lint` reports `missing_required_group` on
   that directory. `optional = true` relaxes that.
-- Freezing and sealing. `frozen = true` keeps the group's existing files as
-  they are, such as a released migration set, while other groups stay
-  editable; `sealed = true` lets no file join or leave the group. Declared
-  groups that could share a file must agree on `frozen`. See
+- `protection = "frozen"`, which keeps a finished group as it is, such as a
+  released migration set: its files do not change, and none joins or leaves.
+  Declared groups that could share a file must agree. See
   [LOCKS.MD](LOCKS.MD#frozen-files).
 
 `template` and `referenceImplementation` describe one file and stay on the
@@ -484,18 +517,18 @@ inherits:
 ```js
 // espalier/features/[feature]/steps/[num=0000]_[t=a+].sql.mjs
 export const groups = { step: { by: ["num"], guidance: "A step migrates one thing." } };
-export const frozen = true;
+export const protection = "frozen";
 ```
 
 ```js
-// espalier/features/checkout/ESPALIER.mjs
-export const instanceOf = "../[feature]";
+// espalier/features/checkout/ESPALIER.mjs: an instance of [feature]/
+export const description = "the checkout";
 ```
 
 ```js
 // espalier/features/checkout/steps/0001_[t=a+].sql.mjs
 export const instanceOf = "[num=0000]_[t=a+].sql.mjs";
-export const frozen = false;
+export const protection = "open";
 export const guidance = "Checkout's first step is being rewritten.";
 ```
 
@@ -510,7 +543,7 @@ The contract and an instance may both declare one group, such as a step
 contract's, as a declared file adds to its contract: both checks run, each
 guidance is stated in its own document, and the group is required once when
 either requires it. The instance's is the more specific statement, so it
-decides `frozen` and `sealed`, and `explain` names it as the file's declared
+decides `protection`, and `explain` names it as the file's declared
 group.
 
 ### Adding to an inherited grouping
@@ -525,11 +558,10 @@ export const groups = {
 };
 ```
 
-Such a grouping may set `abstract` or `sealed` to `true`, add `guidance`,
+Such a grouping may set `abstract` to `true`, add `guidance`,
 which is stated after the inherited grouping's, and add a `lint`, which runs
 beside the inherited one. It never replaces or loosens what the contract
-promises every instance: a `description`, `abstract = false` or
-`sealed = false` is `module_invalid_export`, and a grouping with an inherited
+promises every instance: a `description` or `abstract = false` is `module_invalid_export`, and a grouping with an inherited
 grouping's name and its own `by` is `invalid_instance`. A grouping with
 another name is the instance's own. Without `by` outside a restated rule, or
 naming no inherited grouping, it is refused. Groups the instance declares
@@ -562,47 +594,3 @@ declare it by.
 In generated guidance an abstract grouping's closing note says every group is
 declared and an undeclared one is reported. With no groups declared yet, the
 grouping says so. See [the build reference](cli/build/README.MD#groupings).
-
-## Under a base's lock
-
-In a directory a base [locks](CONFIG.MD#building-on-a-locked-base), a file or
-directory an overlay names, at a path the base does not declare, is an
-instance of the base's contract that would own it, as if its module exported
-that `instanceOf`:
-
-```js
-// the base: espalier/src/[name].js.mjs, in a locked src/
-export const guidance = "Starts with a comment.";
-
-// the project: espalier/src/cat.js.mjs
-export const description = "the cat"; // an instance of [name].js
-```
-
-Everything said of a declared instance holds for it: it is required unless
-`optional = true`, it satisfies an abstract contract, it cannot add to its
-contract, and `explain` and generated guidance name the contract. Writing
-`instanceOf` is allowed and changes nothing; naming a contract that would not
-own the path is `invalid_instance`, as anywhere.
-
-A directory needs no module of its own to be one. `src/Vault/main.tolk.mjs`
-alone makes `src/Vault/` an instance of `[contract@Pascal]/`, so deleting
-`Vault/ESPALIER.mjs` and leaving that file takes nothing from the contract. A
-file inside that a pattern of the contract covers follows that pattern the
-same way.
-
-Beneath a [recursive contract](#declaring-an-instance-at-depth), the instance
-is the deepest directory on the path in which the contract declares the rule
-found beneath it. One above it is a [named level](#directories-on-the-way),
-which the contract already owns. Three declarations still need `instanceOf`,
-because without it they mean something else: a [group](#declaring-a-group),
-whose module is a pattern; a [child that leads
-back](#through-a-child-that-leads-back); and the
-[directory that holds](#declaring-the-parent) a `[segment](0..)` contract.
-
-In a directory no base locks, nothing is implicit. A static name without
-`instanceOf` is a rule of the project's own and wins its name from the base's
-contract, as within one espalier. The lock is the difference because it is the
-base's statement that its rules may not be replaced, and under it the module
-has only one permitted reading. Within one espalier `instanceOf` stays
-explicit whatever is locked: its author writes both rules, and may mean
-either.

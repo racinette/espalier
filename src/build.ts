@@ -17,9 +17,9 @@ import {
   type ArtifactTarget,
   type GeneratedArtifact,
 } from "./artifacts.js";
-import { fail } from "./errors.js";
-import { directoryLock } from "./compile.js";
-import { IGNORE_FILENAME } from "./config.js";
+import { fail, OperationalError } from "./errors.js";
+import { directorySpeakers, settle } from "./protection.js";
+import { IGNORE_FILENAME, type Config } from "./config.js";
 import { collectCandidates, PROVENANCE } from "./files.js";
 import { ignores, type IgnoreRule } from "./ignore.js";
 import type { Reporter } from "./output.js";
@@ -34,7 +34,8 @@ import {
   type Outside,
   type Placement,
 } from "./render.js";
-import { isDelegated, open, type Repository } from "./repository.js";
+import { compileConfig, isDelegated, open, type Repository } from "./repository.js";
+import { guidePath, guidePredatesMap, guideWith, rulesMap } from "./rulesMap.js";
 
 export interface BuildOptions {
   cwd: string;
@@ -75,6 +76,8 @@ interface Plan {
   planned: Map<string, GeneratedArtifact>;
   existing: Map<string, string>;
   orphans: string[];
+  /** The guide at the espalier's root with its rules map, and what is there now; null where `skip` leaves no place for one. */
+  guide: { path: string; contents: string; found: string | null } | null;
 }
 
 /**
@@ -91,7 +94,7 @@ export async function build(options: BuildOptions, reporter: Reporter): Promise<
     where: Repository,
     into: Reporter,
   ): Promise<number> => {
-    plans.push(planFor(where, options, into));
+    plans.push(planFor(where, options, into, await planGuide(where)));
 
     // A child that cannot be planned is reported and the walk carries on, so a
     // run that writes nothing still names all of what is wrong.
@@ -105,7 +108,7 @@ export async function build(options: BuildOptions, reporter: Reporter): Promise<
   };
 
   const failed = await collect(repository, reporter);
-  const files = plans.reduce((count, entry) => count + entry.planned.size, 0);
+  const files = plans.reduce((count, entry) => count + entry.planned.size + (entry.guide === null ? 0 : 1), 0);
 
   if (options.check) {
     // Nothing durable is produced either way, so a failure elsewhere is no
@@ -223,13 +226,10 @@ function generatedReason(repository: Repository, point: Placement): string {
   }
 
   if (point.doc === null || point.doc.implicit === true) {
-    // Under a base's lock a module may still describe a directory; under the
-    // project's own, creating one needs authorization.
-    const project = repository.espalier.layers?.at(-1);
-    if (project !== undefined && directoryLock(project.nodes, point.at).locked) return fixed;
     return `${fixed} Create [\`${filename}\`](${href}) to add persistent guidance to this document.`;
   }
-  return `${fixed} Modify [\`${filename}\`](${href}) to change this document's persistent guidance.`;
+  const locked = settle([repository.espalier.layers.at(-1)!], directorySpeakers(repository.espalier, point.at)).protection !== "open";
+  return `${fixed} Modify [\`${filename}\`](${href}) to change this document's persistent guidance${locked ? "; it is locked, so that needs approval" : ""}.`;
 }
 
 function outsideAt(
@@ -291,10 +291,42 @@ function outsideAt(
   return found;
 }
 
+/**
+ * The guide at the espalier's root with its rules map. An espalier whose guide
+ * predates the map was not migrated: a name beside a pattern was a rule of its
+ * own when it was written, and writing the guide would remove what shows that,
+ * so such a build is refused. docs/cli/build/README.MD "The rules map".
+ */
+async function planGuide({ config, espalier }: Repository): Promise<Plan["guide"]> {
+  const at = guidePath(config);
+  if (at === null) return null;
+  const found = read(path.join(config.root, at));
+  if (guidePredatesMap(found)) {
+    const silent = await silentExceptions(config);
+    if (silent.length > 0) {
+      fail("not_migrated", `${at} is from a release in which a name beside a pattern was a rule of its own, and ${silent.join(", ")} ${silent.length === 1 ? "is one that does" : "are ones that do"} not say so; run espalier migrate first, which writes instanceOf = null there`, { modules: silent });
+    }
+  }
+  return { path: at, contents: guideWith(rulesMap(espalier, config.espalierRoot), found, at), found };
+}
+
+/** The project's own names that were rules of their own beside a pattern, read as an older release read them. */
+async function silentExceptions(config: Config): Promise<string[]> {
+  try {
+    const { upgrade } = await compileConfig(config, { upgrading: { unmarked: "old" } });
+    return upgrade!.exceptions.filter(({ overBase }) => !overBase).map(({ module }) => module);
+  } catch (cause) {
+    // It reads as this release writes it, which got it here, and not otherwise.
+    if (!(cause instanceof OperationalError)) throw cause;
+    return [];
+  }
+}
+
 function planFor(
   repository: Repository,
   options: BuildOptions,
   reporter: Reporter,
+  guide: Plan["guide"],
 ): Plan {
   const { root, build: settings } = repository.config;
   const nested = isDelegated(root);
@@ -330,6 +362,7 @@ function planFor(
         nested,
         settings.espalierGuidance,
         settings.filename,
+        guide === null ? null : linkFrom(point.path, guide.path),
       ),
     });
   }
@@ -390,11 +423,11 @@ function planFor(
 
   const orphans = generated.filter((at) => !planned.has(at)).sort();
 
-  return { root, reporter, planned, existing, orphans };
+  return { root, reporter, planned, existing, orphans, guide };
 }
 
 /** What `--check` found, as a count of drifted files. Writes nothing. */
-function reportDrift({ reporter, planned, existing, orphans }: Plan): number {
+function reportDrift({ reporter, planned, existing, orphans, guide }: Plan): number {
   let drifted = 0;
 
   for (const at of [...planned.keys()].sort()) {
@@ -408,6 +441,11 @@ function reportDrift({ reporter, planned, existing, orphans }: Plan): number {
     }
   }
 
+  if (guide !== null && guide.found !== guide.contents) {
+    reporter.record({ kind: "drift", path: guide.path, state: guide.found === null ? "missing" : "changed" });
+    drifted += 1;
+  }
+
   for (const at of orphans) {
     reporter.record({ kind: "drift", path: at, state: "stale" });
     drifted += 1;
@@ -417,7 +455,7 @@ function reportDrift({ reporter, planned, existing, orphans }: Plan): number {
 }
 
 /** The only part that touches the filesystem, and it runs for every espalier or none. */
-function apply({ root, reporter, planned, existing, orphans }: Plan): void {
+function apply({ root, reporter, planned, existing, orphans, guide }: Plan): void {
   for (const at of [...planned.keys()].sort()) {
     const wanted = planned.get(at)!.contents;
     // A file whose rendered bytes already match is left alone, so a second run
@@ -427,6 +465,11 @@ function apply({ root, reporter, planned, existing, orphans }: Plan): void {
     mkdirSync(path.dirname(absolute), { recursive: true });
     writeFileSync(absolute, wanted, "utf8");
     reporter.record({ kind: "written", path: at });
+  }
+
+  if (guide !== null && guide.found !== guide.contents) {
+    writeFileSync(path.join(root, guide.path), guide.contents, "utf8");
+    reporter.record({ kind: "written", path: guide.path });
   }
 
   // Only files are deleted. A directory left empty stays: git does not track

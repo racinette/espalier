@@ -6,12 +6,12 @@ Use the established runtime.
 
 ## Project layout
 
-    src/core/ 🔒
-    ├─ plugins/ 🔓  runtime plugins
+    src/core/
+    ├─ plugins/  runtime plugins
     │
-    └─ http.ts      the HTTP client
+    └─ http.ts   the HTTP client
 
-🔒 marks where a lock begins: what it follows is locked, and so is everything under it until a 🔓 reopens it; changing what a locked module declares in the espalier needs explicit authorization (`espalier help locks`).
+Before changing a rule, ask `espalier explain <path>` whether it is locked.
 
 ## `http.ts` — the HTTP client
 
@@ -23,7 +23,7 @@ These paths are part of the repository but serve specific purposes outside the p
 
 | Paths | Purpose |
 | --- | --- |
-| `AGENTS.MD` | Generated repository guidance; edits here will be overwritten. Modify [`ESPALIER.mjs`](../../espalier/src/core/ESPALIER.mjs) to change this document's persistent guidance. |
+| `AGENTS.MD` | Generated repository guidance; edits here will be overwritten. Modify [`ESPALIER.mjs`](../../espalier/src/core/ESPALIER.mjs) to change this document's persistent guidance; it is locked, so that needs approval. |
 
 Every path under src/core/ must fit the project layout or a documented
 repository-specific purpose.

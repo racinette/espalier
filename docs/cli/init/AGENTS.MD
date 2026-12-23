@@ -9,6 +9,8 @@ An instance of `docs/cli/[command]/`, whose guidance in `../AGENTS.MD` applies h
     docs/cli/init/
     └─ README.MD  the command's reference page
 
+Before changing a rule, read which rules may change in [`../../../espalier/AGENTS.MD`](../../../espalier/AGENTS.MD).
+
 ## Other repository paths
 
 These paths are part of the repository but serve specific purposes outside the project layout. Use them only for the purpose stated here.

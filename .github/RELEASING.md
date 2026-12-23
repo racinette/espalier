@@ -110,16 +110,8 @@ node dist/src/cli.js build
 node dist/src/cli.js build --check
 ```
 
-Write the release notes in `.github/RELEASE-X.Y.Z.md`, and declare them
-editable while the release is prepared, since published notes are frozen:
-
-```js
-// espalier/.github/RELEASE-X.Y.Z.md.mjs
-export const instanceOf = "RELEASE-[major=0+].[minor=0+].[patch=0+].md.mjs";
-export const description = "the notes of the release being prepared";
-export const guidance = `Not yet published, so still editable.`;
-export const frozen = false;
-```
+Write the release notes in `.github/RELEASE-X.Y.Z.md`. They stay editable until
+the release is published.
 
 Commit and push the
 preparation, wait for CI to pass on both Node versions, then create and push
@@ -137,8 +129,21 @@ it with `gh release edit vX.Y.Z --draft=false`. Publishing the release starts
 validation and npm publication. Ordinary branch pushes, tag pushes, pull
 requests, and draft releases do not publish to npm.
 
-Once the release is published, delete `espalier/.github/RELEASE-X.Y.Z.md.mjs`
-and run `node dist/src/cli.js build`, which freezes the notes with the others.
+Once the release is published, freeze its notes, since the GitHub release already
+carries them. Add their module, then rebuild and commit:
+
+```js
+// espalier/.github/RELEASE-X.Y.Z.md.mjs
+export const protection = "frozen";
+```
+
+```bash
+node dist/src/cli.js build
+node dist/src/cli.js lint
+```
+
+The module is a member of the notes' pattern, so adding it needs no approval.
+From then on a correction is the next release's notes.
 
 If publication fails before uploading, fix the account setup and rerun the
 failed workflow. After a successful publication, any change requires a new

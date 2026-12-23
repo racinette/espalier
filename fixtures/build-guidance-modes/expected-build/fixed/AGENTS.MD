@@ -60,30 +60,25 @@ A new node can also bypass existing restrictions; check which rules will
 apply. When the work conflicts with the intended architecture, report the
 design gap instead of hiding it in a catch-all or relaxing the rules.
 
-A module marked 🔒 in **Project layout** or in a heading is locked, and so
-is everything under it until a 🔓 reopens it. Work inside a locked module is
-ordinary: editing, creating, and deleting files the espalier already admits
-needs nothing more. A change to the espalier that alters what a locked module
-declares needs explicit authorization naming that change, however obvious it
-is: the module's own guidance, checks, or requirements, or which modules exist
-in a locked directory, the members declared there included. Report the
-path and architectural role the work needs, pause the affected work, and
-continue with anything else that fits. Do not design around the lock, place
-the work in a catch-all, or widen an unlocked pattern to admit it.
+Some rules here are finished: `espalier explain <path>` says which.
 
-Adding, removing, or changing a `locked` export is itself a policy change and
-always needs explicit authorization. Once a change to a locked module is
-authorized, agree on any open design, preserve existing guarantees unless
-changing them is part of that agreement, and follow the project's review
-workflow. `espalier help locks` says exactly what each lock covers and how a
-project can enforce locks in review.
+Work the rules already admit needs nothing more: editing, creating and deleting
+files, and adding a member of a pattern with its first note.
+
+Changing or removing a locked rule, its guidance and its `protection`
+included, needs explicit approval that names the change, however obvious it is.
+So does adding a pattern, a constraint, an exception (`instanceOf = null`) or a
+name no pattern admits where the rules are locked. Report the path and the role
+the work needs, pause that part, and continue with the rest. Do not place the
+work in a catch-all or widen an open pattern to avoid asking.
+`espalier help locks` has the details.
 
 ## Project layout
 
-    ./ 🔒
+    ./
     └─ main.ts  source
 
-🔒 marks where a lock begins: what it follows is locked, and so is everything under it; changing what a locked module declares in the espalier needs explicit authorization (`espalier help locks`).
+Before changing a rule, ask `espalier explain <path>` whether it is locked.
 
 ## `main.ts` — source
 
@@ -95,7 +90,7 @@ These paths are part of the repository but serve specific purposes outside the p
 
 | Paths | Purpose |
 | --- | --- |
-| `AGENTS.MD` | Generated repository guidance; edits here will be overwritten. Modify [`ESPALIER.mjs`](espalier/ESPALIER.mjs) to change this document's persistent guidance. |
+| `AGENTS.MD` | Generated repository guidance; edits here will be overwritten. Modify [`ESPALIER.mjs`](espalier/ESPALIER.mjs) to change this document's persistent guidance; it is locked, so that needs approval. |
 | `espalier`<br>`espalier.config.yaml` | Sources used to generate and check this repository guidance. |
 
 Every path in this directory must fit the project layout or a documented

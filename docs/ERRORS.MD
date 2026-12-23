@@ -12,10 +12,10 @@ Seven codes are **issues** rather than failures and are not listed here:
 `unexpected_path`, `missing_required_file`, `missing_required_directory`,
 `missing_required_match`, `missing_required_group`, `undeclared_instance` and
 `outside_declared_group`. They come from matching, exit `1`, and are documented in [MATCHING.MD](MATCHING.MD#built-in-issues) and [cli/lint/README.MD](cli/lint/README.MD#built-in-issues).
-Seven more come from checking a change against a base revision and are documented
+Five more come from checking a change against a base revision and are documented
 in [LOCKS.MD](LOCKS.MD#checking-against-a-base-revision): `locked_module_changed`,
-`locked_directory_changed`, `locked_config_changed`, `lock_changed`, `untraceable_import`,
-`frozen_file_changed` and `sealed_collection_changed`.
+`locked_directory_changed`, `locked_config_changed`, `untraceable_import` and
+`frozen_file_changed`.
 One more, `guard_in_place`, is a warning that a module still carries a guard,
 documented in [cli/guard/README.MD](cli/guard/README.MD#one-guard-at-a-time).
 Three more are about markers that ignore a warning at the site, documented in
@@ -41,7 +41,7 @@ See [CONFIG.MD](CONFIG.MD).
 |---|---|
 | `config_not_found` | no `espalier.config.yaml` found before the filesystem or linked-worktree boundary |
 | `config_malformed` | not valid YAML, or not a mapping |
-| `config_unknown_key` | a key `espalier` does not recognize — usually a typo. So are the `pin` and `version` keys and `build.guidanceMode` of earlier releases, which `espalier migrate` removes, turning a fixed guidance mode into a lock on the espalier root |
+| `config_unknown_key` | a key `espalier` does not recognize — usually a typo. So are the `pin` and `version` keys and `build.guidanceMode` of earlier releases, which `espalier migrate` removes, turning a fixed guidance mode into `protection = "locked"` on the espalier root |
 | `config_missing_ignore_files` | `ignoreFiles` is required. `[]` names none; omit is not a decision |
 | `config_missing_skip` | `skip` is required. `[]` skips nothing; omit is not a decision |
 | `skip_hides_grammar` | a `skip` pattern would individually hide a `.mjs` rule module or an `ESPALIER.mjs` in an inspected directory |
@@ -80,8 +80,8 @@ repository linting begins.
 | `ambiguous_siblings` | overlapping siblings in one tier without a provably strictly narrower winner; names one file both match when it can, in its message and as `detail.name` beside `detail.left` and `detail.right`; also a dynamic child directory of a recursive directory, or of a child that leads back to one, that one more step could match, when it is not strictly narrower, and in the directory holding a `[name](0..)` contract, a dynamic leaf or directory of its own and one of the contract's that overlap the same way, or are equivalent; see [The parent as a level](MATCHING.MD#the-parent-as-a-level) |
 | `inconsistent_capture_names` | one dynamic directory described under two names |
 | `duplicate_structural_rule` | two modules governing the same path, such as `'main'.ts.mjs` beside `main.ts.mjs`, or one directory written two ways, such as `'src'/` beside `src/`, by rule modules or directory modules |
-| `locked_base_directory` | in a directory an extended base locks, an overlay adds a name none of the base's contracts admits, a new pattern, or a constraint outside one declared directory instance; `detail.lockedBy` and `detail.layer` name the lock. See [Building on a locked base](CONFIG.MD#building-on-a-locked-base) |
-| `layer_weakens_base` | an overlay module attempts to weaken a freeze, seal, requirement, minimum, `abstract`, `instanceOf`, `targets`, `aggregate` or grouping from an extended base layer; exports `locked = false` where one locks; or, where a base locks the directory, reopens with `frozen = false` or `sealed = false` what the base closes through a contract. See [What a base closes](LOCKS.MD#what-a-base-closes) |
+| `locked_base_directory` | in a directory an extended base sets to `"locked"` or `"frozen"`, an overlay adds a name none of the base's contracts admits, a new pattern, a new constraint, an exception, or a module for a path an instance's contract is silent on; `detail.lockedBy` and `detail.layer` name the setting. See [Building on a base](CONFIG.MD#building-on-a-base) |
+| `layer_weakens_base` | an overlay module attempts to weaken a requirement, minimum, `abstract`, `instanceOf`, `targets`, `aggregate` or grouping from an extended base layer; sets a looser `protection` than its bases give; or, whatever the base's setting, makes an exception to one of its rules or adds a pattern that overlaps one. See [Building on a base](CONFIG.MD#building-on-a-base) |
 
 ## Rule modules
 
@@ -93,7 +93,7 @@ See [TYPES.MD](TYPES.MD).
 | `module_invalid_export` | an export of the wrong type or on the wrong rule kind, a grouping without `by` outside a restated rule, or one adding to an inherited grouping with a `description` or a `false` flag, `targets` together with a constraint filename extension, a `lint` that is not a function, a `literalName` export, whose message names the quoted name to rename the module to, or a `rule` export, which `espalier migrate` renames to `guidance` when it is a direct declaration and refuses when destructured or re-exported; also a grouping by a recursive directory's array capture, or `abstract` on a rule module inside a recursive directory, which is not supported yet |
 | `invalid_reference_implementation` | a `referenceImplementation` that is absent, is not a governed file, or is not actually owned or covered by its rule; on a directory module, one that is absent, is not a directory, is not governed, or is not a directory its placeholder directory matches, and for a recursive directory not an instance of it, whether the contract does not reach it, it is a path directory, or it lies inside another instance |
 | `invalid_instance` | a specialization has a missing, incompatible, or cyclic base, introduces an unsupported child, or weakens inherited requirements; or a group declaration names no sibling rule with groupings, changes more than its captures and its other placeholders, writes in a value its placeholder does not admit, writes another placeholder other than as the rule does, bare, or as a list of names the rule admits, binds captures no grouping groups by, or declares a group of an inherited grouping away from its rule other than in one named instance; or a restated rule replaces an inherited grouping or adds to one it does not inherit; or a [declaration at depth](INSTANCES.MD#declaring-an-instance-at-depth) that names its recursive directory by a path or names another, a placeholder on the way to it, a name on the way the contract would not own, a directory on the way that also holds a structural rule module of its own, a declaration beneath one of the contract's own directories other than a child that leads back, or, not supported yet, one inside a named instance; or a child that leads back, named at its real path, whose `instanceOf` names anything but the child's own segment, that holds a structural rule module of its own without declaring it, or, not supported yet, a static one with something beneath it inside a declared instance, or a step beneath a directory refining or restating one; or a directory module inside a recursive directory for a directory it declares nothing in; or, in the [parent of a `[name](0..)` contract](MATCHING.MD#the-parent-as-a-level), a module refining one of the contract's leaves that makes a required one optional, a directory refining one of the contract's that declares what the contract's does not, or a declaration beneath such a directory; or a [declaration of the parent](INSTANCES.MD#declaring-the-parent) by a directory holding a `[name]+` contract, naming another segment than the contract the directory holds, behind a placeholder, or, not supported yet, inside a named instance |
-| `conflicting_frozen` | two declared groups of different groupings could share a file, and one freezes it while the other reopens it. See [LOCKS.MD](LOCKS.MD#frozen-files) |
+| `conflicting_protection` | two declared groups of different groupings could share a file and state a different `protection`. See [LOCKS.MD](LOCKS.MD#frozen-files) |
 
 ## Configuration against the espalier
 
@@ -144,12 +144,16 @@ See [CONFIG.MD](CONFIG.MD#addons).
 | `unmarked_documentation` | a build-owned documentation path contains an unmarked file; `build --force` may overwrite it, while `adopt --force` first preserves its contents in the corresponding `ESPALIER.mjs` |
 | `missing_argument` | a command was invoked without an argument it needs |
 | `unexpected_argument` | `guard` or `unguard` was given a path; each target is named with a flag |
-| `already_guarded` | `guard` found a guard already in place; run `unguard` first |
+| `already_guarded` | `guard`, or a `migrate` that has old exports to rewrite, found a guard in place; run `unguard` first |
+| `not_migrated` | `build` found the guide of a release in which a name beside a pattern was a rule of its own, and names that say neither; run `espalier migrate` first. `detail.modules` lists them. See [cli/build](cli/build/README.MD#before-a-migration) |
+| `espalier_unreadable` | `migrate` could not compile the espalier as it was written, so it wrote nothing; `detail.cause` names the compile failure |
+| `rules_map_markers` | the guide at the espalier's root holds one of the [rules map](LOCKS.MD#the-rules-map)'s two marker comments; delete the one that is left, with the map beside it, and run `build` |
+| `base_not_migrated` | `migrate` found a base with exports `protection` replaced; `detail.bases` lists the configuration of each, in the order to upgrade them. See [cli/migrate](cli/migrate/README.MD#protection) |
 | `guard_unknown_target` | a `guard` target the espalier admits as no file, directory, group or pattern, one outside the repository or inside the espalier root, or, beneath a [recursive directory](LOCKS.MD#beneath-a-recursive-directory), a file or a directory inside an instance that is not declared |
 | `guard_ambiguous_target` | a `guard` target names a group of more than one rule |
-| `guard_invalid_target` | `--add` or `--open` named something other than a directory, or `--edit` a file that does not exist; or `--edit`, `--add` or `--open` named what an extended base [keeps closed](LOCKS.MD#what-a-base-closes), with `detail.export` and `detail.by` saying what closes it |
-| `guard_conflict` | one `guard` target was both closed and opened for the same export |
-| `guard_unsupported_export` | a module exports `locked`, `frozen` or `sealed` by destructuring, which `guard` cannot set |
+| `guard_invalid_target` | `--open` named what an extended base [froze](LOCKS.MD#with-extends); `detail.by` names the module that froze it |
+| `guard_conflict` | one `guard` target was both closed and opened |
+| `guard_unsupported_export` | a module exports `protection` by destructuring, which `guard` cannot set |
 | `guard_unsupported_module` | a module `guard` would change does not parse, or could not be changed in a way that restores exactly |
 | `guard_invalid` | the guarded espalier would not compile, so the guard was taken back; `detail.cause` names the compile failure |
 | `guard_tampered` | `unguard` found a guarded module edited since the guard; restore it by hand |

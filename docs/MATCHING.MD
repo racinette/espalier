@@ -41,7 +41,7 @@ export const fold = false;
 These exports are optional. `description` and `guidance` may instead be
 sync/async functions of the [compilation context](TYPES.MD#directory-modules).
 The full list, including `instanceOf` and `abstract`, is in
-[TYPES.MD](TYPES.MD#directory-modules); `locked`, `frozen` and `sealed` are in
+[TYPES.MD](TYPES.MD#directory-modules); `protection` is in
 [LOCKS.MD](LOCKS.MD).
 `fold = true` folds this directory and its entire subtree
 into the nearest enclosing generated document. It changes placement only.
@@ -61,7 +61,8 @@ description, its `guidance` is rendered where
 [build placement](cli/build/README.MD#where-files-go) puts it, and `explain`
 recognizes it. It is static in [ownership](#ownership) too, so beside
 `[package]/` a `legacy/` described only by its directory module owns
-`legacy/`, and `instanceOf` is how it follows `[package]/` instead. What the
+`legacy/`, as its [instance](INSTANCES.MD#members-and-exceptions), or as a
+directory of its own where it says `instanceOf = null`. What the
 directory may hold is still declared only by what is beneath it: with nothing
 beneath it, every file in it is `unexpected_path`, and it is not required to
 exist (see [What must exist](#what-must-exist)).
@@ -432,12 +433,12 @@ releases/[name]'+'/                 a directory whose name ends in a plus sign
 A quoted part is literal text like any other in a segment. A segment whose
 only variable-looking parts are quoted is static: it names one path, its files
 are required by default, it beats a dynamic sibling for the path it names, and
-it may declare `instanceOf`, which is how `[slug]` inherits everything a
-`[route]` must have:
+it is an instance of the pattern that admits it, so `[slug]` inherits
+everything a `[route]` must have:
 
 ```js
 // espalier/app/'[slug]'/ESPALIER.mjs
-export const instanceOf = "../[route]";
+export const description = "a route with a parameter";
 ```
 
 It captures nothing of its own: an inherited `[route]` rule sees
@@ -674,9 +675,9 @@ remaining directories. This applies to file leaves too: `test-[name].ts`
 owns `test-a.ts` beside `[file].ts`. The comparison uses the names the
 patterns can match, not their lengths, capture names, or declaration order.
 The winning directory alone declares its contents; a failed match inside it
-does not fall back to a broader sibling. A branch declaring `instanceOf`
-instead inherits that contract explicitly; its local declarations may only
-specialize the inherited structure.
+does not fall back to a broader sibling. A static name is the exception: it is
+an [instance](INSTANCES.MD#members-and-exceptions) of the pattern that admits
+it, and inherits that contract, unless it says `instanceOf = null`.
 
 Given:
 
@@ -819,7 +820,7 @@ Ambiguity is never resolved by declaration order or alphabetically. An espalier 
 ## What must exist
 
 Ordinary directories derive their requirements from their contents. A named
-directory specialization declared with `instanceOf` is itself required unless
+directory instance is itself required unless
 it exports `optional = true`; an absent required instance reports
 `missing_required_directory`, even when all its children are optional.
 
@@ -837,7 +838,7 @@ files by default. `minMatches = N` requires at least N owned files in the
 containing directory. `optional` is invalid on dynamic leaves. Each owned file
 follows its rule; a matching file claimed by a more specific sibling follows
 that sibling's rule instead and does not count toward the collection, unless
-the sibling specializes this collection through `instanceOf`. An `abstract`
+the sibling is an instance of it. An `abstract`
 collection admits the same files but reports any that are not declared
 instances; see [INSTANCES.MD](INSTANCES.MD).
 
@@ -869,7 +870,7 @@ An empty `clients/` is valid. Once `clients/stripe/client.ts` exists, `clients/s
 
 Any governed file under the instance instantiates it, whether or not a structural rule owns that file. `clients/stripe/notes.md` alone is enough: something is there, so the directory exists, and a `clients/stripe/` that exists without a client is exactly the drift this reports. Ungoverned files do not count.
 
-**An independent directory a more specific sibling describes is not an instance.** Requiredness uses the same specificity as ownership: static, then resolved, then bound, then the narrowest matching dynamic pattern. Thus `clients/` beside `[area]/` is `clients/`, and nothing under it is asked to satisfy `[area]/`. A directory declaring `instanceOf` retains its inherited requirements. Likewise `[name]-checksonly/` beside `[world]/` requires only the checksonly branch's descendants in matching directories. Otherwise a broad pattern would demand files inside a directory a different rule describes. The two questions — who owns this file, and what must exist — are answered from one tree and must be answered the same way.
+**An independent directory a more specific sibling describes is not an instance.** Requiredness uses the same specificity as ownership: static, then resolved, then bound, then the narrowest matching dynamic pattern. Thus `clients/` beside `[area]/`, where its module says `instanceOf = null`, is `clients/`, and nothing under it is asked to satisfy `[area]/`. One that does not say so is an instance and keeps the inherited requirements. Likewise `[name]-checksonly/` beside `[world]/` requires only the checksonly branch's descendants in matching directories. Otherwise a broad pattern would demand files inside a directory a different rule describes. The two questions — who owns this file, and what must exist — are answered from one tree and must be answered the same way.
 
 **Optional descendants stay optional per instance.** `clients/[provider]/webhook.ts.mjs` marked optional means any provider may have a webhook and none has to. The shared files remain required for every instance; the optional file has
 an explicit rule whenever it is present.
@@ -882,7 +883,7 @@ nothing beneath it is an ordinary directory that requires nothing: it may be
 absent, and while it holds only ignored files or a child espalier nothing is
 reported about it. `optional` on
 its module is `malformed_node_description`, as on every directory module
-without `instanceOf`.
+that describes no instance.
 
 **Constraints require nothing.** They describe how matching files are written. They never make a file mandatory.
 
@@ -1240,7 +1241,8 @@ A way back:
 - is a directory holding a directory module and nothing else. Git does not
   keep an empty directory, so the module is what makes the way back exist. It
   may carry `description` and `guidance`, which generated guidance shows, and
-  `locked`; any other export is `malformed_node_description`. A rule module or
+  `protection` of its rules, `"open"` or `"locked"`; any other export is
+  `malformed_node_description`. A rule module or
   a directory inside a way back is `invalid_espalier_entry`.
 - does not count against the one recursive directory a path holds.
 
@@ -1260,7 +1262,7 @@ The child is an ordinary directory of its own kind. A slot is instantiated by
 any governed file beneath it, as a dynamic directory is, whether or not the
 level it is in is occupied, so a slot that exists requires its `default.tsx`.
 It is declared at its real path by its own segment, `instanceOf = "@[slot]"`,
-and may be abstract, frozen or sealed; see
+and may be abstract or frozen; see
 [Declaring an instance at depth](INSTANCES.MD#declaring-an-instance-at-depth).
 Under `{name}(0..)` it is in addition a level of the contract when the
 contract's files occupy it. A file of the child's own, such as its
@@ -1404,8 +1406,7 @@ These issue codes come from matching rather than from a rule module. Their `rule
 `missing_required_file` — a required static or resolved leaf has no corresponding
 file. A leaf marked `optional = true` never reports it.
 
-`missing_required_directory` — a named directory instance declared with
-`instanceOf` is absent, and does not export `optional = true`.
+`missing_required_directory` — a named directory instance is absent, and does not export `optional = true`.
 
 `missing_required_match` — a dynamic leaf with a positive `minMatches` owns too few
 files in an owning directory.
@@ -1480,27 +1481,28 @@ Declaring the shape of `backend/` is a separate, structural job. The constraint 
 
 ## Named instances
 
-A static directory may export `instanceOf = "../[group]"` from its
-`ESPALIER.mjs`. The reference names one matching sibling dynamic directory.
+A static name beside a pattern that admits it is a named instance of that
+pattern, unless its module says `instanceOf = null`; see
+[INSTANCES.MD](INSTANCES.MD#members-and-exceptions). A directory may say so with
+`instanceOf = "../[group]"` in its `ESPALIER.mjs`, which names one matching
+sibling dynamic directory, and changes nothing by it.
 An instance of a [recursive directory](#recursive-directories) is declared at
 its own path at any depth and names the contract by its segment alone,
 `instanceOf = "[segment]+"` or `instanceOf = "[segment](0..)"`; see
 [INSTANCES.MD](INSTANCES.MD#declaring-an-instance-at-depth).
-A static file may export `instanceOf = "[module].ts.mjs"`, naming a matching
+A static file says it with `instanceOf = "[module].ts.mjs"`, naming a matching
 sibling dynamic leaf in the effective inherited directory. So may a file named
 by back-references, such as `{feature}.ts`, which names one file per instance;
 see [INSTANCES.MD](INSTANCES.MD#declaring-a-file). References are
 contract names, not JavaScript imports. A directory inherits its base's entire
-structure. Local declarations may specialize admitted children but cannot add
-paths absent from the base. Same-name inherited static children are refined
-implicitly; naming a dynamic member requires an explicit `instanceOf`, except
-in a directory an extended base locks, where a static name is always an
-[instance of the contract that would own it](INSTANCES.MD#under-a-bases-lock).
+structure. Local declarations may specialize admitted children and declare paths
+the base is silent on; they take no name from one of the base's rules. Same-name
+inherited static children are refined implicitly.
 
 Inherited checks always execute, followed by local checks. Each check retains
 its source module, pattern, and captures. Named members still count toward
-inherited collections. Everywhere else ordinary static nodes without
-`instanceOf` retain independent ownership outside an inherited subtree. A named specialization
+inherited collections. A static node that no sibling pattern admits, or one that
+says `instanceOf = null`, owns its path independently. A named specialization
 must use the contract that would own its path if the specialization were
 removed; it cannot select a broader fallback to bypass a narrower rule.
 

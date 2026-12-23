@@ -9,13 +9,14 @@ espalier migrate
 
 Other commands reject settings that have been removed. `migrate` is the
 exception: it removes obsolete settings, converts what replaced them, and
-inserts missing required keys. It reads the files themselves, so it works the
+inserts missing required keys, and lists in warnings what a person has to
+decide, each with its module and what to do. It reads the files themselves, so it works the
 same whether the previous upgrade was migrated or edited by hand, and running
 it on a current repository changes nothing.
 
 Migration preserves an explicit `lint.jobs` setting and validates it before
 writing that project's migration files. It removes `build.guidanceMode`: a
-`fixed` mode becomes `export const locked = true;` on the espalier root's
+`fixed` mode becomes `export const protection = "locked";` on the espalier root's
 `ESPALIER.mjs`, created when there is none, and `evolving`, the unlocked
 default, needs nothing. See [LOCKS.MD](../../LOCKS.MD). Computed guidance that
 read `config.build.guidanceMode` now reads nothing, without an error, so
@@ -102,8 +103,8 @@ are omitted. This formatting applies to converted Markdown; migration does
 not reformat existing `ESPALIER.mjs` prose. The `build.inline` migration below
 can still update an existing module's folding export.
 Malformed frontmatter and conflicting destination modules fail before any
-planned source or configuration writes within that project. Migration never
-imports authored code.
+planned source or configuration writes within that project. Converting it
+imports no authored code.
 
 **Dynamic collection cardinality.** Rewrites direct literal dynamic-leaf
 `optional = false` to `minMatches = 1`, and true to zero. Computed or re-exported
@@ -130,7 +131,78 @@ folding unchanged. Unsupported computed folding declarations require a manual
 update. `--dry-run` reports writes and removals without changing the files.
 Run `build` afterwards to update generated output.
 
-**`ignoreFiles`.** Inserted as `[]` when the key is absent. That is what omit used to mean: do not read a sitting `.gitignore`. The list is not filled with `.gitignore` — a repository that was not reading one must not start reading one because it upgraded. A key that is already present, empty list included, is left alone.
+### `protection`
+
+`locked`, `frozen` and `sealed` became
+[`protection`](../../LOCKS.MD), and a name beside a pattern that
+admits it now follows that pattern unless it says it is an exception.
+
+| Module says | Becomes |
+|---|---|
+| `locked = true` | `protection = "locked"`, or `"frozen"` where a freeze covers it |
+| `locked = false` | `protection = "open"` |
+| `frozen = true`, with or without `sealed` or `locked` | `protection = "frozen"` |
+| `frozen = false` | `"locked"` where a lock covers the module, otherwise `"open"` |
+| nothing, at a static name beside a pattern that admits it | the same, with `instanceOf = null`; a directory held only by its rules gets an `ESPALIER.mjs` that says so |
+
+Which names those are, and what a lock or a freeze covers, are questions about
+the whole espalier, so this part compiles it as it was written, which imports
+its modules. A project with none of these exports, no pattern beside a name
+and no base imports nothing. It compiles a temporary copy, so a dry run asks
+the same, and compiles the result as well: a warning says when that fails.
+Where the espalier cannot be read as it was written, such as one that imports a
+package that is not installed, `migrate` stops with `espalier_unreadable` and
+writes nothing.
+
+An export is rewritten where it stands, so its comments stay. A name the
+module uses elsewhere is kept as a constant, and a computed value is written as
+the value it has now, with a warning. Export lists and re-exports lose the
+name, and gain a declaration beside them.
+
+A warning names a module, and says what to do, when:
+
+- a frozen directory or declared group was not sealed. Files could join it, and
+  `"frozen"` admits none;
+- `locked = false` stood under a freeze, which now fixes the rule too. The
+  export is removed;
+- `frozen = false` or `locked = false` stood under a base's own setting, which
+  nothing in a project loosens now. The export is removed;
+- a file pattern was both frozen and sealed. A frozen pattern admits new files;
+- `sealed` stands without `frozen`, or on a grouping. It has no translation and
+  is left, and lint refuses it until a person decides;
+- a name had a rule of its own in place of a base's rule, which it now follows;
+- the export is destructured, or comes through `export *`.
+
+A project whose base still has the old exports is refused as
+`base_not_migrated`, with nothing written: what the project may say depends on
+the base. Install the base's version for this release, or migrate it where it
+is developed, the lowest first, naming its configuration with `--config`. The
+ignore files it names need not be there. An espalier with a guard in place is
+refused as `already_guarded`, since `unguard` would bring the old exports back;
+run `espalier unguard --no-build` first.
+
+A second run changes nothing.
+
+#### Which espaliers are old
+
+No file records when a rule was written, so `migrate` looks for something that
+shows it before it writes `instanceOf = null`:
+
+| It finds | A name beside a pattern that says nothing |
+|---|---|
+| the old exports and no `protection`; or neither, and a shipped guide without a [rules map](../../LOCKS.MD#the-rules-map), or a configuration key that this command removes | was a rule of its own, and now says so; a warning lists those that nothing but the guide or the configuration dates |
+| old exports, or such a guide, beside `protection` | is listed in a warning, one line each, with what to write if it is an exception and if it is a member |
+| none of these | is listed in the same way |
+| `protection` or `instanceOf = null`, and nothing old | follows its pattern, and one line counts and names them |
+
+So a name is never read differently without a word. A module that says
+`instanceOf`, whichever it is, is not listed again.
+[`build`](../build/README.MD#before-a-migration) refuses to replace an old guide
+while such names wait, so a build run before `migrate` hides nothing.
+
+### Configuration keys
+
+**`ignoreFiles`.** Inserted as `[]` when the key is absent. That is what omit used to mean: do not read a sitting `.gitignore`. The list is not filled with `.gitignore` — a repository that was not reading one must not start reading one because it upgraded. A key that is already present, empty list included, is left alone. A project that `extends` a base takes both this key and `skip` from it, and neither is inserted there.
 
 **`skip`.** When absent, inserted with the defaults from `init`: `AGENTS.MD`,
 `AGENTS.md`, `CLAUDE.md`, `.git`, and `.gitkeep`. Upgrading from before 0.7.0
@@ -146,7 +218,12 @@ Keep them as rules or exclude tooling directories explicitly with `skip`.
 `--dry-run` reports the same changes and review warnings without writing files.
 Nested discovery uses the planned exclusions even during a dry run.
 
-**Root `espalier/AGENTS.MD`.** When `skip` would skip `AGENTS.MD` — the shipped list, or a list that already names it — and the espalier root exists, `migrate` writes the compact authoring contract there if the file is absent or still starts with the shipped sentinel. A customized copy (sentinel removed) is left alone. Nested `AGENTS.MD` files are the project's; migrate never creates or overwrites those. `skip: []` is an explicit decline, and no authoring file is written. See [AUTHORING.MD](../../AUTHORING.MD).
+**All or nothing.** Every project, child espaliers included, is planned before
+anything is written. When one cannot be migrated, each problem is reported, no
+file of any project changes, and the command exits `2`. A write that fails puts
+back what the run wrote.
+
+**Root `espalier/AGENTS.MD`.** When `skip` would skip `AGENTS.MD` — the shipped list, or a list that already names it — and the espalier root exists, `migrate` writes the compact authoring contract there if the file is absent or still starts with the shipped sentinel. It keeps the [rules map](../../LOCKS.MD#the-rules-map) that is in it, or writes a line saying that `espalier build` writes one. A customized copy (sentinel removed) is left alone. Nested `AGENTS.MD` files are the project's; migrate never creates or overwrites those. `skip: []` is an explicit decline, and no authoring file is written. See [AUTHORING.MD](../../AUTHORING.MD).
 
 Nothing else is inserted. Optional keys with defaults — `root`, `build.filename` — stay omitted if they were omitted. Dumping those defaults into every file would fight the rule that they are optional.
 

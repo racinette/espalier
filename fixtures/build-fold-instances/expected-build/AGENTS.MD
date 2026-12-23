@@ -44,13 +44,6 @@
        │
        ├─ legacy/ ❄️                     the old API (instance of
        │                                 [segment@kebab]+/)
-       │  │
-       │  ├─ '['[param@camel]']'/ 0+
-       │  │  └─ {segment}(0..)/ 🔙
-       │  │
-       │  ├─ route.ts                    the handler
-       │  │
-       │  └─ schema.ts                   the response schema
        │
        ├─ markets/                       market data (level of
        │                                 [segment@kebab]+/)
@@ -94,7 +87,7 @@
           │
           └─ schema.ts                   the response schema
 
-- ❄️ where a freeze begins: the files it follows are frozen, and so is everything under it; an existing file keeps its content and is never removed, so add a new one instead where the contract admits it (`espalier help locks`).
+- ❄️ files that do not change once merged, and everything under it: add a new file where a pattern admits one; a frozen directory or declared group admits none (`espalier help locks`).
 - 📋 an abstract contract: every match must be declared in the espalier, and an undeclared one is reported.
 - A named file or directory must exist unless it is tagged `(optional)`.
 - 🔁 a contract that repeats at any depth. Every directory beneath it that the layout does not name is one more level of it. A level that holds any of the contract's files is an instance; one that holds none is only a path to deeper levels.
@@ -102,6 +95,8 @@
 - A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
 
 `[param@camel]` accepts a camelCase name: letters and digits starting with a lowercase letter. `[segment@kebab]` accepts a kebab-case name: lowercase words of letters and digits joined by dashes, starting with a letter. `'['[param@camel]']'` is a directory named with real brackets: quoted text is part of the name, the quotes are not. `espalier help matching` has the full grammar.
+
+Before changing a rule, ask `espalier explain <path>` whether it is locked.
 
 ## `features/` — product features
 
@@ -171,12 +166,6 @@ An instance of `routes/[segment@kebab]+/`, whose guidance in this document appli
 Each directory inside it that the layout does not name is one more level of `routes/[segment@kebab]+/`, an instance where it holds the contract's files.
 
 Check every dependency, not just the database.
-
-## `routes/legacy/` ❄️ — the old API
-
-An instance of `routes/[segment@kebab]+/`, whose guidance in this document applies here.
-
-Each directory inside it that the layout does not name is one more level of `routes/[segment@kebab]+/`, an instance where it holds the contract's files.
 
 ## `routes/orders/` — order endpoints
 

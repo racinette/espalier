@@ -49,10 +49,13 @@ test("the packed example shares its modules with the authoring-corpus fixture", 
 test("the shipped contract, this repository's copy, and the sentinel agree", () => {
   const shipped = shippedAuthoring();
   assert.equal(shipped.startsWith(AUTHORING_SENTINEL), true);
-  assert.equal(readFileSync(path.join(repo, "espalier", "AGENTS.MD"), "utf8"), shipped);
-  // The example an agent copies with `espalier examples --copy` ships the
-  // contract as init would have written it.
-  assert.equal(readFileSync(path.join(repo, "examples", "compiler-addon", "espalier", "AGENTS.MD"), "utf8"), shipped);
+  // Each copy is the shipped text with that espalier's own rules map at its top.
+  for (const copy of ["espalier", "examples/compiler-addon/espalier"]) {
+    const text = readFileSync(path.join(repo, copy, "AGENTS.MD"), "utf8");
+    const map = /<!-- espalier rules map: .*?-->\n.*?<!-- end of the rules map -->\n\n/s.exec(text);
+    assert.ok(map !== null, copy);
+    assert.equal(text.replace(map[0], ""), shipped, copy);
+  }
   assert.equal(skipCoversAuthoring(["AGENTS.MD"]), true);
   assert.equal(skipCoversAuthoring([]), false);
 });

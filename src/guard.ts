@@ -2,8 +2,8 @@
 // open what the work needs. docs/cli/guard/README.MD, docs/LOCKS.MD
 // "Guarding a branch".
 //
-// A guard is an ordinary change to the espalier: `locked`, `frozen` and
-// `sealed` exports, and the declarations an opening needs. Every change is
+// A guard is an ordinary change to the espalier: `protection` exports, and
+// the declarations an opening needs. Every change is
 // marked (src/guardMarks.ts) so `unguard` takes the whole guard back in one
 // pass. Everything is planned and checked before the first write, and the
 // written espalier is compiled before the guard is reported done; a guard
@@ -14,7 +14,6 @@ import path from "node:path";
 import { build } from "./build.js";
 import {
   boundCaptures,
-  contractDirectories,
   declaration,
   moduleUrl,
   NODE_DESCRIPTION,
@@ -24,24 +23,22 @@ import {
   type TrieNode,
 } from "./compile.js";
 import { fail, OperationalError } from "./errors.js";
-import { createdModule, guardedModules, markExports, type Protection, type Setting } from "./guardMarks.js";
+import { createdModule, guardedModules, markExports, type Setting } from "./guardMarks.js";
 import { isDirectoryOwnership, isOwnership, leadsOn, resolve, resolveDirectory } from "./match.js";
 import type { Reporter } from "./output.js";
+import { directorySpeakers, settle, stricter, type Protection } from "./protection.js";
 import { quoteMask, quoteName } from "./pattern.js";
 import { open, type Repository } from "./repository.js";
 
 export interface GuardOptions {
   cwd: string;
   config: string | undefined;
-  /** Lock, freeze and seal. */
+  /** Nothing there changes. */
   close: string[];
-  freeze: string[];
-  seal: string[];
+  /** Its rules do not change. */
   lock: string[];
-  /** Edit, add and remove. */
+  /** Inside what is closed: its files may change, its rules may not. */
   open: string[];
-  edit: string[];
-  add: string[];
   dryRun: boolean;
   /** Rebuild the generated documents afterwards. */
   build: boolean;
@@ -53,8 +50,6 @@ interface Slot {
   target: string;
   /** Espalier-relative module path. */
   module: string;
-  /** What closing the target also closes: a directory's subtree, a contract's members, or nothing. */
-  scope: { kind: "directory"; at: string } | { kind: "rule"; module: string } | { kind: "member" };
   /** For a module the guard creates: the contract it declares a member of, or null for a directory module. */
   create?: { instanceOf: string | null };
   /**
@@ -65,21 +60,10 @@ interface Slot {
   declares?: { module: string; instanceOf: string }[];
   /** Written only to declare a directory on the way to another target. */
   declaresOnly?: boolean;
-  /** The target names a repository file that exists. */
-  file?: string;
 }
 
-const CLOSING: Record<"close" | "freeze" | "seal" | "lock", Protection[]> = {
-  close: ["locked", "frozen", "sealed"],
-  freeze: ["frozen"],
-  seal: ["sealed"],
-  lock: ["locked"],
-};
-const OPENING: Record<"open" | "edit" | "add", Protection[]> = {
-  open: ["frozen", "sealed"],
-  edit: ["frozen"],
-  add: ["sealed"],
-};
+/** What each flag writes. */
+const WRITES = { close: "frozen", lock: "locked", open: "locked" } as const satisfies Record<string, Protection>;
 
 /** Every structural rule in the trie, with its authored directory. */
 function rules(node: TrieNode, at = ""): { rule: StructuralRule; directory: string }[] {
@@ -154,12 +138,8 @@ function resolveTarget(repository: Repository, cwd: string, target: string): Slo
   const asFile = wantsDirectory ? relative : espalier.modules.has(`${relative}.mjs`) ? relative : spell(relative, true);
   if (!wantsDirectory && espalier.modules.has(`${asFile}.mjs`)) {
     const module = `${asFile}.mjs`;
-    const record = espalier.modules.get(module)!;
-    const rule = rules(espalier.root).find((entry) => entry.rule.modulePath === module);
     return {
       target, module,
-      scope: record.contract === undefined && rule !== undefined ? { kind: "rule", module } : { kind: "member" },
-      ...(existsSync(path.join(config.root, relative)) ? { file: relative } : {}),
     };
   }
   const asDirectory = !wantsDirectory || rulesDirectory(relative) ? relative : spell(relative);
@@ -168,7 +148,7 @@ function resolveTarget(repository: Repository, cwd: string, target: string): Slo
     const source = espalier.nodes.get(asDirectory)?.source;
     if (source !== undefined && source !== NODE_DESCRIPTION) unknown(`its directory guidance is ${source}; run espalier migrate first`);
     return {
-      target, module, scope: { kind: "directory", at: asDirectory },
+      target, module,
       ...(espalier.modules.has(module) ? {} : { create: { instanceOf: null } }),
     };
   }
@@ -190,7 +170,7 @@ function resolveTarget(repository: Repository, cwd: string, target: string): Slo
       }
       const module = `${asDirectory}/${NODE_DESCRIPTION}`;
       return {
-        target, module, scope: { kind: "directory", at: asDirectory },
+        target, module,
         ...(espalier.modules.has(module) ? {} : { create: { instanceOf: null } }),
       };
     }
@@ -206,7 +186,7 @@ function resolveTarget(repository: Repository, cwd: string, target: string): Slo
     const { declares } = reach(relative);
     const own = declares.find((entry) => entry.module === module);
     return {
-      target, module, scope: { kind: "directory", at: asDirectory },
+      target, module,
       create: { instanceOf: own?.instanceOf ?? null },
       declares: declares.filter((entry) => entry !== own),
     };
@@ -232,7 +212,7 @@ function resolveTarget(repository: Repository, cwd: string, target: string): Slo
     if (candidates.length === 1) {
       // Inside a named instance, the declaration speaks for that directory only.
       return {
-        target, module: `${spell(parent(relative))}${parent(relative) === "" ? "" : "/"}${name}.mjs`, scope: { kind: "member" },
+        target, module: `${spell(parent(relative))}${parent(relative) === "" ? "" : "/"}${name}.mjs`,
         create: { instanceOf: `${leaf(declaration(candidates[0]!.modulePath))}.mjs` },
         declares,
       };
@@ -245,8 +225,7 @@ function resolveTarget(repository: Repository, cwd: string, target: string): Slo
     const authored = leaf(declaration(owner.rule.modulePath));
     const { declares } = reach(parent(relative));
     return {
-      target, module: `${spell(relative, true)}.mjs`, scope: { kind: "member" },
-      ...(existsSync(path.join(config.root, relative)) ? { file: relative } : {}),
+      target, module: `${spell(relative, true)}.mjs`,
       // A pattern's file is declared as its instance; a fixed name the
       // directory's contract carries is taken over at the same name.
       create: { instanceOf: owner.rule.segments?.at(-1)?.name === leaf(relative) ? null : `${authored}.mjs` },
@@ -254,23 +233,6 @@ function resolveTarget(repository: Repository, cwd: string, target: string): Slo
     };
   }
   return unknown("the espalier admits no such file, directory, group or pattern");
-}
-
-/** Whether a module lies beneath a closed directory, through a contract or not. */
-function beneath(espalier: Espalier, module: string, at: string, throughContracts: boolean): boolean {
-  // A directory module speaks for its own directory, a rule for the one it sits in.
-  const directory = parent(module);
-  const under = (candidate: string): boolean => at === "" || candidate === at || candidate.startsWith(`${at}/`);
-  return throughContracts ? contractDirectories(espalier.nodes, directory, espalier.steps).some(under) : under(directory);
-}
-
-/** A module's current export values, as the compiled espalier read them. */
-async function exported(rulesRoot: string, module: string): Promise<Record<string, unknown>> {
-  try {
-    return await import(moduleUrl(path.join(rulesRoot, module))) as Record<string, unknown>;
-  } catch {
-    return {};
-  }
 }
 
 export async function guard(options: GuardOptions, reporter: Reporter): Promise<number> {
@@ -283,26 +245,36 @@ export async function guard(options: GuardOptions, reporter: Reporter): Promise<
   if (already.length > 0) {
     fail("already_guarded", `a guard is already in place in ${already.map(shown).join(", ")}; run espalier unguard first`, { modules: already.map(shown) });
   }
-  const closing = (Object.keys(CLOSING) as (keyof typeof CLOSING)[]).flatMap((flag) => options[flag].map((target) => ({ flag, target })));
-  const opening = (Object.keys(OPENING) as (keyof typeof OPENING)[]).flatMap((flag) => options[flag].map((target) => ({ flag, target })));
-  if (closing.length === 0 && opening.length === 0) {
-    fail("missing_argument", "guard needs something to close or open: --close, --freeze, --seal, --lock, --open, --edit or --add");
+  const closing = (["close", "lock"] as const).flatMap((flag) => options[flag].map((target) => ({ flag, target })));
+  if (closing.length === 0 && options.open.length === 0) {
+    fail("missing_argument", "guard needs something to close or open: --close, --lock or --open");
   }
 
-  // What each module's exports become: a value, or null to take a reopening away.
-  interface Planned { slot: Slot; settings: Partial<Record<Protection, Setting>>; closed: Set<Protection>; opened: { flag: keyof typeof OPENING; target: string }[] }
+  // What each module's `protection` becomes: a value, or null to take a looser one away.
+  interface Planned { slot: Slot; setting?: Setting; closed: boolean; opened: string[] }
   const plan = new Map<string, Planned>();
   const entry = (slot: Slot): Planned => {
     const existing = plan.get(slot.module);
     if (existing !== undefined) return existing;
-    const created: Planned = { slot, settings: {}, closed: new Set<Protection>(), opened: [] };
+    const created: Planned = { slot, closed: false, opened: [] };
     plan.set(slot.module, created);
     return created;
   };
 
+  /** The modules whose statements reach a slot, whether or not its module is there yet. */
+  const speakersOf = ({ module, create }: Slot): readonly string[] => {
+    const known = espalier.modules.get(module);
+    if (known !== undefined) return known.speakers;
+    const reference = create?.instanceOf ?? null;
+    const directory = parent(module);
+    const contract = reference === null ? [] : [leaf(module) === NODE_DESCRIPTION
+      ? `${path.posix.join(directory, reference)}/${NODE_DESCRIPTION}` : path.posix.join(directory, reference)];
+    return [module, ...contract, ...directorySpeakers(espalier, directory)];
+  };
+
   const declare = (slot: Slot): void => {
     for (const { module, instanceOf } of slot.declares ?? []) {
-      if (!espalier.modules.has(module)) entry({ target: slot.target, module, scope: { kind: "member" }, create: { instanceOf }, declaresOnly: true });
+      if (!espalier.modules.has(module)) entry({ target: slot.target, module, create: { instanceOf }, declaresOnly: true });
     }
   };
 
@@ -310,80 +282,54 @@ export async function guard(options: GuardOptions, reporter: Reporter): Promise<
     const slot = resolveTarget(repository, options.cwd, target);
     declare(slot);
     const planned = entry(slot);
-    for (const protection of CLOSING[flag]) {
-      planned.settings[protection] = true;
-      planned.closed.add(protection);
-    }
-    // Closing covers everything beneath: a reopening there would leave a hole.
-    const below = [...espalier.modules.keys()].filter((module) => module !== slot.module && (
-      slot.scope.kind === "directory" ? beneath(espalier, module, slot.scope.at, true)
-        : slot.scope.kind === "rule" ? espalier.modules.get(module)?.contract === slot.module
-          : false));
-    for (const module of below) {
-      // Each layer's own statement, the project's last.
-      const said: { local: boolean; values: Record<string, unknown> }[] = [];
-      for (const { file, local } of espalier.modules.get(module)?.sources ?? []) {
-        said.push({ local, values: await exported(path.dirname(file), path.basename(file)) });
-      }
-      for (const protection of CLOSING[flag]) {
-        const last = said.findLast(({ values }) => values[protection] !== undefined);
-        if (last?.values[protection] !== false) continue;
-        // Layers do not merge locks, so a base's says nothing of the project's.
-        if (protection === "locked" && !last.local) continue;
-        // Only a directory reopens a seal, and a lock follows directories, not contracts.
-        const directoryModule = module === NODE_DESCRIPTION || module.endsWith(`/${NODE_DESCRIPTION}`);
-        if (protection === "sealed" && !directoryModule) continue;
-        if (protection === "locked" && (slot.scope.kind !== "directory" || !beneath(espalier, module, (slot.scope as { at: string }).at, false))) continue;
-        const reopening = entry({ target, module, scope: { kind: "member" } });
-        // Strip a local reopening (`null`); close over a base's (`true`),
-        // which taking the project's own away would leave standing too.
-        const inherited = said.findLast(({ local, values }) => !local && values[protection] !== undefined)?.values[protection];
-        if (reopening.settings[protection] === undefined) reopening.settings[protection] = last.local && (protection === "locked" || inherited !== false) ? null : true;
-      }
+    planned.closed = true;
+    const setting = WRITES[flag];
+    // A freeze that already covers it holds more than a lock would, and
+    // saying "locked" there would open its files.
+    const held = stricter(settle(espalier.layers, speakersOf(slot)).protection, setting);
+    const own = espalier.layers.at(-1)!.protection;
+    const said = own.get(slot.module);
+    if (!held && (planned.setting !== undefined && planned.setting !== null ? stricter(setting, planned.setting) : said === undefined || stricter(setting, said))) planned.setting = setting;
+    // Closing covers everything beneath: a looser setting there would leave a
+    // hole. A base's leaves none, since each layer answers for itself.
+    for (const [module, value] of own) {
+      if (module === slot.module || !stricter(setting, value) || !espalier.modules.get(module)!.speakers.includes(slot.module)) continue;
+      const loose = entry({ target, module });
+      if (loose.setting === undefined) loose.setting = null;
     }
   }
 
-  for (const { flag, target } of opening) {
+  for (const target of options.open) {
     const slot = resolveTarget(repository, options.cwd, target);
     declare(slot);
-    if (flag !== "edit" && slot.scope.kind !== "directory") {
-      fail("guard_invalid_target", `${target}: --${flag} opens a directory for new files, and this is not one; a single file is opened with --edit`, { target });
-    }
-    if (flag === "edit" && slot.scope.kind === "member" && slot.file === undefined && !quoteMask(path.basename(target)).includes("[")) {
-      fail("guard_invalid_target", `${target} does not exist; to let the work create it, open its directory with --add or --open`, { target });
-    }
     const planned = entry(slot);
-    planned.opened.push({ flag, target });
-    for (const protection of OPENING[flag]) {
-      if (planned.closed.has(protection)) {
-        fail("guard_conflict", `${target} is both closed and opened for ${protection}; name it once`, { target, export: protection });
-      }
-      planned.settings[protection] = false;
-    }
+    planned.opened.push(target);
+    if (planned.closed) fail("guard_conflict", `${target} is both closed and opened; name it once`, { target, export: "protection" });
+    planned.setting = WRITES.open;
   }
 
   // Plan every write before making one.
   const writes: { module: string; contents: string; created: boolean }[] = [];
-  for (const [module, { slot, settings }] of [...plan].sort(([a], [b]) => a.localeCompare(b))) {
+  for (const [module, { slot, setting }] of [...plan].sort(([a], [b]) => a.localeCompare(b))) {
     const absolute = path.join(rulesRoot, module);
     if (existsSync(absolute)) {
       const source = readFileSync(absolute, "utf8");
-      const guarded = markExports(source, settings, shown(module));
+      const guarded = markExports(source, setting === undefined ? {} : { protection: setting }, shown(module));
       if (guarded !== source) writes.push({ module, contents: guarded, created: false });
       continue;
     }
-    const values = (Object.entries(settings) as [Protection, Setting][]).filter(([, value]) => value !== null);
-    if (values.length === 0 && slot.declaresOnly !== true) continue;
+    if ((setting ?? null) === null && slot.declaresOnly !== true) continue;
     const instanceOf = slot.create?.instanceOf ?? null;
     writes.push({
       module, created: true,
       contents: createdModule([
         ...(instanceOf === null ? [] : [`export const instanceOf = ${JSON.stringify(instanceOf)};`]),
-        ...values.map(([name, value]) => `export const ${name} = ${value};`),
+        ...((setting ?? null) === null ? [] : [`export const protection = ${JSON.stringify(setting)};`]),
       ]),
     });
   }
 
+  if (writes.length === 0) reporter.warning("The espalier already closes and opens this; nothing was changed.");
   if (options.dryRun) {
     for (const write of writes) reporter.record({ kind: "written", path: shown(write.module) });
     return 0;
@@ -417,11 +363,10 @@ export async function guard(options: GuardOptions, reporter: Reporter): Promise<
     takeBack();
     reimportModules();
     if (cause instanceof OperationalError) {
-      const { module, export: closed, by } = cause.detail as { module?: string; export?: Protection; by?: string };
-      const opened = cause.code !== "layer_weakens_base" || closed === undefined ? undefined
-        : plan.get(module!)?.opened.find(({ flag }) => OPENING[flag].includes(closed));
+      const { module, export: closed, by } = cause.detail as { module?: string; export?: string; by?: string };
+      const [opened] = cause.code !== "layer_weakens_base" || closed !== "protection" ? [] : plan.get(module!)?.opened ?? [];
       if (opened !== undefined) {
-        fail("guard_invalid_target", `${opened.target}: --${opened.flag} cannot open it, so nothing was written: ${by} ${closed === "frozen" ? "freezes" : "seals"} it in a base this project extends, and the base decides what it closes; leave the target closed, or reopen it in the base`, { target: opened.target, export: closed, by });
+        fail("guard_invalid_target", `${opened}: --open cannot open it, so nothing was written: ${by} freezes it in a base this project extends, and the base decides what it closes; leave the target closed, or loosen it in the base`, { target: opened, export: closed, by });
       }
       fail("guard_invalid", `the guard would leave an espalier that does not compile, so nothing was written: ${cause.message}`, { cause: cause.code });
     }

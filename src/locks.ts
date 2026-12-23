@@ -1,5 +1,5 @@
 // Checking a change against a base revision: the espalier against the locks
-// in force there, and the files against what was frozen and sealed there. docs/LOCKS.MD
+// in force there, and the files against what was frozen there. docs/LOCKS.MD
 // "Checking against a base revision".
 //
 // Every question is answered from the base: a change is judged by the locks
@@ -16,10 +16,12 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSy
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { directoryLock, moduleLock, type Espalier, type Lock } from "./compile.js";
+import type { Espalier } from "./compile.js";
 import { CONFIG_FILENAME, isRelativeExtends, loadConfig, type Config } from "./config.js";
 import { hashFiles, ignoredEntries, listTree, readObjects, repoLocation, resolveRevision, type TreeEntry } from "./git.js";
-import { fileFrozen, fileSeals, isOwnership } from "./match.js";
+import { additions, fileSetting, isOwnership } from "./match.js";
+import { classifier } from "./layers.js";
+import { directorySpeakers, settle, stricter, type Setting } from "./protection.js";
 import { openConfig, type Repository } from "./repository.js";
 import { fail, OperationalError } from "./errors.js";
 import { init, parse } from "es-module-lexer";
@@ -29,9 +31,9 @@ import { parse as parseYaml } from "yaml";
 export interface LockViolation {
   /** Espalier-relative module path. */
   module: string;
-  code: "locked_module_changed" | "locked_directory_changed" | "lock_changed" | "untraceable_import";
+  code: "locked_module_changed" | "locked_directory_changed" | "untraceable_import";
   message: string;
-  /** The module whose `locked` export decided it; null for a lock change, which needs no lock. */
+  /** The module whose `protection` export decided it. */
   lockedBy: string | null;
 }
 
@@ -44,7 +46,7 @@ export interface ImportViolation {
   file: string;
   code: "locked_module_changed";
   message: string;
-  /** The locked modules that import it, and the modules whose `locked` exports decided each. */
+  /** The locked modules that import it, and the modules whose `protection` exports decided each. */
   modules: string[];
   lockedBy: string[];
 }
@@ -81,7 +83,7 @@ export interface Base {
  * Every `node_modules` at or above a directory, nearest first: the folders
  * the base's imports resolve from, in the order resolution tries them.
  */
-function packagesAbove(from: string): string[] {
+export function packagesAbove(from: string): string[] {
   const found: string[] = [];
   for (let directory = from; ; directory = path.dirname(directory)) {
     const candidate = path.join(directory, "node_modules");
@@ -216,19 +218,21 @@ export async function loadBase(root: string, revision: string): Promise<Base | n
 
     let repository: Repository;
     try {
-      // A base may predate a removed key or a directory module declaring its
-      // directory, and is read as it was written. docs/LOCKS.MD.
+      // A base may predate a removed key, a directory module declaring its
+      // directory, or `protection`, and is read as it was written. Its
+      // packages are the ones installed now, and an upgraded base may lock
+      // what the project declared then, so no lock limits the layers above.
+      // docs/LOCKS.MD "Reading a revision".
       const config = loadConfig(undefined, mirror, { ignoreRemoved: true });
+      const read = (unmarked: "old" | "current"): Promise<Repository> =>
+        openConfig(config, { predatesDeclaringModules: true, locksLimitNothing: true, upgrading: { unmarked } });
       try {
-        repository = await openConfig(config, { predatesDeclaringModules: true });
+        repository = await read("current");
       } catch (cause) {
-        if (!(cause instanceof OperationalError) || config.layers.length === 1) throw cause;
-        // The packages are the ones installed now, and an upgraded base may
-        // lock what the project declared then. Read with no lock limiting the
-        // layers above, the revision says what it said; what fails that way
-        // too fails for a reason of its own, which is the one reported.
-        // docs/LOCKS.MD "Reading a revision after a base upgrade".
-        repository = await openConfig(config, { predatesDeclaringModules: true, locksLimitNothing: true });
+        // A layer that protects nothing does not show when it was written.
+        // What fails either way fails for a reason of its own, reported here.
+        if (!(cause instanceof OperationalError)) throw cause;
+        repository = await read("old").catch(() => { throw cause; });
       }
     } catch (cause) {
       // Said as the base's failure, so it is not mistaken for one in the change.
@@ -243,28 +247,30 @@ export async function loadBase(root: string, revision: string): Promise<Base | n
   }
 }
 
-/** A frozen file at the base that the working tree changed or removed. */
+/** A file the working tree changed, removed or added against a freeze in force at the base. */
 export interface FrozenViolation {
   path: string;
-  /** The module whose `frozen` export decided it. */
+  /** The module whose freeze decided it. */
   frozenBy: string | null;
   deleted: boolean;
+  /** It joined a frozen directory or declared group that had files at the base. */
+  added: boolean;
   /** Its rule is a pattern, so a new file can take its place; a named file has no such sibling. */
   appendable: boolean;
 }
 
 /**
- * Every file frozen at the base whose content differs in the working tree,
- * or which is gone. New files are never violations: a frozen collection is
- * append-only. docs/LOCKS.MD "Frozen files".
+ * Every file frozen at the base whose content differs in the working tree, or
+ * which is gone, and every new file that joins something frozen there. A
+ * pattern's freeze fixes each file it matches, so a new one may come.
+ * docs/LOCKS.MD "Frozen files".
  */
-export function frozenViolations(base: Base, root: string): FrozenViolation[] {
+export function frozenViolations(base: Base, head: Pick<Repository, "visible">, root: string): FrozenViolation[] {
   const frozen: Array<{ path: string; by: string | null; appendable: boolean }> = [];
   for (const file of base.repository.visible) {
     const owner = base.repository.resolve(file);
-    if (!isOwnership(owner)) continue;
-    const freeze = fileFrozen(base.repository.espalier, file, owner);
-    if (freeze.frozen && base.tree.has(file)) frozen.push({ path: file, by: freeze.by, appendable: owner.rule.segments?.at(-1)?.dynamic === true });
+    const freeze = fileSetting(base.repository.espalier, file, owner);
+    if (freeze.protection === "frozen" && base.tree.has(file)) frozen.push({ path: file, by: freeze.by, appendable: isOwnership(owner) && owner.rule.segments?.at(-1)?.dynamic === true });
   }
   const exists = (file: string): boolean => { try { lstatSync(path.join(root, file)); return true; } catch { return false; } };
   const present = new Set(frozen.filter((entry) => exists(entry.path)).map((entry) => entry.path));
@@ -281,7 +287,13 @@ export function frozenViolations(base: Base, root: string): FrozenViolation[] {
       try { target = readlinkSync(path.join(root, entry.path)); } catch { /* no longer a link */ }
       changed = target !== linked.get(was.object)!.toString("utf8");
     } else changed = hashes.get(entry.path) !== was.object;
-    if (changed) violations.push({ path: entry.path, frozenBy: entry.by, deleted: !present.has(entry.path), appendable: entry.appendable });
+    if (changed) violations.push({ path: entry.path, frozenBy: entry.by, deleted: !present.has(entry.path), added: false, appendable: entry.appendable });
+  }
+  const refuses = additions(base.repository.espalier, base.repository.visible.filter((file) => base.tree.has(file)));
+  for (const file of head.visible) {
+    if (base.tree.has(file)) continue;
+    const by = refuses(file);
+    if (by !== null) violations.push({ path: file, frozenBy: by, deleted: false, added: true, appendable: false });
   }
   return violations;
 }
@@ -315,57 +327,6 @@ export async function baseRevisions(anchor: Base, revision: string, root: string
   // An empty list would turn the check off without saying so.
   if (revisions.length === 0) refuse("returned no revisions; return the base itself to check against it alone");
   return [...new Set(revisions)];
-}
-
-/** A file that joined or left a collection sealed at the base. */
-export interface SealViolation {
-  path: string;
-  /** True when it joined; false when it left, by removal or a rename. */
-  added: boolean;
-  /** The modules whose `sealed` exports sealed the collections it changed. */
-  sealedBy: string[];
-}
-
-/**
- * Every file that joined or left a collection sealed at the base. Both sides
- * are read by the base's espalier, since a change is judged by the seals in
- * force before it. A sealed grouping changes only when a whole group joins or
- * leaves it. docs/LOCKS.MD "Sealed collections".
- */
-export function sealedViolations(base: Base, head: Repository): SealViolation[] {
-  const { espalier } = base.repository;
-  const members = (files: Iterable<string>): Map<string, { by: string; files: Map<string, string | undefined> }> => {
-    const collections = new Map<string, { by: string; files: Map<string, string | undefined> }>();
-    for (const file of files) {
-      for (const seal of fileSeals(espalier, file, base.repository.resolve(file))) {
-        let collection = collections.get(seal.key);
-        if (collection === undefined) collections.set(seal.key, collection = { by: seal.by, files: new Map() });
-        collection.files.set(file, seal.group);
-      }
-    }
-    return collections;
-  };
-  const before = members(base.repository.visible.filter((file) => base.tree.has(file)));
-  const after = members(head.visible);
-  const found = new Map<string, SealViolation>();
-  const report = (file: string, added: boolean, by: string): void => {
-    const key = `${added} ${file}`;
-    const violation = found.get(key) ?? { path: file, added, sealedBy: [] };
-    if (!violation.sealedBy.includes(by)) violation.sealedBy.push(by);
-    found.set(key, violation);
-  };
-  for (const [key, was] of before) {
-    const now = after.get(key)?.files ?? new Map<string, string | undefined>();
-    const groupsWere = new Set(was.files.values());
-    const groupsNow = new Set(now.values());
-    for (const [file, group] of was.files) {
-      if (group === undefined ? !now.has(file) : !groupsNow.has(group)) report(file, false, was.by);
-    }
-    for (const [file, group] of now) {
-      if (group === undefined ? !was.files.has(file) : !groupsWere.has(group)) report(file, true, was.by);
-    }
-  }
-  return [...found.values()].sort((left, right) => left.path.localeCompare(right.path) || Number(left.added) - Number(right.added));
 }
 
 /** What a module's file and its local imports contain, by path relative to the project. */
@@ -436,27 +397,22 @@ const writesLint = ({ configPath }: Config): boolean =>
 interface Own {
   /** The files of its modules, by espalier-relative path. */
   modules: Map<string, string>;
-  /** Its `locked` export of a module. */
-  lockExport(module: string): boolean | undefined;
-  /** Its lock on a module's path, whether or not it has the module. */
-  lock(module: string): Lock;
-  /** Its lock on the directory a module is in. */
-  directory(module: string): Lock;
+  /** Its own setting for a module's path, whether or not it has the module. */
+  setting(module: string): Setting;
+  /** Its own setting for the directory a module is in. */
+  directory(module: string): Setting;
   /** A module's file and what it imports, the project's addons included. */
   closure(module: string): Closure;
 }
 
 function ownOf({ config, espalier }: Side): Own {
-  const layer = espalier.layers?.at(-1);
-  const nodes = layer?.nodes ?? espalier.nodes;
-  const exported = (module: string): boolean | undefined => layer === undefined ? espalier.modules.get(module)?.lockExport : layer.rules.get(module);
-  const directory = (module: string): Lock => directoryLock(nodes, directoryOf(module));
+  const own = [espalier.layers.at(-1)!];
+  const directory = (module: string): Setting => settle(own, directorySpeakers(espalier, directoryOf(module)));
   const modules = new Map([...espalier.modules.values()].flatMap((record) =>
     (record.sources ?? []).filter((source) => source.local).map(({ file }): [string, string] => [record.path, file])));
   return {
     modules, directory,
-    lockExport: (module) => isRule(module) ? exported(module) : nodes.get(directoryOf(module))?.lockExport,
-    lock: (module) => isRule(module) ? moduleLock(nodes, module, exported(module)) : directory(module),
+    setting: (module) => ((record) => record === undefined ? directory(module) : settle(own, record.speakers))(espalier.modules.get(module)),
     // Every rule receives the addons.
     closure: (module) => closure(config.root, [
       modules.get(module)!,
@@ -467,7 +423,7 @@ function ownOf({ config, espalier }: Side): Own {
 
 /**
  * Every change between the base's espalier and this one that a base lock
- * covers, and every lock export added, removed or changed.
+ * covers.
  */
 export async function lockViolations(base: Side, head: Side): Promise<Array<LockViolation | ImportViolation | ConfigViolation>> {
   await init;
@@ -481,8 +437,8 @@ export async function lockViolations(base: Side, head: Side): Promise<Array<Lock
   // repoint layers, or change what later changes are checked against.
   const baseLockHolders = [...new Set(
     [...base.espalier.modules.values()]
-      .filter((entry) => entry.locked)
-      .map((entry) => entry.lockedBy ?? entry.path),
+      .filter((entry) => entry.protection !== "open")
+      .map((entry) => entry.protectedBy ?? entry.path),
   )].sort();
   if (baseLockHolders.length > 0) {
     const changedKeys: string[] = [];
@@ -512,21 +468,35 @@ export async function lockViolations(base: Side, head: Side): Promise<Array<Lock
     }
   }
 
+  // What is added is asked of the espalier at the base, by the classifier
+  // that limits an overlay under a base's lock, so the two cannot disagree.
+  // docs/LOCKS.MD "Checking against a base revision".
+  const { root, nodes, steps, modules: known, layers } = base.espalier;
+  const classify = classifier({ root, nodes, steps, entries: [...known.keys()] }, {
+    docs: head.espalier.nodes,
+    exported: new Map([...head.espalier.modules.values()].flatMap(({ path: module, exported }) => exported === undefined ? [] : [[module, exported] as const])),
+  });
+  /** The base's setting for a module as this change places it, the module's own left out. */
+  const inherited = (module: string): Setting =>
+    settle([layers.at(-1)!], head.espalier.modules.get(module)!.speakers.filter((speaker) => speaker !== module));
+  /** The setting of a rule an added one takes names from. */
+  const ruleSetting = (rule: string): Setting =>
+    isRule(rule) ? before.setting(rule) : settle([layers.at(-1)!], directorySpeakers(base.espalier, directoryOf(rule)));
+  /** What a new module, or one that newly says it is an exception, takes from a locked rule; null when nothing. */
+  const escapes = (module: string): { reason: string; by: Setting; rule: string } | null => {
+    const addition = classify(module);
+    if (addition.kind !== "against") return null;
+    const by = ruleSetting(addition.rule);
+    return by.protection === "open" ? null : { reason: addition.reason, by, rule: addition.rule };
+  };
+  const loosened = new Set<string>();
+
   for (const module of [...new Set([...before.modules.keys(), ...after.modules.keys()])].sort()) {
     const was = before.modules.get(module);
     const now = after.modules.get(module);
-    const exported = before.lockExport(module);
-    const exports = after.lockExport(module);
-    if (exported !== exports) {
-      violations.push({
-        module, code: "lock_changed", lockedBy: null,
-        message: `${module} ${exported === undefined ? "adds" : exports === undefined ? "removes" : "changes"} its \`locked\` export, a policy change that always needs explicit authorization`,
-      });
-    }
-
     if (was !== undefined && now !== undefined) {
-      const lock = before.lock(module);
-      if (lock.locked) {
+      const lock = before.setting(module);
+      if (lock.protection !== "open") {
         const wasClosure = before.closure(module);
         const nowClosure = after.closure(module);
         const changed = differs(wasClosure, nowClosure);
@@ -541,28 +511,54 @@ export async function lockViolations(base: Side, head: Side): Promise<Array<Lock
           ? wasClosure.files.has(file)
           : !existsSync(path.join(head.config.root, file))));
         for (const file of touched) importers.set(file, [...(importers.get(file) ?? []), { module, lockedBy: lock.by }]);
+      } else if (head.espalier.modules.get(module)!.exported === null && known.get(module)?.exported !== null
+        || !isRule(module) && nodes.get(directoryOf(module))?.exception !== true && head.espalier.nodes.get(directoryOf(module))?.exception === true) {
+        // An open member of a locked pattern may change, and not leave it.
+        const escape = escapes(module);
+        if (escape !== null) {
+          violations.push({ module, code: "locked_module_changed", lockedBy: escape.by.by, message: `${module} changed: ${escape.reason}, and ${escape.rule} is ${lockedBy(escape.rule, escape.by.by)}` });
+        }
       }
-    } else {
-      // A directory module is added to its directory, which its parent's lock governs.
-      const directory = before.directory(module);
-      const lock = directory.locked || was === undefined ? directory : before.lock(module);
-      if (lock.locked) {
+    } else if (was !== undefined || known.has(module)) {
+      const lock = before.setting(module);
+      if (lock.protection !== "open") {
         // At a path a base declares, the project's module is an overlay on it.
-        const declared = base.espalier.modules.has(module);
         const locked = `${module} is ${lockedBy(module, lock.by)}`;
         violations.push({
-          module, code: declared ? "locked_module_changed" : "locked_directory_changed", lockedBy: lock.by,
-          message: was === undefined
-            ? declared ? `${locked} and adds a local overlay` : `${module} is added to a directory ${lockedBy("", lock.by)}`
+          module, code: "locked_module_changed", lockedBy: lock.by,
+          message: was === undefined ? `${locked} and adds a local overlay`
             : head.espalier.modules.has(module) ? `${locked} and removes its local overlay` : `${module} is removed, and it is ${lockedBy(module, lock.by)}`,
         });
+      }
+    } else {
+      const lock = inherited(module);
+      const addition = classify(module);
+      const says = head.espalier.layers.at(-1)!.protection.get(module);
+      const added = (why: string): string => `${module} is added in a place ${lockedBy("", lock.by)}, and ${why}`;
+      const escape = escapes(module);
+      if (addition.kind !== "free" && lock.protection !== "open") {
+        violations.push({ module, code: "locked_directory_changed", lockedBy: lock.by, message: added(addition.reason) });
+      } else if (escape !== null) {
+        violations.push({ module, code: "locked_directory_changed", lockedBy: escape.by.by, message: `${module} is added: ${escape.reason}, and ${escape.rule} is ${lockedBy(escape.rule, escape.by.by)}` });
+      } else if (says !== undefined && stricter(lock.protection, says)) {
+        violations.push({ module, code: "locked_directory_changed", lockedBy: lock.by, message: added(`its protection = "${says}" is looser than the "${lock.protection}" it would follow`) });
+      }
+    }
+    // What an added module says may reach modules that were there.
+    if (was !== undefined && now !== undefined) {
+      const lock = before.setting(module);
+      const set = after.setting(module);
+      if (set.by !== null && stricter(lock.protection, set.protection) && after.modules.has(set.by) && !before.modules.has(set.by) && !known.has(set.by) && !loosened.has(set.by)
+        && !stricter(inherited(set.by).protection, set.protection)) {
+        loosened.add(set.by);
+        violations.push({ module: set.by, code: "locked_directory_changed", lockedBy: lock.by, message: `${set.by} is added, and its protection = "${set.protection}" loosens ${module}, which is ${lockedBy(module, lock.by)}` });
       }
     }
 
     // A lock is only as good as the reading of what the module depends on.
     if (now === undefined) continue;
-    const lock = after.lock(module);
-    if (lock.locked && after.closure(module).untraceable) {
+    const lock = after.setting(module);
+    if (lock.protection !== "open" && after.closure(module).untraceable) {
       violations.push({
         module, code: "untraceable_import", lockedBy: lock.by,
         message: `${module} is ${lockedBy(module, lock.by)} and imports a computed path, which no check can follow; import with a literal path`,

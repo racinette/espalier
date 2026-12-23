@@ -30,8 +30,8 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { check } from "../src/api.js";
-import { directoryFrozen } from "../src/compile.js";
-import { fileFrozen, fileSeals, isOwnership } from "../src/match.js";
+import { additions, fileSetting, isOwnership } from "../src/match.js";
+import { directorySetting } from "../src/protection.js";
 import { canonicalName, captureNames, matchSegment, parseSegment, parseStructuralLeaf, trieKey } from "../src/pattern.js";
 import { open } from "../src/repository.js";
 
@@ -159,6 +159,7 @@ test("a constraint beneath a contract reached through a placeholder captures it,
 test("a constraint beneath the contract reaches no file owned beside it, and its reference implementation is checked per instance", async () => {
   await scratch(async (root, put) => {
     endpoints(put);
+    put("espalier/routes/admin/ESPALIER.mjs", "export const instanceOf = null;\n");
     put("espalier/routes/admin/index.ts.mjs");
     put("espalier/routes/[segment]+/[...path]/typed.ts.mjs", 'export const referenceImplementation = "routes/orders/route.ts";\nexport function lint({ emit }) { emit({ code: "typed", message: "ran", severity: "info" }); }\n');
     for (const name of ["schema", "queries", "present", "route"]) put(`routes/orders/${name}.ts`);
@@ -259,17 +260,20 @@ test("explain and create say an instance needs nothing when the contract require
   });
 });
 
-test("a sealed subdirectory of the contract is one collection per real directory", async () => {
+test("a frozen subdirectory of the contract is one thing per real directory", async () => {
   await scratch(async (root, put) => {
     endpoints(put);
     put("espalier/routes/[segment]+/components/[name].ts.mjs");
-    put("espalier/routes/[segment]+/components/ESPALIER.mjs", "export const sealed = true;\n");
+    put("espalier/routes/[segment]+/components/ESPALIER.mjs", "export const protection = \"frozen\";\n");
     const repository = await open(undefined, root);
     const target = "routes/markets/btc/components/chart.ts";
     const owner = repository.resolve(target);
     assert.ok(isOwnership(owner));
     assert.equal(owner.instance, "routes/markets/btc");
-    assert.deepEqual(fileSeals(repository.espalier, target, owner).map((seal) => seal.key), ["directory routes/markets/btc/components"]);
+    const refuses = additions(repository.espalier, [target]);
+    assert.equal(refuses("routes/markets/btc/components/table.ts"), "routes/[segment]+/components/ESPALIER.mjs");
+    // Another instance's components/ had no files, so its first ones change nothing.
+    assert.equal(refuses("routes/markets/eth/components/table.ts"), null);
   });
 });
 
@@ -358,15 +362,14 @@ test("guard opens a directory at depth through a directory module there, and not
       put(`routes/markets/[address]/candles/${name}.ts`);
     }
     const before = readFileSync(path.join(root, "espalier/routes/[segment]+/route.ts.mjs"), "utf8");
-    const opened = run(root, ["guard", "--no-build", "--close", "routes/", "--open", "routes/markets/btc/", "--add", "routes/markets/[address]/candles/"]);
+    const opened = run(root, ["guard", "--no-build", "--close", "routes/", "--open", "routes/markets/btc/", "--open", "routes/markets/[address]/candles/"]);
     assert.equal(opened.status, 0, opened.stdout + opened.stderr);
     // Each one a directory module without instanceOf, with a bracketed name in quotes.
     const btc = readFileSync(path.join(root, "espalier/routes/markets/btc/ESPALIER.mjs"), "utf8");
-    assert.match(btc, /export const frozen = false;/);
-    assert.match(btc, /export const sealed = false;/);
+    assert.match(btc, /export const protection = "locked";/);
     assert.doesNotMatch(btc, /instanceOf/);
     const candles = readFileSync(path.join(root, "espalier/routes/markets/'[address]'/candles/ESPALIER.mjs"), "utf8");
-    assert.match(candles, /export const sealed = false;/);
+    assert.match(candles, /export const protection = "locked";/);
     assert.doesNotMatch(candles, /instanceOf/);
     // Nothing for the directories on the way, so none of them is made an endpoint.
     assert.equal(existsSync(path.join(root, "espalier/routes/markets/ESPALIER.mjs")), false);
@@ -377,7 +380,7 @@ test("guard opens a directory at depth through a directory module there, and not
     const repository = await open(undefined, root);
     const owner = repository.resolve("routes/markets/btc/route.ts");
     assert.ok(isOwnership(owner));
-    assert.deepEqual(fileFrozen(repository.espalier, "routes/markets/btc/route.ts", owner), { frozen: false, by: "routes/markets/btc/ESPALIER.mjs" });
+    assert.deepEqual(fileSetting(repository.espalier, "routes/markets/btc/route.ts", owner), { protection: "locked", by: "routes/markets/btc/ESPALIER.mjs" });
 
     const lifted = run(root, ["unguard", "--no-build"]);
     assert.equal(lifted.status, 0, lifted.stdout + lifted.stderr);
@@ -394,21 +397,21 @@ test("guard refuses a file in an undeclared directory at depth, and guards one i
       put(`routes/markets/btc/${name}.ts`);
       put(`routes/referrals/${name}.ts`);
     }
-    const refused = run(root, ["guard", "--no-build", "--edit", "routes/markets/btc/route.ts"]);
+    const refused = run(root, ["guard", "--no-build", "--open", "routes/markets/btc/route.ts"]);
     assert.equal(refused.status, 2, refused.stdout + refused.stderr);
     assert.match(refused.stdout + refused.stderr, /guard_unknown_target/);
     assert.equal(existsSync(path.join(root, "espalier/routes/markets")), false);
 
-    const guarded = run(root, ["guard", "--no-build", "--close", "routes/", "--edit", "routes/referrals/route.ts"]);
+    const guarded = run(root, ["guard", "--no-build", "--close", "routes/", "--open", "routes/referrals/route.ts"]);
     assert.equal(guarded.status, 0, guarded.stdout + guarded.stderr);
     const restated = readFileSync(path.join(root, "espalier/routes/referrals/route.ts.mjs"), "utf8");
-    assert.match(restated, /export const frozen = false;/);
+    assert.match(restated, /export const protection = "locked";/);
     assert.doesNotMatch(restated, /instanceOf/);
     const repository = await open(undefined, root);
     const owner = repository.resolve("routes/referrals/route.ts");
     assert.ok(isOwnership(owner));
     assert.equal(owner.rule.modulePath, "routes/referrals/route.ts.mjs");
-    assert.equal(fileFrozen(repository.espalier, "routes/referrals/route.ts", owner).frozen, false);
+    assert.equal(fileSetting(repository.espalier, "routes/referrals/route.ts", owner).protection, "locked");
     assert.equal(run(root, ["unguard", "--no-build"]).status, 0);
     assert.equal(existsSync(path.join(root, "espalier/routes/referrals/route.ts.mjs")), false);
   });
@@ -421,10 +424,10 @@ test("guard refuses a file in an undeclared directory at depth, and guards one i
  */
 function frozenEndpoints(put: (name: string, contents?: string) => void): void {
   endpoints(put);
-  put("espalier/routes/[segment]+/ESPALIER.mjs", "export const frozen = true;\nexport const sealed = true;\n");
-  put("espalier/routes/markets/ESPALIER.mjs", "export const frozen = false;\nexport const sealed = false;\n");
-  put("espalier/routes/markets/'[address]'/ESPALIER.mjs", "export const sealed = true;\n");
-  put("espalier/routes/markets/'[address]'/candles/ESPALIER.mjs", 'export const instanceOf = "[segment]+";\nexport const frozen = true;\n');
+  put("espalier/routes/[segment]+/ESPALIER.mjs", 'export const protection = "frozen";\n');
+  put("espalier/routes/markets/ESPALIER.mjs", 'export const protection = "open";\n');
+  put("espalier/routes/markets/'[address]'/ESPALIER.mjs", 'export const protection = "frozen";\n');
+  put("espalier/routes/markets/'[address]'/candles/ESPALIER.mjs", 'export const instanceOf = "[segment]+";\nexport const protection = "frozen";\n');
   put("espalier/routes/index.ts.mjs");
   for (const at of ["orders", "orders/history", "markets/btc", "markets/[address]/candles"]) {
     for (const name of ["schema", "queries", "present", "route"]) put(`routes/${at}/${name}.ts`);
@@ -436,67 +439,60 @@ test("beneath a recursive contract every real directory speaks before the contra
   await scratch(async (root, put) => {
     frozenEndpoints(put);
     const { espalier, resolve } = await open(undefined, root);
-    const frozen = (file: string) => {
+    const setting = (file: string) => {
       const owner = resolve(file);
       assert.ok(isOwnership(owner), file);
-      return fileFrozen(espalier, file, owner);
+      return fileSetting(espalier, file, owner);
     };
-    assert.deepEqual(frozen("routes/orders/route.ts"), { frozen: true, by: "routes/[segment]+/ESPALIER.mjs" });
-    assert.deepEqual(frozen("routes/orders/history/route.ts"), { frozen: true, by: "routes/[segment]+/ESPALIER.mjs" });
+    assert.deepEqual(setting("routes/orders/route.ts"), { protection: "frozen", by: "routes/[segment]+/ESPALIER.mjs" });
+    assert.deepEqual(setting("routes/orders/history/route.ts"), { protection: "frozen", by: "routes/[segment]+/ESPALIER.mjs" });
     // The interleaved order would ask the contract's module before markets/,
     // which is one directory up from the step: the contract would freeze it.
-    assert.deepEqual(frozen("routes/markets/btc/route.ts"), { frozen: false, by: "routes/markets/ESPALIER.mjs" });
+    assert.deepEqual(setting("routes/markets/btc/route.ts"), { protection: "open", by: "routes/markets/ESPALIER.mjs" });
     // A declaration below the named level closes it again.
-    assert.deepEqual(frozen("routes/markets/[address]/candles/route.ts"), { frozen: true, by: "routes/markets/'[address]'/candles/ESPALIER.mjs" });
-    assert.deepEqual(frozen("routes/index.ts"), { frozen: false, by: null });
+    assert.deepEqual(setting("routes/markets/[address]/candles/route.ts"), { protection: "frozen", by: "routes/markets/'[address]'/candles/ESPALIER.mjs" });
+    assert.deepEqual(setting("routes/index.ts"), { protection: "open", by: null });
     // Generated guidance reads the same order from the rule tree.
-    assert.deepEqual(directoryFrozen(espalier.nodes, "routes/markets", espalier.steps), { locked: false, by: "routes/markets/ESPALIER.mjs" });
-    assert.deepEqual(directoryFrozen(espalier.nodes, "routes/markets/'[address]'", espalier.steps), { locked: false, by: "routes/markets/ESPALIER.mjs" });
-    assert.deepEqual(directoryFrozen(espalier.nodes, "routes/[segment]+", espalier.steps), { locked: true, by: "routes/[segment]+/ESPALIER.mjs" });
+    assert.deepEqual(directorySetting(espalier, "routes/markets"), { protection: "open", by: "routes/markets/ESPALIER.mjs" });
+    assert.deepEqual(directorySetting(espalier, "routes/markets/'[address]'"), { protection: "frozen", by: "routes/markets/'[address]'/ESPALIER.mjs" });
+    assert.deepEqual(directorySetting(espalier, "routes/[segment]+"), { protection: "frozen", by: "routes/[segment]+/ESPALIER.mjs" });
   });
 });
 
 test("a directory never overrides a rule, and a declared instance's file thaws one endpoint", async () => {
   await scratch(async (root, put) => {
     frozenEndpoints(put);
-    put("espalier/routes/[segment]+/route.ts.mjs", "export const frozen = true;\n");
-    put("espalier/routes/markets/'[address]'/candles/route.ts.mjs", "export const frozen = false;\n");
+    put("espalier/routes/[segment]+/route.ts.mjs", 'export const protection = "frozen";\n');
+    put("espalier/routes/markets/'[address]'/candles/route.ts.mjs", 'export const protection = "open";\n');
     const { espalier, resolve } = await open(undefined, root);
-    const frozen = (file: string) => {
+    const setting = (file: string) => {
       const owner = resolve(file);
       assert.ok(isOwnership(owner), file);
-      return fileFrozen(espalier, file, owner);
+      return fileSetting(espalier, file, owner);
     };
-    assert.deepEqual(frozen("routes/markets/btc/route.ts"), { frozen: true, by: "routes/[segment]+/route.ts.mjs" });
-    assert.deepEqual(frozen("routes/markets/btc/schema.ts"), { frozen: false, by: "routes/markets/ESPALIER.mjs" });
-    assert.deepEqual(frozen("routes/markets/[address]/candles/route.ts"), { frozen: false, by: "routes/markets/'[address]'/candles/route.ts.mjs" });
+    assert.deepEqual(setting("routes/markets/btc/route.ts"), { protection: "frozen", by: "routes/[segment]+/route.ts.mjs" });
+    assert.deepEqual(setting("routes/markets/btc/schema.ts"), { protection: "open", by: "routes/markets/ESPALIER.mjs" });
+    assert.deepEqual(setting("routes/markets/[address]/candles/route.ts"), { protection: "open", by: "routes/markets/'[address]'/candles/route.ts.mjs" });
   });
 });
 
-test("a seal on the contract's module is one collection for everything it reaches, and a deeper directory reopens it", async () => {
+test("a freeze on the contract's module refuses files joining an instance it has, and admits a new instance", async () => {
   await scratch(async (root, put) => {
     frozenEndpoints(put);
-    put("espalier/routes/[segment]+/route.ts.mjs", "export const sealed = true;\n");
-    put("routes/orders/notes.md", "notes\n");
-    put("routes/markets/notes.md", "notes\n");
-    const { espalier, resolve } = await open(undefined, root);
-    const seals = (file: string) => fileSeals(espalier, file, resolve(file)).map((seal) => `${seal.key} by ${seal.by}`);
-    const contract = "contract routes/[segment]+ by routes/[segment]+/ESPALIER.mjs";
-    const rule = "rule routes/[segment]+/route.ts.mjs by routes/[segment]+/route.ts.mjs";
-    assert.deepEqual(seals("routes/orders/schema.ts"), [contract]);
-    assert.deepEqual(seals("routes/orders/history/schema.ts"), [contract]);
-    // A sealed rule is a collection of its own, beside the directory's.
-    assert.deepEqual(seals("routes/orders/route.ts"), [contract, rule]);
-    // Every file beneath a directory the contract reaches, owned or not.
-    assert.deepEqual(seals("routes/orders/notes.md"), [contract]);
-    // A named level reopens what it holds, and one below it closes again,
-    // as one collection named by its real path.
-    assert.deepEqual(seals("routes/markets/notes.md"), []);
-    assert.deepEqual(seals("routes/markets/btc/schema.ts"), []);
-    assert.deepEqual(seals("routes/markets/btc/route.ts"), [rule]);
-    assert.deepEqual(seals("routes/markets/[address]/candles/schema.ts"), ["directory routes/markets/[address] by routes/markets/'[address]'/ESPALIER.mjs"]);
+    const { espalier, visible } = await open(undefined, root);
+    const refuses = additions(espalier, visible);
+    const contract = "routes/[segment]+/ESPALIER.mjs";
+    // An instance is the thing: a file joining one is refused, owned or not.
+    assert.equal(refuses("routes/orders/notes.md"), contract);
+    assert.equal(refuses("routes/orders/history/notes.md"), contract);
+    // One the contract did not reach yet is new, wherever it stands.
+    assert.equal(refuses("routes/refunds/route.ts"), null);
+    assert.equal(refuses("routes/orders/history/deep/route.ts"), null);
+    // A named level reopens what it holds, and one below it closes again.
+    assert.equal(refuses("routes/markets/btc/notes.md"), null);
+    assert.equal(refuses("routes/markets/[address]/extra.ts"), "routes/markets/'[address]'/ESPALIER.mjs");
     // The files directly in the directory holding the contract are not its.
-    assert.deepEqual(seals("routes/index.ts"), []);
+    assert.equal(refuses("routes/other.ts"), null);
   });
 });
 
@@ -522,36 +518,34 @@ test("lint --base judges files beneath a recursive contract by the order of dire
     rmSync(path.join(root, "routes/orders/history/present.ts"));
     const issues = await check({ cwd: root, jobs: 1, base: "HEAD" });
     const found = issues
-      .filter((issue) => issue.code === "frozen_file_changed" || issue.code === "sealed_collection_changed")
-      .map((issue) => `${issue.code} ${issue.path} ${JSON.stringify(issue.metadata["frozenBy"] ?? issue.metadata["sealedBy"])}`)
+      .filter((issue) => issue.code === "frozen_file_changed")
+      .map((issue) => `${issue.path} ${JSON.stringify(issue.metadata["frozenBy"])}${issue.metadata["added"] === true ? " added" : ""}`)
       .sort();
+    // orders/history/deep/ is an instance of its own, new at the head.
     assert.deepEqual(found, [
-      'frozen_file_changed routes/markets/[address]/candles/route.ts "routes/markets/\'[address]\'/candles/ESPALIER.mjs"',
-      'frozen_file_changed routes/orders/history/present.ts "routes/[segment]+/ESPALIER.mjs"',
-      'frozen_file_changed routes/orders/route.ts "routes/[segment]+/ESPALIER.mjs"',
-      'sealed_collection_changed routes/markets/[address]/extra.ts ["routes/markets/\'[address]\'/ESPALIER.mjs"]',
-      'sealed_collection_changed routes/orders/history/deep/route.ts ["routes/[segment]+/ESPALIER.mjs"]',
-      'sealed_collection_changed routes/orders/history/present.ts ["routes/[segment]+/ESPALIER.mjs"]',
+      'routes/markets/[address]/candles/route.ts "routes/markets/\'[address]\'/candles/ESPALIER.mjs"',
+      'routes/markets/[address]/extra.ts "routes/markets/\'[address]\'/ESPALIER.mjs" added',
+      'routes/orders/history/present.ts "routes/[segment]+/ESPALIER.mjs"',
+      'routes/orders/route.ts "routes/[segment]+/ESPALIER.mjs"',
     ]);
   });
 });
 
-test("a declaration at depth takes its lock from the rule tree around it, never from the contract", async () => {
+test("a declaration at depth is locked by the directories it is in before its contract, and then by its contract", async () => {
   await scratch(async (root, put) => {
     endpoints(put);
-    put("espalier/routes/[segment]+/ESPALIER.mjs", "export const locked = true;\n");
-    put("espalier/routes/markets/ESPALIER.mjs", "export const locked = true;\n");
+    put("espalier/routes/[segment]+/ESPALIER.mjs", 'export const protection = "locked";\n');
+    put("espalier/routes/markets/ESPALIER.mjs", 'export const protection = "open";\n');
     put("espalier/routes/markets/'[address]'/candles/ESPALIER.mjs", 'export const instanceOf = "[segment]+";\n');
     put("espalier/routes/markets/'[address]'/candles/route.ts.mjs", 'export const guidance = "Candles by interval.";\n');
     put("espalier/routes/referrals/ESPALIER.mjs", 'export const instanceOf = "[segment]+";\n');
     const { espalier } = await open(undefined, root);
     const lock = (module: string) => {
       const record = espalier.modules.get(module)!;
-      return { locked: record.locked, by: record.lockedBy };
+      return { protection: record.protection, by: record.protectedBy };
     };
-    assert.deepEqual(lock("routes/markets/'[address]'/candles/ESPALIER.mjs"), { locked: true, by: "routes/markets/ESPALIER.mjs" });
-    assert.deepEqual(lock("routes/markets/'[address]'/candles/route.ts.mjs"), { locked: true, by: "routes/markets/ESPALIER.mjs" });
-    assert.deepEqual(lock("routes/referrals/ESPALIER.mjs"), { locked: false, by: null });
+    assert.deepEqual(lock("routes/markets/'[address]'/candles/ESPALIER.mjs"), { protection: "open", by: "routes/markets/ESPALIER.mjs" });
+    assert.deepEqual(lock("routes/referrals/ESPALIER.mjs"), { protection: "locked", by: "routes/[segment]+/ESPALIER.mjs" });
     assert.equal(espalier.modules.get("routes/referrals/ESPALIER.mjs")!.contract, "routes/[segment]+/ESPALIER.mjs");
   });
 });
@@ -643,7 +637,7 @@ test("build tags a named level with the contract it is a level of, wherever it a
     put("espalier/routes/markets/btc/ESPALIER.mjs", 'export const instanceOf = "[segment]+";\nexport const description = "bitcoin";\n');
     put("espalier/routes/markets/btc/deep/leaf/ESPALIER.mjs", 'export const instanceOf = "[segment]+";\n');
     put("espalier/routes/health/ping.ts.mjs", 'export const description = "the ping";\n');
-    put("espalier/routes/health/ESPALIER.mjs", 'export const description = "health checks";\n');
+    put("espalier/routes/health/ESPALIER.mjs", 'export const instanceOf = null; export const description = "health checks";\n');
     nextApp(put);
     put("espalier/app/dashboard/@a/reports/weekly/ESPALIER.mjs", 'export const instanceOf = "[segment](0..)";\n');
     const built = run(root, ["build"]);
@@ -716,59 +710,48 @@ function parentEndpoints(put: (name: string, contents?: string) => void): void {
 test("under (0..) the contract's module speaks for its files in the parent before the parent's, and not for the parent's own", async () => {
   await scratch(async (root, put) => {
     parentEndpoints(put);
-    put("espalier/routes/[segment](0..)/ESPALIER.mjs", "export const frozen = true;\nexport const sealed = true;\n");
-    put("espalier/routes/ESPALIER.mjs", "export const frozen = false;\n");
-    put("espalier/routes/components/ESPALIER.mjs", "export const frozen = false;\nexport const sealed = true;\n");
+    put("espalier/routes/[segment](0..)/ESPALIER.mjs", 'export const protection = "frozen";\n');
+    put("espalier/routes/ESPALIER.mjs", 'export const protection = "open";\n');
+    put("espalier/routes/components/ESPALIER.mjs", 'export const protection = "locked";\n');
     for (const at of ["routes", "routes/orders"]) for (const name of ["schema", "route"]) put(`${at}/${name}.ts`);
     put("routes/index.ts");
     put("routes/components/chart.ts");
     put("routes/orders/components/table.ts");
     const { espalier, resolve } = await open(undefined, root);
-    const frozen = (file: string) => {
+    const setting = (file: string) => {
       const owner = resolve(file);
       assert.ok(isOwnership(owner), file);
-      return fileFrozen(espalier, file, owner);
+      return fileSetting(espalier, file, owner);
     };
-    const seals = (file: string) => fileSeals(espalier, file, resolve(file)).map((seal) => `${seal.key} by ${seal.by}`);
-    const contract = "contract routes/[segment](0..) by routes/[segment](0..)/ESPALIER.mjs";
     // The contract's file at depth zero: the contract's module, before the parent's.
-    assert.deepEqual(frozen("routes/route.ts"), { frozen: true, by: "routes/[segment](0..)/ESPALIER.mjs" });
-    assert.deepEqual(seals("routes/route.ts"), [contract]);
+    assert.deepEqual(setting("routes/route.ts"), { protection: "frozen", by: "routes/[segment](0..)/ESPALIER.mjs" });
     // The parent's own file: the contract's module says nothing about it.
-    assert.deepEqual(frozen("routes/index.ts"), { frozen: false, by: "routes/ESPALIER.mjs" });
-    assert.deepEqual(seals("routes/index.ts"), []);
+    assert.deepEqual(setting("routes/index.ts"), { protection: "open", by: "routes/ESPALIER.mjs" });
     // A file in the contract's directory at depth zero: the parent's directory refining it speaks first.
-    assert.deepEqual(frozen("routes/components/chart.ts"), { frozen: false, by: "routes/components/ESPALIER.mjs" });
-    assert.deepEqual(seals("routes/components/chart.ts"), [contract, "directory routes/components by routes/components/ESPALIER.mjs"]);
-    // Deeper levels are as under [segment]+, and the seal is one collection with depth zero.
-    assert.deepEqual(frozen("routes/orders/route.ts"), { frozen: true, by: "routes/[segment](0..)/ESPALIER.mjs" });
-    assert.deepEqual(seals("routes/orders/components/table.ts"), [contract]);
+    assert.deepEqual(setting("routes/components/chart.ts"), { protection: "locked", by: "routes/components/ESPALIER.mjs" });
+    // Deeper levels are as under [segment]+.
+    assert.deepEqual(setting("routes/orders/route.ts"), { protection: "frozen", by: "routes/[segment](0..)/ESPALIER.mjs" });
   });
 });
 
 test("a declared parent hears the contract's module before its own for the contract's files, and its own files hear only it", async () => {
   await scratch(async (root, put) => {
     parentEndpoints(put);
-    put("espalier/routes/[segment](0..)/ESPALIER.mjs", "export const frozen = true;\nexport const sealed = true;\n");
-    put("espalier/routes/ESPALIER.mjs", 'export const instanceOf = "[segment](0..)";\nexport const frozen = false;\nexport const sealed = true;\n');
+    put("espalier/routes/[segment](0..)/ESPALIER.mjs", 'export const protection = "frozen";\n');
+    put("espalier/routes/ESPALIER.mjs", 'export const instanceOf = "[segment](0..)";\nexport const protection = "open";\n');
     put("espalier/routes/route.ts.mjs", 'export const guidance = "The root handler.";\n');
     for (const name of ["schema", "route", "index"]) put(`routes/${name}.ts`);
     const { espalier, resolve } = await open(undefined, root);
-    const frozen = (file: string) => {
+    const setting = (file: string) => {
       const owner = resolve(file);
       assert.ok(isOwnership(owner), file);
-      return fileFrozen(espalier, file, owner);
+      return fileSetting(espalier, file, owner);
     };
-    const seals = (file: string) => fileSeals(espalier, file, resolve(file)).map((seal) => `${seal.key} by ${seal.by}`);
-    const contract = "contract routes/[segment](0..) by routes/[segment](0..)/ESPALIER.mjs";
-    const parent = "directory routes by routes/ESPALIER.mjs";
     // The contract's files in the parent, refined or not: the contract's module first.
-    assert.deepEqual(frozen("routes/schema.ts"), { frozen: true, by: "routes/[segment](0..)/ESPALIER.mjs" });
-    assert.deepEqual(frozen("routes/route.ts"), { frozen: true, by: "routes/[segment](0..)/ESPALIER.mjs" });
-    assert.deepEqual(seals("routes/route.ts"), [parent, contract]);
+    assert.deepEqual(setting("routes/schema.ts"), { protection: "frozen", by: "routes/[segment](0..)/ESPALIER.mjs" });
+    assert.deepEqual(setting("routes/route.ts"), { protection: "frozen", by: "routes/[segment](0..)/ESPALIER.mjs" });
     // The parent's own file hears the parent alone.
-    assert.deepEqual(frozen("routes/index.ts"), { frozen: false, by: "routes/ESPALIER.mjs" });
-    assert.deepEqual(seals("routes/index.ts"), [parent]);
+    assert.deepEqual(setting("routes/index.ts"), { protection: "open", by: "routes/ESPALIER.mjs" });
   });
 });
 
@@ -865,10 +848,10 @@ test("a declaration of the parent needs a path without a placeholder, and a pare
   });
 });
 
-test("lint --base judges a file joining the parent of a (0..) contract by the contract's seal, and the parent's own by the parent's", async () => {
+test("lint --base judges a file joining the parent of a (0..) contract by the contract's freeze, and the parent's own by the parent's", async () => {
   await scratch(async (root, put) => {
     parentEndpoints(put);
-    put("espalier/routes/[segment](0..)/ESPALIER.mjs", "export const sealed = true;\n");
+    put("espalier/routes/[segment](0..)/ESPALIER.mjs", 'export const protection = "frozen";\n');
     put("espalier/routes/[segment](0..)/present.ts.mjs", "export const optional = true;\n");
     put("espalier/routes/notes.md.mjs", "export const optional = true;\n");
     put(".espalierignore", ".git\n");
@@ -880,7 +863,7 @@ test("lint --base judges a file joining the parent of a (0..) contract by the co
     put("routes/present.ts");
     put("routes/notes.md", "notes\n");
     const issues = await check({ cwd: root, jobs: 1, base: "HEAD" });
-    assert.deepEqual(issues.filter((issue) => issue.code === "sealed_collection_changed").map((issue) => issue.path), ["routes/present.ts"]);
+    assert.deepEqual(issues.filter((issue) => issue.code === "frozen_file_changed").map((issue) => issue.path), ["routes/present.ts"]);
   });
 });
 
@@ -914,17 +897,17 @@ test("guard restates a file at depth zero in the parent, where it refines the co
     parentEndpoints(put);
     for (const name of ["schema", "route"]) put(`routes/${name}.ts`);
     put("routes/index.ts");
-    const guarded = run(root, ["guard", "--no-build", "--close", "routes/", "--edit", "routes/route.ts"]);
+    const guarded = run(root, ["guard", "--no-build", "--close", "routes/", "--open", "routes/route.ts"]);
     assert.equal(guarded.status, 0, guarded.stdout + guarded.stderr);
     const restated = readFileSync(path.join(root, "espalier/routes/route.ts.mjs"), "utf8");
-    assert.match(restated, /export const frozen = false;/);
+    assert.match(restated, /export const protection = "locked";/);
     assert.doesNotMatch(restated, /instanceOf/);
     const { espalier, resolve } = await open(undefined, root);
     const owner = resolve("routes/route.ts");
     assert.ok(isOwnership(owner));
     assert.equal(owner.rule.modulePath, "routes/route.ts.mjs");
     assert.deepEqual(owner.rule.inherited?.map((rule) => rule.modulePath), ["routes/[segment](0..)/route.ts.mjs"]);
-    assert.equal(fileFrozen(espalier, "routes/route.ts", owner).frozen, false);
+    assert.equal(fileSetting(espalier, "routes/route.ts", owner).protection, "locked");
     assert.equal(run(root, ["lint"]).status, 0);
     assert.equal(run(root, ["unguard", "--no-build"]).status, 0);
     assert.equal(existsSync(path.join(root, "espalier/routes/route.ts.mjs")), false);
@@ -1019,37 +1002,31 @@ test("a braced name after an ordinary capture keeps its literal meaning", async 
   });
 });
 
-test("a child that leads back is frozen and sealed by its own directory module before the contract's", async () => {
+test("a child that leads back is frozen by its own directory module before the contract's", async () => {
   await scratch(async (root, put) => {
     nextApp(put);
-    put("espalier/app/[segment](0..)/ESPALIER.mjs", "export const sealed = true;\n");
-    put("espalier/app/[segment](0..)/@[slot]/ESPALIER.mjs", "export const frozen = true;\nexport const sealed = true;\n");
-    put("espalier/app/dashboard/@a/x/ESPALIER.mjs", "export const frozen = false;\nexport const sealed = false;\n");
+    put("espalier/app/[segment](0..)/ESPALIER.mjs", 'export const protection = "locked";\n');
+    put("espalier/app/[segment](0..)/@[slot]/ESPALIER.mjs", 'export const protection = "frozen";\n');
+    put("espalier/app/dashboard/@a/x/ESPALIER.mjs", 'export const protection = "open";\n');
     for (const file of ["app/dashboard/page.tsx", "app/dashboard/@a/default.tsx", "app/dashboard/@a/page.tsx", "app/dashboard/@a/x/page.tsx", "app/dashboard/@a/y/page.tsx", "app/dashboard/@a/x/z/page.tsx"]) put(file);
     const { espalier, resolve } = await open(undefined, root);
-    const frozen = (file: string) => {
+    const setting = (file: string) => {
       const owner = resolve(file);
       assert.ok(isOwnership(owner), file);
-      return fileFrozen(espalier, file, owner);
+      return fileSetting(espalier, file, owner);
     };
-    const seals = (file: string) => fileSeals(espalier, file, resolve(file)).map((seal) => `${seal.key} by ${seal.by}`);
-    const contract = "contract app/[segment](0..) by app/[segment](0..)/ESPALIER.mjs";
-    const slot = "directory app/dashboard/@a by app/[segment](0..)/@[slot]/ESPALIER.mjs";
     // Outside the slot, only the contract's module speaks.
-    assert.deepEqual(frozen("app/dashboard/page.tsx"), { frozen: false, by: null });
-    assert.deepEqual(seals("app/dashboard/page.tsx"), [contract]);
+    assert.deepEqual(setting("app/dashboard/page.tsx"), { protection: "locked", by: "app/[segment](0..)/ESPALIER.mjs" });
     // The slot's own file, a page at its level, and a level beneath it all lie in the slot.
     for (const file of ["app/dashboard/@a/default.tsx", "app/dashboard/@a/page.tsx", "app/dashboard/@a/y/page.tsx"]) {
-      assert.deepEqual(frozen(file), { frozen: true, by: "app/[segment](0..)/@[slot]/ESPALIER.mjs" }, file);
-      assert.deepEqual(seals(file), [contract, slot], file);
+      assert.deepEqual(setting(file), { protection: "frozen", by: "app/[segment](0..)/@[slot]/ESPALIER.mjs" }, file);
     }
     // A level beneath the slot, named at its real path, reopens what it holds.
-    assert.deepEqual(frozen("app/dashboard/@a/x/page.tsx"), { frozen: false, by: "app/dashboard/@a/x/ESPALIER.mjs" });
-    assert.deepEqual(frozen("app/dashboard/@a/x/z/page.tsx"), { frozen: false, by: "app/dashboard/@a/x/ESPALIER.mjs" });
-    assert.deepEqual(seals("app/dashboard/@a/x/page.tsx"), []);
+    assert.deepEqual(setting("app/dashboard/@a/x/page.tsx"), { protection: "open", by: "app/dashboard/@a/x/ESPALIER.mjs" });
+    assert.deepEqual(setting("app/dashboard/@a/x/z/page.tsx"), { protection: "open", by: "app/dashboard/@a/x/ESPALIER.mjs" });
     // The rule tree reads the same order for its marks.
-    assert.deepEqual(directoryFrozen(espalier.nodes, "app/dashboard/@a/x", espalier.steps), { locked: false, by: "app/dashboard/@a/x/ESPALIER.mjs" });
-    assert.deepEqual(directoryFrozen(espalier.nodes, "app/dashboard/@a", espalier.steps), { locked: true, by: "app/[segment](0..)/@[slot]/ESPALIER.mjs" });
+    assert.deepEqual(directorySetting(espalier, "app/dashboard/@a/x"), { protection: "open", by: "app/dashboard/@a/x/ESPALIER.mjs" });
+    assert.deepEqual(directorySetting(espalier, "app/dashboard/@a"), { protection: "frozen", by: "app/[segment](0..)/@[slot]/ESPALIER.mjs" });
   });
 });
 
@@ -1066,20 +1043,20 @@ test("guard opens a slot and a level beneath it at their real paths", async () =
     assert.equal(guarded.status, 0, guarded.stdout + guarded.stderr);
     for (const at of ["app/dashboard/@a", "app/dashboard/@a/x"]) {
       const module = readFileSync(path.join(root, `espalier/${at}/ESPALIER.mjs`), "utf8");
-      assert.match(module, /export const frozen = false;/);
+      assert.match(module, /export const protection = "locked";/);
       assert.doesNotMatch(module, /instanceOf/);
     }
     // Nothing for the level on the way, a named level with no module of its own.
     assert.equal(existsSync(path.join(root, "espalier/app/dashboard/ESPALIER.mjs")), false);
     const { espalier, resolve } = await open(undefined, root);
-    const frozen = (file: string) => {
+    const setting = (file: string) => {
       const owner = resolve(file);
       assert.ok(isOwnership(owner), file);
-      return fileFrozen(espalier, file, owner);
+      return fileSetting(espalier, file, owner);
     };
-    assert.deepEqual(frozen("app/dashboard/page.tsx"), { frozen: true, by: "app/ESPALIER.mjs" });
-    assert.deepEqual(frozen("app/dashboard/@a/page.tsx"), { frozen: false, by: "app/dashboard/@a/ESPALIER.mjs" });
-    assert.deepEqual(frozen("app/dashboard/@a/x/page.tsx"), { frozen: false, by: "app/dashboard/@a/x/ESPALIER.mjs" });
+    assert.deepEqual(setting("app/dashboard/page.tsx"), { protection: "frozen", by: "app/ESPALIER.mjs" });
+    assert.deepEqual(setting("app/dashboard/@a/page.tsx"), { protection: "locked", by: "app/dashboard/@a/ESPALIER.mjs" });
+    assert.deepEqual(setting("app/dashboard/@a/x/page.tsx"), { protection: "locked", by: "app/dashboard/@a/x/ESPALIER.mjs" });
     assert.equal(run(root, ["unguard", "--no-build"]).status, 0);
     assert.equal(existsSync(path.join(root, "espalier/app/dashboard")), false);
   });

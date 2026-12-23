@@ -140,7 +140,7 @@ test("a writing command prints a tally, and an unchanged build confirms completi
     assert.match(run(root, ["build"]).stdout, /\n1 written\n$/);
     const again = run(root, ["build"]);
     assert.equal(again.status, 0);
-    assert.equal(again.stdout, "Generated guidance is up to date (1 file).\n");
+    assert.equal(again.stdout, "Generated guidance is up to date (2 files).\n");
   });
 });
 

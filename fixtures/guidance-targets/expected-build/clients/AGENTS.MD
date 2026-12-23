@@ -9,9 +9,11 @@
     │
     └─ [provider]/ 📋 0+  a provider
        │
-       └─ client.ts 🔒    the client
+       └─ client.ts       the client
 
-🔒 marks where a lock begins: what it follows is locked, and so is everything under it; changing what a locked module declares in the espalier needs explicit authorization (`espalier help locks`). 📋 marks an abstract contract: every match must be declared in the espalier, and an undeclared one is reported. A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
+📋 marks an abstract contract: every match must be declared in the espalier, and an undeclared one is reported. A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
+
+Before changing a rule, ask `espalier explain <path>` whether it is locked.
 
 ## `[provider]/` — a provider
 
@@ -24,7 +26,7 @@ Concrete instances:
 
 Every `[provider]/` directory here is declared, and an undeclared one is reported. See `espalier help instances`.
 
-## `[provider]/client.ts` 🔒 — the client
+## `[provider]/client.ts` — the client
 
 G18 client rule guidance.
 

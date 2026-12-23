@@ -1,33 +1,29 @@
 # `espalier guard`
 
 Closes parts of the repository for one piece of work, and opens what the work
-needs, by writing [locks, freezes and seals](../../LOCKS.MD) into the espalier.
+needs, by writing [`protection`](../../LOCKS.MD) into the espalier.
 [`espalier unguard`](../unguard/README.MD) takes the whole guard back.
 
 ```bash
 espalier guard --close . \
   --open src/components/Checkout/ \
-  --edit src/router.ts --edit 'migrations/0003[ord=00]_users.sql' \
-  --add migrations/
+  --open src/router.ts --open 'migrations/0003[ord=00]_users.sql' \
+  --open migrations/
 ```
 
 The work may now build the checkout component, wire it into the router, edit
-one migration set and add migrations. Everything else is locked, frozen and
-sealed: no existing file changes, no file appears or disappears elsewhere, and
-the espalier itself needs authorization to change.
+one migration set and add migrations. Everything else is frozen: no existing
+file changes, no file appears or disappears elsewhere, and the rules need
+authorization to change.
 
 ## Usage
 
 ```text
 espalier guard [options]
 
-  --close <target>   lock, freeze and seal it; repeat for more
-  --freeze <target>  existing files keep their content
-  --seal <target>    no file joins or leaves
-  --lock <target>    its espalier modules need authorization
-  --open <dir>       inside what is closed: edit, add and remove files
-  --edit <target>    inside what is closed: edit existing files
-  --add <dir>        inside what is closed: add and remove files
+  --close <target>   nothing there changes; repeat for more
+  --lock <target>    its rules do not change
+  --open <target>    inside what is closed: files may change, rules may not
   --no-build         do not rebuild the generated documentation
   --dry-run          print what would be written, write nothing
   --config <path>    use this config file instead of discovering one
@@ -37,11 +33,10 @@ espalier guard [options]
 
 Every flag may repeat, and their order does not matter: the closing flags are
 applied first, then the opening ones, and each file answers to the most
-specific statement about it. A target both closed and opened for the same
-thing is refused as `guard_conflict`. Without `--no-build`, the generated
+specific statement about it. A target both closed and opened is refused as `guard_conflict`. Without `--no-build`, the generated
 documents are rebuilt afterwards, so the guard and the marks the working agent
-reads, 🔒❄️📪 where it closes and 🔓☀️📬 where it opens, are committed
-together.
+reads, ❄️ where it closes and ☀️ where it opens, are committed together with
+the [rules map](../../LOCKS.MD#the-rules-map).
 
 ## Targets
 
@@ -105,10 +100,13 @@ as the pattern's instance, and a group, such as
 only that directory's files. See
 [INSTANCES.MD](../../INSTANCES.MD#in-a-named-instance).
 
-`--add` and `--open` take directories only, since only a directory reopens a
-seal. To let the work create one particular file, open its directory. `--edit`
-on a file that does not exist is refused as `guard_invalid_target`, for the
-same reason.
+`--close` writes `protection = "frozen"`, and `--lock` and `--open` write
+`"locked"`. `--open` takes a file, a directory, a pattern or a group, and a
+file that does not exist yet, so a guard can admit one new file without opening
+its directory. Opening a directory leaves the `"frozen"` a pattern in it says
+standing: `--open migrations/` lets new migrations come and keeps old ones
+fixed. Opening a pattern or a directory lets files join it as well as change,
+so a work that must not add files opens the files by name.
 
 A declared directory or file is required by default, so a component the guard
 declares and the work has not yet created is reported by lint as missing. The
@@ -116,31 +114,27 @@ guard doubles as the list of what the work must deliver.
 
 ## What it writes
 
-Closing a directory or a pattern covers everything beneath it, so a module
-there that reopens it, with `frozen = false`, `sealed = false` or
-`locked = false`, has that export taken away; otherwise the closed set would
-not be closed. Locks follow directories, not contracts, so closing a pattern
-leaves its members' locks alone.
+Closing a directory or a pattern covers everything beneath it, its members
+included, so a module there that says something looser has that export taken
+away; otherwise the closed set would not be closed. An equal or stricter one
+stays, so locking what a freeze already covers writes nothing, and a guard with
+nothing to write says so.
 
 In a project that [extends](../../CONFIG.MD#extends) a base, guard writes only
-to the project's own rule tree. A `frozen = false` or `sealed = false` that
-comes from the base is closed by an overlay exporting `true`. A base's
-`locked = false` needs none: [layers do not merge
-locks](../../LOCKS.MD#across-layers), so the project's lock holds the project's
-modules there already. `--open`, `--edit` or `--add` on what the base
-[keeps closed](../../LOCKS.MD#what-a-base-closes) is refused as
-`guard_invalid_target`, naming the flag, the target and the module that closes
-it, because that is the base's to decide. The guard holds no module of the
-base itself, whose changes [are not the project's to
-report](../../LOCKS.MD#with-extends).
+to the project's own rule tree, and a looser setting in a base needs nothing:
+each layer answers for itself, so the project's own holds there already.
+`--open` on what the base freezes is refused as `guard_invalid_target`, naming
+the target and the module that freezes it, because that is the base's to
+decide. The guard holds no module of the base itself, whose changes [are not
+the project's to report](../../LOCKS.MD#with-extends).
 
 A guard never deletes what an author wrote. A statement it changes is commented
 out line by line and its replacement is fenced:
 
 ```js
-// espalier guard: export const frozen = false;
+// espalier guard: export const protection = "open";
 // espalier guard begin
-export const frozen = true;
+export const protection = "frozen";
 // espalier guard end
 ```
 
@@ -149,7 +143,7 @@ export it gains a fenced line at its end. A module the guard creates opens with
 `// espalier guard created` and a hash of its contents. The export may be
 written in any form a module can export it: a value over several lines, one of
 several declarations, an export list, or a re-export. One that is destructured,
-`export const { frozen } = settings`, is refused as `guard_unsupported_export`,
+`export const { protection } = settings`, is refused as `guard_unsupported_export`,
 since there is no line to set it on. Every edit is restored in memory before it
 is written, and one that would not come back byte for byte is refused as
 `guard_unsupported_module`.
@@ -174,7 +168,7 @@ espalier it is run in. Run `guard` inside the child to guard it.
 ## The workflow
 
 ```bash
-espalier guard --close . --open src/components/Checkout/ --edit src/router.ts
+espalier guard --close . --open src/components/Checkout/ --open src/router.ts
 git commit -am "Guard the checkout work"          # the guard commit
 # the agent works, and checks with:
 espalier lint --base <guard commit>

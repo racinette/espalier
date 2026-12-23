@@ -46,16 +46,14 @@ aggregate form.
 | `lint` | no | deterministic validation; a module with nothing to check exports none |
 | `referenceImplementation` | no | a path to a canonical conforming file |
 | `optional` | no | whether a named file may be absent |
-| `instanceOf` | no | matching inherited contract for a named member, or a file named by back-references |
+| `instanceOf` | no | the contract a declaration follows, where the name does not say it; `null` makes a name that a sibling pattern admits a rule of its own; see [INSTANCES.MD](INSTANCES.MD#members-and-exceptions) |
 | `minMatches` | no | minimum membership of a dynamic collection |
 | `abstract` | no | on a dynamic leaf, every match must be a declared instance |
-| `locked` | no | changing what this module declares needs explicit authorization, and an espalier that extends this one cannot replace it; see [LOCKS.MD](LOCKS.MD) |
-| `frozen` | no | on a structural rule or declaration, existing files it owns keep their content; see [LOCKS.MD](LOCKS.MD#frozen-files) |
-| `sealed` | no | on a structural rule or declaration, no file joins or leaves the files it owns; see [LOCKS.MD](LOCKS.MD#sealed-collections) |
+| `protection` | no | `"open"`, `"locked"` or `"frozen"`: whether this rule, and the files it owns, may change without approval; a constraint takes no `"frozen"`; see [LOCKS.MD](LOCKS.MD) |
 | `aggregate` | no | run a constraint once over its complete match set |
 | `targets` | no | positive globs selecting files for an extensionless constraint; required when the filename has no extension selector |
 | `template` | no | a schema and renderer from which `espalier create` can create this kind of file |
-| `groups` | no | named groupings of a dynamic rule's files by shared captures, each with its `by` and optional `description`, `guidance`, `lint`, `abstract` and `sealed` |
+| `groups` | no | named groupings of a dynamic rule's files by shared captures, each with its `by` and optional `description`, `guidance`, `lint` and `abstract` |
 
 ### `description`
 
@@ -67,7 +65,7 @@ requirements in `guidance`.
 Every rule module's prose is optional. The path a module is named after
 already declares something, so a module may export nothing at all: an empty
 `README.md.mjs` requires `README.md`, and a declaration exporting only
-`instanceOf` and `frozen` freezes one member of a contract. A rule without a
+`protection = "frozen"` freezes one member of a contract. A rule without a
 `description` has a map row with no description, and one without `guidance`
 adds no conventions. A declaration does not borrow its contract's
 `description`; its map row names the contract instead. Prose is what makes the
@@ -103,14 +101,14 @@ function returning a string:
 
 ```js
 /** @param {import("espalier").RuleGuidanceContext} context */
-export function guidance({ locked }) {
-  return locked
+export function guidance({ protection }) {
+  return protection !== "open"
     ? "Changes to this file's responsibilities require architecture authorization."
     : "Discuss changes to this file's responsibilities before implementing them.";
 }
 ```
 
-`RuleGuidanceContext` contains `{ config, pattern, path, captures, locked }`:
+`RuleGuidanceContext` contains `{ config, pattern, path, captures, protection }`:
 
 - `config` is an isolated snapshot of the resolved configuration, with defaults
   applied. Its `root` is the absolute repository path; `espalierRoot` is the
@@ -123,9 +121,9 @@ export function guidance({ locked }) {
 - `captures` contains bindings known from named specializations along the
   authored path, including a named file's inherited capture. Unbound dynamic
   and recursive placeholders are absent.
-- `locked` is whether the declaring module is locked, by its own export or its
-  directory's, or by [another layer's](LOCKS.MD#across-layers) where `extends`
-  is set. See [LOCKS.MD](LOCKS.MD).
+- `protection` is the setting that applies to the declaring module, its own or
+  one it follows: `"open"`, `"locked"` or `"frozen"`. See
+  [LOCKS.MD](LOCKS.MD#which-setting-applies).
 
 Each authored declaration's function runs once during repository compilation,
 before lint workers start, including when no source file matches it. Inherited
@@ -527,7 +525,6 @@ Each key is the grouping's name, an identifier that appears in guidance, in
 | `guidance` | optional: the Markdown obligation the group as a whole must satisfy |
 | `lint` | runs once per group with that group's members |
 | `abstract` | when `true`, every group must be declared; see below |
-| `sealed` | when `true`, no group joins or leaves the grouping; see [LOCKS.MD](LOCKS.MD#sealed-collections) |
 
 `by` may be empty, which groups every file the rule owns in one directory.
 It may not name every capture, since each group would then hold one file,
@@ -536,8 +533,8 @@ names must be one the rule's path declares, and one every match binds: a
 capture inside an [alternative](MATCHING.MD#alternatives) that can be left
 out has no value on some files. Any of these is
 `module_invalid_export`, as is `groups` on a static leaf or a constraint,
-which have no captures to group by, and `frozen` on a grouping, which would
-freeze every file of the rule.
+which have no captures to group by, and `protection` on a grouping, which
+would protect the whole rule.
 
 Groups are per directory: files in two directories matched by the same
 dynamic path are in different groups even when their captures agree. A group
@@ -595,35 +592,34 @@ See [Node kinds](MATCHING.MD#node-kinds). Its exports are:
 | `optional` | `false` | permit a named directory instance to be absent; valid only with `instanceOf` |
 | `literalName` | — | removed: a directory whose brackets are its name is quoted, as `'[slug]'/`; see [Literal names](MATCHING.MD#literal-names) |
 | `abstract` | `false` | on a dynamic directory, every matching directory must be a declared instance, and on a recursive directory every occupied one, under `[name](0..)` the directory holding it among them; inside a recursive directory, accepted only on a dynamic child that leads back to it; see [INSTANCES.MD](INSTANCES.MD) |
-| `locked` | inherited | lock this directory and, until a deeper module says otherwise, everything declared below it; in a base, this also [limits what an overlay may add](CONFIG.MD#building-on-a-locked-base); see [LOCKS.MD](LOCKS.MD) |
-| `frozen` | inherited | existing files beneath this directory keep their content, until a deeper module says otherwise; a declared instance directory follows its contract's; see [LOCKS.MD](LOCKS.MD#frozen-files) |
-| `sealed` | absent | `true`: no file joins or leaves this directory, at any depth, nor, on a contract, any directory it matches; `false`: take this subtree out of the sealed directories above it; see [LOCKS.MD](LOCKS.MD#sealed-collections), and for a recursive directory, which is one collection, [Beneath a recursive directory](LOCKS.MD#beneath-a-recursive-directory) |
+| `protection` | inherited | `"open"`, `"locked"` or `"frozen"`, for this directory and, until a deeper module says otherwise, everything declared beneath it; `"frozen"` also fixes its files and admits none; in a base, it [limits what an overlay may add](CONFIG.MD#building-on-a-base); see [LOCKS.MD](LOCKS.MD) |
 | `referenceImplementation` | absent | on a placeholder directory, one repository directory it matches, and on a recursive directory one instance of it; see [`referenceImplementation`](#referenceimplementation) |
 
 The directory module of a [way back](MATCHING.MD#leading-back-to-the-contract),
 `{name}+` or `{name}(0..)`, is what makes the way back exist, and exports
-`description`, `guidance` and `locked` only; anything else is
+`description`, `guidance` and a `protection` of its rules, `"open"` or
+`"locked"`; anything else is
 `malformed_node_description`.
 
-For example, computed guidance can follow the directory's lock:
+For example, computed guidance can follow the directory's `protection`:
 
 ```js
 /** @param {import("espalier").DirectoryGuidanceContext} context */
-export function description({ locked }) {
-  return "shared application runtime" + (locked ? " (read-only)" : "");
+export function description({ protection }) {
+  return "shared application runtime" + (protection === "open" ? "" : " (settled)");
 }
 
 /** @param {import("espalier").DirectoryGuidanceContext} context */
-export function guidance({ locked }) {
-  return locked
+export function guidance({ protection }) {
+  return protection !== "open"
     ? "Use the established runtime. Report missing capabilities before changing its architecture."
     : "Discuss missing runtime capabilities and agree on placement before changing its architecture.";
 }
 ```
 
 Both `description` and `guidance` functions receive `DirectoryGuidanceContext`:
-`{ config, pattern, path, captures, locked }`, where `locked` is this directory's
-lock, [across layers](LOCKS.MD#across-layers) where `extends` is set. `config` has the same resolved shape
+`{ config, pattern, path, captures, protection }`, where `protection` is the setting
+that [applies](LOCKS.MD#which-setting-applies) to this directory's rules. `config` has the same resolved shape
 described for [`RuleGuidanceContext`](#guidance), including `build` and `lint`
 settings. `pattern` is the authored directory path, relative to the rule-tree
 root. `path` is the concrete repository-relative path when known at compile

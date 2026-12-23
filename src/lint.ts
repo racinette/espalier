@@ -17,7 +17,7 @@ import { matchSegment, segmentName, unquote } from "./pattern.js";
 import { openConfig, type Repository } from "./repository.js";
 import { excludedBy } from "./ignore.js";
 import { guardedModules } from "./guardMarks.js";
-import { baseRevisions, frozenViolations, loadBase, lockViolations, sealedViolations, type Base } from "./locks.js";
+import { baseRevisions, frozenViolations, loadBase, lockViolations, type Base } from "./locks.js";
 
 export interface LintOptions {
   cwd: string;
@@ -223,7 +223,7 @@ async function collect(
   }
 
   // A change is judged against its base revision, opt-in: the espalier by
-  // the locks in force there, the files by what was frozen and sealed there.
+  // the locks in force there, the files by what was frozen there.
   // docs/LOCKS.MD "Checking against a base revision".
   if (options.base !== undefined) {
     const anchor = await loadBase(config.root, options.base);
@@ -265,19 +265,17 @@ async function collect(
             module: violation.module, lockedBy: violation.lockedBy, base: revision,
           });
         }
-        for (const violation of frozenViolations(base, config.root)) {
+        for (const violation of frozenViolations(base, repository, config.root)) {
           if (!inScope(violation.path)) continue;
+          if (violation.added) {
+            once(violation.path, "frozen_file_changed",
+              `this file joins what ${violation.frozenBy} froze, and is new since ${revision}; adding to it needs explicit authorization`,
+              { frozenBy: violation.frozenBy, deleted: false, added: true, base: revision });
+            continue;
+          }
           once(violation.path, "frozen_file_changed",
             `this file is frozen${violation.frozenBy === null ? "" : ` by ${violation.frozenBy}`} and ${violation.deleted ? "was removed" : "changed"} since ${revision}${violation.appendable ? "; add a new file instead where the contract admits one" : "; changing it needs explicit authorization"}`,
-            { frozenBy: violation.frozenBy, deleted: violation.deleted, base: revision });
-        }
-        for (const violation of sealedViolations(base, repository)) {
-          if (!inScope(violation.path)) continue;
-          const sealedBy = violation.sealedBy.join(", ");
-          once(violation.path, "sealed_collection_changed", violation.added
-            ? `this file joins a collection sealed by ${sealedBy} since ${revision}; adding to it needs explicit authorization`
-            : `this file leaves a collection sealed by ${sealedBy} since ${revision}; removing or renaming it needs explicit authorization`,
-            { sealedBy: violation.sealedBy, added: violation.added, base: revision });
+            { frozenBy: violation.frozenBy, deleted: violation.deleted, added: false, base: revision });
         }
       }
     } finally {

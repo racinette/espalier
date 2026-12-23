@@ -33,7 +33,7 @@ test('named directory creation uses inherited template captures, and guidance st
   await scratch(async (root, put) => {
     put('espalier/[group]/ESPALIER.mjs', 'export const guidance="COMMON CONTRACT";');
     put('espalier/[group]/{group}.ts.mjs', `${rule}import {createTemplate} from ${JSON.stringify(api)};\nexport const template=createTemplate(({captures})=> '// '+captures.group);`);
-    put('espalier/flights/ESPALIER.mjs', 'export const instanceOf="../[group]"; export async function guidance({path,captures,locked}) { return `DOMAIN ${path} ${captures.group} ${locked ? "locked" : "unlocked"}`; }');
+    put('espalier/flights/ESPALIER.mjs', 'export const instanceOf="../[group]"; export async function guidance({path,captures,protection}) { return `DOMAIN ${path} ${captures.group} ${protection}`; }');
     const created = run(root, ['create', 'flights']);
     assert.equal(created.status, 0, created.stdout + created.stderr);
     assert.equal(readFileSync(path.join(root, 'flights/flights.ts'), 'utf8'), '// flights');
@@ -41,7 +41,7 @@ test('named directory creation uses inherited template captures, and guidance st
     const build = run(root, ['build']);
     assert.equal(build.status, 0, build.stdout + build.stderr);
     const local = readFileSync(path.join(root, 'flights/AGENTS.MD'), 'utf8');
-    assert.match(local, /DOMAIN flights flights unlocked/);
+    assert.match(local, /DOMAIN flights flights open/);
     assert.match(local, /An instance of `\[group\]\/`, whose guidance in `\.\.\/AGENTS\.MD` applies here\./);
     assert.doesNotMatch(local, /COMMON CONTRACT/);
     assert.match(local, /flights\.ts/);
@@ -49,7 +49,7 @@ test('named directory creation uses inherited template captures, and guidance st
     assert.doesNotMatch(local, /Shared obligation/);
     assert.match(readFileSync(path.join(root, 'AGENTS.MD'), 'utf8'), /COMMON CONTRACT/);
     assert.equal(run(root, ['build','--check']).status, 0);
-    put('espalier/ESPALIER.mjs', 'export const locked = true;');
+    put('espalier/ESPALIER.mjs', 'export const protection = "locked";');
     assert.equal(run(root, ['build','--check']).status, 1);
     assert.equal(readFileSync(path.join(root, 'flights/AGENTS.MD'), 'utf8'), local);
     assert.equal(run(root, ['build']).status, 0);
@@ -105,7 +105,7 @@ test('named files count toward minMatches, which can exceed one', async () => {
 });
 
 for (const [name, files] of Object.entries({
-  unsupported: {'espalier/[group]/model.ts.mjs':rule,'espalier/flights/ESPALIER.mjs':'export const instanceOf="../[group]";', 'espalier/flights/new.ts.mjs':rule},
+  'taking names from the contract': {'espalier/[group]/[module].ts.mjs':rule,'espalier/flights/ESPALIER.mjs':'export const instanceOf="../[group]";', 'espalier/flights/test-[module].ts.mjs':rule},
   weaker: {'espalier/[group]/model.ts.mjs':rule,'espalier/flights/ESPALIER.mjs':'export const instanceOf="../[group]";', 'espalier/flights/model.ts.mjs':`${rule}export const optional=true;`},
   bypass: {'espalier/[module].ts.mjs':rule,'espalier/test-[module].ts.mjs':rule,'espalier/test-one.ts.mjs':`${rule}export const instanceOf="[module].ts.mjs";`},
   missing: {'espalier/search.ts.mjs':`${rule}export const instanceOf="[missing].ts.mjs";`},

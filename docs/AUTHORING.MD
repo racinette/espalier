@@ -9,15 +9,17 @@ a second copy of the contract. The shipped source is `authoring/AGENTS.MD`.
 [`espalier migrate`](cli/migrate/README.MD) writes the root copy when it is
 absent or still the marked shipped text, and only when `skip` would actually
 skip `AGENTS.MD`. A customized file — sentinel removed — is left alone.
+[`espalier build`](cli/build/README.MD#the-rules-map) keeps it current, and writes
+[the map of which rules may change](LOCKS.MD#the-rules-map) at its top, in a
+customized file too.
 
 The contract is the advice. This page is the route to it.
 
 It opens with what an espalier is and how to agree on architectural changes,
-including placement and enforcement boundaries. It tells agents to check
-whether a module is locked before changing it: a locked module needs explicit
-authorization, while an unlocked one takes changes the task implies and
-proposals for open designs, and to leave frozen files and sealed collections
-as they are. See [LOCKS.MD](LOCKS.MD). It then introduces the three
+including placement and enforcement boundaries. It lists what is free in a
+locked place and what needs approval, and says that an open rule takes changes
+the task implies and proposals for open designs, and that frozen files stay as
+they are. See [LOCKS.MD](LOCKS.MD). It then introduces the three
 kinds of rule: structural, per-file, and aggregate. How each kind is written in
 the tree comes after that. Four plain questions check that the sentence was
 filed under the right kind.
@@ -59,6 +61,6 @@ together, while `shared/[name].ts` is a dynamic collection. Its README also
 describes profiling an actual adopter's rules rather than treating a toy tree
 as performance evidence.
 
-The compact contract `init` vendors is `authoring/AGENTS.MD`. Keep that file
-and `espalier/AGENTS.MD` the same bytes. Policy, helpers, and shared analysis
+The compact contract `init` vendors is `authoring/AGENTS.MD`. That file
+and `espalier/AGENTS.MD` are the same text around the map. Policy, helpers, and shared analysis
 are stated there rather than restated here.

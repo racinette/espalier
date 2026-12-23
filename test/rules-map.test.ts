@@ -1,0 +1,183 @@
+// The map of which rules may change, the guide that carries it, and the
+// members a document counts. docs/cli/build/README.MD "The rules map".
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { AUTHORING_SENTINEL } from "../src/config.js";
+
+const cli = fileURLToPath(new URL("../src/cli.js", import.meta.url));
+const CONFIG = "ignoreFiles: []\nskip: [AGENTS.MD]\n";
+const NOTE = 'export const description = "x";\n';
+const LOCKED = 'export const protection = "locked";\n';
+const FROZEN = 'export const protection = "frozen";\n';
+const OPEN = 'export const protection = "open";\n';
+const GUIDE = "espalier/AGENTS.MD";
+
+interface Project {
+  run(...args: string[]): { status: number | null; output: string };
+  write(files: Record<string, string>): void;
+  read(file: string): string;
+  has(file: string): boolean;
+  /** Builds, and returns the text block of the rules map. */
+  map(): string;
+}
+
+function project(files: Record<string, string>, body: (at: Project) => void): void {
+  const top = mkdtempSync(path.join(os.tmpdir(), "espalier-rules-map-"));
+  const root = path.join(top, "app");
+  const at: Project = {
+    run(...args) {
+      const result = spawnSync(process.execPath, [cli, ...args], { cwd: root, encoding: "utf8" });
+      return { status: result.status, output: result.stdout + result.stderr };
+    },
+    write(entries) {
+      for (const [file, text] of Object.entries(entries)) {
+        mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+        writeFileSync(path.join(root, file), text);
+      }
+    },
+    read: (file) => readFileSync(path.join(root, file), "utf8"),
+    has: (file) => existsSync(path.join(root, file)),
+    map() {
+      const built = at.run("build");
+      assert.equal(built.status, 0, built.output);
+      return /```text\n(.*?)\n```/s.exec(at.read(GUIDE))?.[1] ?? "";
+    },
+  };
+  try {
+    mkdirSync(root);
+    at.write({ "espalier.config.yaml": CONFIG, ...files });
+    body(at);
+  } finally {
+    rmSync(top, { recursive: true, force: true });
+  }
+}
+
+test("the map lists where the answer changes, and what leads there", () => {
+  project({
+    "espalier/ESPALIER.mjs": LOCKED,
+    "espalier/src/features/ESPALIER.mjs": OPEN,
+    "espalier/src/features/checkout/ESPALIER.mjs": LOCKED,
+    "espalier/src/index.ts.mjs": OPEN,
+    "espalier/src/other.ts.mjs": NOTE,
+    "espalier/migrations/[n=00].sql.mjs": FROZEN,
+  }, (at) => {
+    assert.equal(at.map(), [
+      "espalier/           locked",
+      "└─ src/",
+      "   ├─ features/     open",
+      "   │  └─ checkout/  locked",
+      "   └─ index.ts.mjs  open",
+    ].join("\n"));
+  });
+});
+
+test("a base's places are the base's, whatever the project says beside them", () => {
+  project({
+    "espalier.config.yaml": `extends: ../base\n${CONFIG}`,
+    "../base/espalier.config.yaml": CONFIG,
+    "../base/espalier/lib/[name].ts.mjs": NOTE,
+    "../base/espalier/db/[n=00].sql.mjs": FROZEN,
+    "espalier/db/ESPALIER.mjs": LOCKED,
+    "espalier/own/a.ts.mjs": NOTE,
+  }, (at) => {
+    const map = at.map();
+    assert.match(map, /^espalier\/ +base; the project's own rules are open$/m);
+    assert.match(map, /─ lib\/ +base$/m);
+    assert.match(map, /─ db\/ +base; the project's own rules are locked$/m);
+    assert.match(map, /─ own\/ +open$/m);
+    assert.match(at.read(GUIDE), /A base's rules come from `\.\.\/base`/);
+    assert.match(at.read("AGENTS.MD"), /read which rules may change in \[`espalier\/AGENTS\.MD`\]\(espalier\/AGENTS\.MD\)/);
+  });
+});
+
+test("check reports the map's drift", () => {
+  project({}, (at) => {
+    at.write({ "espalier/a.ts.mjs": NOTE });
+    assert.equal(at.run("build").status, 0);
+    const built = at.read(GUIDE);
+    assert.match(built, /Every rule here is open/);
+    at.write({ "espalier/a.ts.mjs": LOCKED });
+    const drift = at.run("build", "--check");
+    assert.equal(drift.status, 1);
+    assert.match(drift.output, /changed +espalier\/AGENTS\.MD/);
+    assert.equal(at.read(GUIDE), built, "a check writes nothing");
+    assert.match(at.map(), /a\.ts\.mjs +locked$/m);
+    const kept = at.read(GUIDE);
+    assert.equal(at.run("migrate").status, 0);
+    assert.equal(at.read(GUIDE), kept, "migrate keeps the map that is there");
+    assert.equal(at.run("build", "--check").status, 0);
+  });
+});
+
+test("the guide init writes is the one the first build would write", () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), "espalier-rules-map-"));
+  try {
+    const run = (...args: string[]) => spawnSync(process.execPath, [cli, ...args], { cwd: root, encoding: "utf8" });
+    assert.equal(run("init", "--no-ignore-file").status, 0);
+    const written = readFileSync(path.join(root, GUIDE), "utf8");
+    assert.equal(run("build").status, 0);
+    assert.equal(readFileSync(path.join(root, GUIDE), "utf8"), written);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a guide the project keeps gets only the map, wherever its markers are", () => {
+  project({ [GUIDE]: "# Ours\r\n\r\nLocal notes.\r\n", "espalier/a.ts.mjs": LOCKED }, (at) => {
+    at.map();
+    const first = at.read(GUIDE);
+    assert.match(first, /^<!-- espalier rules map: .*-->\r\n/);
+    assert.ok(first.endsWith("<!-- end of the rules map -->\r\n\r\n# Ours\r\n\r\nLocal notes.\r\n"), first);
+    assert.doesNotMatch(first, /Authoring rules/);
+    const [, section] = /^(.*?-->.*?-->)\r\n\r\n/s.exec(first)!;
+    at.write({ [GUIDE]: `# Ours\r\n\r\n${section}\r\n\r\nAfter.\r\n`, "espalier/a.ts.mjs": NOTE });
+    assert.equal(at.run("build").status, 0);
+    assert.match(at.read(GUIDE), /^# Ours\r\n\r\n<!-- .*Every rule here is open.*-->\r\n\r\nAfter\.\r\n$/s);
+
+    at.write({ [GUIDE]: "# Ours\n\n<!-- end of the rules map -->\n" });
+    const refused = at.run("build", "--format", "jsonl");
+    assert.equal(refused.status, 2);
+    assert.match(refused.output, /"code":"rules_map_markers"/);
+  });
+});
+
+test("where skip leaves the name to the rule tree, there is no map and the documents name explain", () => {
+  project({ "espalier.config.yaml": "ignoreFiles: []\nskip: []\n", "espalier/a.ts.mjs": LOCKED }, (at) => {
+    assert.equal(at.run("build").status, 0);
+    assert.equal(at.has(GUIDE), false);
+    assert.match(at.read("AGENTS.MD"), /^Before changing a rule, ask `espalier explain <path>` whether it is locked\.$/m);
+  });
+});
+
+test("an absent guide is written, and a project without protection says nothing about locks", () => {
+  project({ "espalier/a.ts.mjs": NOTE }, (at) => {
+    assert.equal(at.run("build").status, 0);
+    assert.ok(at.read(GUIDE).startsWith(AUTHORING_SENTINEL));
+    assert.doesNotMatch(at.read("AGENTS.MD"), /Before changing a rule|locked/);
+  });
+});
+
+test("members that only say they are frozen are counted from the fourth on, and one with a note is not", () => {
+  const release = (count: number): Record<string, string> => Object.fromEntries(
+    Array.from({ length: count }, (_, index) => [`espalier/notes/0${index}.md.mjs`, FROZEN]),
+  );
+  project({ "espalier/notes/[n=00].md.mjs": NOTE, ...release(3) }, (at) => {
+    assert.match(at.map(), /00\.md\.mjs +locked/);
+    assert.match(at.read("notes/AGENTS.MD"), /─ 00\.md ❄️/);
+    at.write(release(6));
+    at.write({ "espalier/notes/05.md.mjs": `export const guidance = "Read this one.";\n${FROZEN}` });
+    assert.match(at.map(), /─ 6 members of \[n=00\]\.md\.mjs +locked$/m);
+    const document = at.read("notes/AGENTS.MD");
+    assert.doesNotMatch(document, /00\.md/);
+    assert.match(document, /\(5 frozen members declared\)/);
+    assert.match(document, /^5 members are declared only to freeze them: their files do not change once\nmerged\.\n\nConcrete instances/m);
+    assert.match(document, /05\.md` ❄️/);
+    assert.match(at.run("explain", "notes/").output, /00\.md/);
+  });
+});

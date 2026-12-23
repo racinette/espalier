@@ -372,11 +372,15 @@ function discovery(config: Config, root: string): Discovery {
   return isBoundary(candidate, configRelative, ignoreRules) ? "boundary" : "content";
 }
 
-export async function openConfig(config: Config, options: CompileOptions = {}): Promise<Repository> {
+/** Compiles the espalier a configuration names, without reading the repository it governs. */
+export async function compileConfig(config: Config, options: CompileOptions = {}): Promise<Espalier> {
   const session = startImplementations(config.layers.map((layer) => layer.rulesDir), config.addonPaths);
-  let espalier: Espalier;
-  try { espalier = await compile(config.root, config.espalierRoot, config.skip, config, options); }
+  try { return await compile(config.root, config.espalierRoot, config.skip, config, options); }
   finally { session.close(); }
+}
+
+export async function openConfig(config: Config, options: CompileOptions = {}): Promise<Repository> {
+  const espalier = await compileConfig(config, options);
 
   const { visibilityRules, ignoreRules, loadIgnore, loadVisibility } = walkRules(config);
 

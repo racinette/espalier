@@ -45,21 +45,19 @@ test("a root lock produces drift without writes, and a locked espalier permits n
     const rule = readFileSync(path.join(root, "espalier/main.ts.mjs"), "utf8");
     assert.equal(run(root, ["build"]).status, 0);
     const unlocked = readFileSync(doc, "utf8");
-    assert.doesNotMatch(unlocked, /🔒/);
-    put("espalier/ESPALIER.mjs", 'export const guidance = "Authored policy stays here.";\nexport const locked = false;\n');
-    assert.equal(run(root, ["build", "--check"]).status, 0, "an explicit false equals the default");
-    put("espalier/ESPALIER.mjs", 'export const guidance = "Authored policy stays here.";\nexport const locked = true;\n');
+    assert.doesNotMatch(unlocked, /Before changing a rule/);
+    put("espalier/ESPALIER.mjs", 'export const guidance = "Authored policy stays here.";\nexport const protection = "open";\n');
+    assert.equal(run(root, ["build", "--check"]).status, 0, "an explicit \"open\" equals the default");
+    put("espalier/ESPALIER.mjs", 'export const guidance = "Authored policy stays here.";\nexport const protection = "locked";\n');
     const drift = run(root, ["build", "--check", "--format", "jsonl"]);
     assert.equal(drift.status, 1, drift.stdout + drift.stderr);
     assert.match(drift.stdout, /"state":"changed"/);
     assert.equal(readFileSync(doc, "utf8"), unlocked);
     assert.equal(run(root, ["build"]).status, 0);
     const locked = readFileSync(doc, "utf8");
-    assert.match(locked, /needs explicit authorization naming that change/);
-    // Stated once where it begins: everything under the root continues it.
-    assert.match(locked, /^    \.\/ 🔒$/m);
-    assert.match(locked, /─ main\.ts(?: |$)/m);
-    assert.doesNotMatch(locked, /main\.ts 🔒/);
+    assert.match(locked, /needs explicit approval that names the change/);
+    assert.match(locked, /^Before changing a rule, ask `espalier explain <path>` whether it is locked\.$/m);
+    assert.match(locked, /^    \.\/$/m, "a lock has no mark beside code");
     assert.match(locked, /Authored policy stays here/);
     assert.equal(run(root, ["create", "main.ts"]).status, 0);
     assert.equal(run(root, ["lint"]).status, 0);
@@ -91,9 +89,9 @@ test("a guidance mode in the config is refused by build and validated by migrate
   }
 });
 
-test("a lock that is not a boolean is refused", () => {
+test("a protection that is none of the three values is refused", () => {
   scratch((root, put) => {
-    put("espalier/main.ts.mjs", 'export const description = "entry"; export const guidance = ""; export const locked = "yes";\n');
+    put("espalier/main.ts.mjs", 'export const description = "entry"; export const guidance = ""; export const protection = "sealed";\n');
     const result = run(root, ["build", "--format", "jsonl"]);
     assert.equal(result.status, 2, result.stdout + result.stderr);
     assert.match(result.stdout, /"code":"module_invalid_export"/);
@@ -117,11 +115,11 @@ test("migration turns a fixed mode into a root lock through legacy folding, idem
     assert.doesNotMatch(next, /inline:/);
     const rootModule = readFileSync(path.join(root, "espalier/ESPALIER.mjs"), "utf8");
     assert.match(rootModule, /fold = true/);
-    assert.match(rootModule, /\S\n\nexport const locked = true;\n$/, "set apart from what the module says");
+    assert.match(rootModule, /\S\n\nexport const protection = "locked";\n$/, "set apart from what the module says");
     assert.equal(run(root, ["migrate"]).status, 0);
     assert.equal(readFileSync(path.join(root, "espalier.config.yaml"), "utf8"), next);
     assert.equal(run(root, ["build"]).status, 0);
-    assert.match(readFileSync(path.join(root, "AGENTS.MD"), "utf8"), /A module marked 🔒 in \*\*Project layout\*\* or in a heading is locked/);
+    assert.match(readFileSync(path.join(root, "AGENTS.MD"), "utf8"), /^Some rules here are finished: `espalier explain <path>` says which\.$/m);
   });
 });
 
@@ -129,7 +127,7 @@ test("suppressed guidance retains authored prose and adopting files leaves the r
   scratch((root, put) => {
     put("espalier.config.yaml", config("  espalierGuidance: false\n"));
     rmSync(path.join(root, "espalier/ESPALIER.MD"));
-    put("espalier/ESPALIER.mjs", 'export const guidance = "Authored policy stays here.";\nexport const locked = true;\n');
+    put("espalier/ESPALIER.mjs", 'export const guidance = "Authored policy stays here.";\nexport const protection = "locked";\n');
     put("main.ts", "");
     put("lib/entry.ts", "export {};\n");
     const before = readFileSync(path.join(root, "espalier/ESPALIER.mjs"), "utf8");

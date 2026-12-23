@@ -34,61 +34,49 @@
   "explain": {
     "src/core/http.ts": {
       "exit": 0,
-      "object": { "rule": "src/core/http.ts.mjs", "locked": true, "lockedBy": "src/core/ESPALIER.mjs" }
+      "object": { "rule": "src/core/http.ts.mjs", "protection": "locked", "protectedBy": "src/core/ESPALIER.mjs" }
     },
     "src/core/": {
       "exit": 0,
-      "object": { "locked": true, "lockedBy": "src/core/ESPALIER.mjs" }
+      "object": { "protection": "locked", "protectedBy": "src/core/ESPALIER.mjs" }
     },
     "clients/": {
       "exit": 0,
       "object": {
         "rules": [
-          { "path": "clients/stripe.ts", "rule": "clients/stripe.ts.mjs" },
-          { "path": "clients/[provider].ts", "locked": true, "abstract": true }
+          { "path": "clients/stripe.ts", "rule": "clients/stripe.ts.mjs", "protection": "locked" },
+          { "path": "clients/[provider].ts", "protection": "locked", "abstract": true }
         ]
       }
     },
     "components/Button/index.tsx": {
       "exit": 0,
-      "object": { "sealedBy": ["components/ESPALIER.mjs"] }
+      "object": { "files": { "protection": "frozen", "protectedBy": "components/ESPALIER.mjs" } }
     },
     "components/Checkout/index.tsx": {
       "exit": 0,
-      "object": { "rule": "components/[component]/index.tsx.mjs" }
+      "object": {
+        "rule": "components/[component]/index.tsx.mjs",
+        "files": { "protection": "locked", "protectedBy": "components/Checkout/ESPALIER.mjs" }
+      }
     },
     "vendor/lib.js": {
       "exit": 0,
-      "object": { "frozen": true, "frozenBy": "vendor/ESPALIER.mjs", "sealedBy": ["vendor/ESPALIER.mjs"] }
+      "object": { "protection": "frozen", "files": { "protection": "frozen", "protectedBy": "vendor/ESPALIER.mjs" } }
     },
     "vendor/": {
       "exit": 0,
-      "object": { "frozen": true, "frozenBy": "vendor/ESPALIER.mjs", "sealedBy": ["vendor/ESPALIER.mjs"] },
-      "human": "human/frozen-sealed-prefix.txt"
+      "object": { "protection": "frozen", "files": { "protection": "frozen", "protectedBy": "vendor/ESPALIER.mjs" } },
+      "human": "human/frozen-prefix.txt"
     },
     "migrations/000101_users.sql": {
       "exit": 0,
-      "object": {
-        "frozen": true,
-        "frozenBy": "migrations/0001[ord=00]_users.sql.mjs",
-        "sealedBy": ["migrations/0001[ord=00]_users.sql.mjs"]
-      },
-      "human": "human/frozen-sealed.txt"
+      "object": { "files": { "protection": "frozen", "protectedBy": "migrations/0001[ord=00]_users.sql.mjs" } },
+      "human": "human/frozen.txt"
     },
     "locales/en.json": {
       "exit": 0,
-      "object": { "rule": "locales/[lang=a+].json.mjs", "sealedBy": ["locales/[lang=a+].json.mjs"] }
-    },
-    "themes/dark_base.css": {
-      "exit": 0,
-      "object": {
-        "groups": [{ "name": "theme", "sealed": true, "captures": { "theme": "dark" } }],
-        "sealedBy": ["themes/[theme=a+]_[part=a+].css.mjs groups.theme"]
-      }
-    },
-    "themes/": {
-      "exit": 0,
-      "object": { "rules": [{ "path": "themes/[theme=a+]_[part=a+].css", "groups": [{ "name": "theme", "sealed": true }] }] }
+      "object": { "rule": "locales/[lang=a+].json.mjs", "files": { "protection": "frozen", "protectedBy": "locales/[lang=a+].json.mjs" } }
     }
   }
 }

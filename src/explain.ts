@@ -8,14 +8,12 @@
 import path from "node:path";
 import { fail } from "./errors.js";
 import type { ConstraintAnswer, DeclaredGroupAnswer, RecursiveAnswer, RuleAnswer } from "./explainText.js";
-import { declaredGroup, espalierLock, rootGrouping, type Espalier, type GroupInstance, type Grouping, type LayerSource, type Lock, type StructuralRule } from "./compile.js";
+import { declaredGroup, rootGrouping, type Espalier, type GroupInstance, type Grouping, type LayerSource, type StructuralRule } from "./compile.js";
+import { directorySetting, type Protection, type Setting } from "./protection.js";
 import {
   isDirectoryOwnership,
-  directoryFreeze,
-  directorySeals,
-  fileFrozen,
-  fileSeals,
-  type Seal,
+  fileSetting,
+  repositoryDirectorySetting,
   structuralChecks,
   isOwnership,
   recursiveStep,
@@ -204,15 +202,14 @@ export async function explain(options: ExplainOptions, reporter: Reporter): Prom
         rule: visit.node.rule!.modulePath,
         ...layersOf(visit.node.rule!.module.sources),
         ...(visit.node.rule!.module.abstract ? { abstract: true } : {}),
-        ...(visit.node.rule!.module.locked ? { locked: true as const } : {}),
+        ...(visit.node.rule!.module.protection === "open" ? {} : { protection: visit.node.rule!.module.protection }),
         description: visit.node.rule!.module.description,
         guidance: visit.node.rule!.module.guidance.trim(),
         referenceImplementation: visit.node.rule!.module.referenceImplementation,
         required: required.has(visit.at) && inInstance(`${prefix}${visit.shown}`) && demanded(visit.at),
-        ...((groups) => groups.length > 0 ? { groups: groups.map(({ grouping, members, guidance, abstract, sealed }) => ({
+        ...((groups) => groups.length > 0 ? { groups: groups.map(({ grouping, members, guidance, abstract }) => ({
           name: grouping.name, by: grouping.by, description: grouping.description, guidance,
           ...(abstract ? { abstract: true as const } : {}),
-          ...(sealed ? { sealed: true as const } : {}),
           ...((here) => here.length > 0 ? { instances: here.map(declaredAnswer) } : {})(members.flatMap((member) => member.instances.filter((instance) =>
             instance.directory === null || instance.directory === path.posix.dirname(`${prefix}${visit.at}`)))),
         })) } : {})(gatherGroupings([...(visit.node.rule!.inherited ?? []), visit.node.rule!])),
@@ -228,9 +225,7 @@ export async function explain(options: ExplainOptions, reporter: Reporter): Prom
       referenceImplementation: doc?.referenceImplementation ?? null,
       ...(doc?.instanceOf === undefined ? {} : { instanceOf: `${((step) => step?.child ?? step?.contract)(espalier.steps.get(found.path)) ?? path.posix.normalize(path.posix.join(found.path, doc.instanceOf))}/` }),
       ...((step ?? level) === null ? {} : { recursive: recursiveAnswer(espalier, (step ?? level)!) }),
-      ...lockAnswer(espalierLock(espalier, found.path)),
-      ...frozenAnswer((({ frozen, by }) => ({ locked: frozen, by }))(directoryFreeze(espalier, target))),
-      ...sealedAnswer(directorySeals(espalier, prefix)),
+      ...protectionAnswer(directorySetting(espalier, found.path), repositoryDirectorySetting(espalier, target)),
       captures: found.captures,
       rules,
       // A refinement is drawn required where its level is an instance in
@@ -315,16 +310,15 @@ export async function explain(options: ExplainOptions, reporter: Reporter): Prom
   // docs/cli/explain/README.MD "Groupings".
   const directory = path.posix.dirname(target) === "." ? "" : path.posix.dirname(target);
   const checks = structuralChecks(owner.rule, target, owner.captures);
-  const memberships = gatherGroupings(checks.map((check) => check.rule)).map(({ grouping, members, guidance, abstract, sealed }) => {
+  const memberships = gatherGroupings(checks.map((check) => check.rule)).map(({ grouping, members, guidance, abstract }) => {
     // Every rule in the chain sees the file's captures under its own names; the grouping's are shared.
     const captures = checks.find((check) => check.rule.module.groups.includes(members[0]!))!.captures;
     let declared: GroupInstance | undefined;
     for (const member of members) declared = declaredGroup(member, captures, directory) ?? declared;
-    return { grouping, guidance, abstract, sealed, captures, declared };
-  }).map(({ grouping, guidance, abstract, sealed, captures, declared }) => ({
+    return { grouping, guidance, abstract, captures, declared };
+  }).map(({ grouping, guidance, abstract, captures, declared }) => ({
     name: grouping.name, by: grouping.by, description: grouping.description, guidance,
     ...(abstract ? { abstract: true as const } : {}),
-    ...(sealed ? { sealed: true as const } : {}),
     captures: Object.fromEntries(grouping.by.map((name) => [name, captures[name]!])),
     ...(declared === undefined ? {} : { instance: {
       ...declaredAnswer(declared),
@@ -347,9 +341,7 @@ export async function explain(options: ExplainOptions, reporter: Reporter): Prom
     rule: owner.rule.modulePath,
     ...layersOf(owner.rule.module.sources),
     ...(owner.rule.module.abstract ? { abstract: true } : {}),
-    ...lockAnswer({ locked: owner.rule.module.locked, by: owner.rule.module.lockedBy }),
-    ...frozenAnswer((({ frozen, by }) => ({ locked: frozen, by }))(fileFrozen(espalier, target, owner))),
-    ...sealedAnswer(fileSeals(espalier, target, owner)),
+    ...protectionAnswer({ protection: owner.rule.module.protection, by: owner.rule.module.protectedBy }, fileSetting(espalier, target, owner)),
     pattern: owner.rule.pattern,
     captures: owner.captures,
     description: owner.rule.module.description,
@@ -377,9 +369,9 @@ function relaxed(entry: MapEntry): MapEntry {
 /**
  * The groupings a chain of rules holds, contract first. A grouping a
  * restating rule adds to is one grouping: its guidance gathers in order, and
- * it is abstract or sealed when any part says so.
+ * it is abstract when any part says so.
  */
-function gatherGroupings(chain: readonly StructuralRule[]): { grouping: Grouping; members: Grouping[]; guidance: string; abstract: boolean; sealed: boolean }[] {
+function gatherGroupings(chain: readonly StructuralRule[]): { grouping: Grouping; members: Grouping[]; guidance: string; abstract: boolean }[] {
   const gathered = new Map<Grouping, Grouping[]>();
   for (const rule of chain) {
     for (const grouping of rule.module.groups) gathered.set(rootGrouping(grouping), [...(gathered.get(rootGrouping(grouping)) ?? []), grouping]);
@@ -388,7 +380,6 @@ function gatherGroupings(chain: readonly StructuralRule[]): { grouping: Grouping
     grouping, members,
     guidance: members.map((member) => member.guidance.trim()).filter((text) => text !== "").join("\n\n"),
     abstract: members.some((member) => member.abstract),
-    sealed: members.some((member) => member.sealed),
   }));
 }
 
@@ -399,17 +390,13 @@ function declaredAnswer(instance: GroupInstance): DeclaredGroupAnswer {
   };
 }
 
-/** A lock as explain reports it: present only when the module is locked. docs/LOCKS.MD. */
-function lockAnswer(lock: Lock): { locked?: true; lockedBy?: string } {
-  return lock.locked && lock.by !== null ? { locked: true, lockedBy: lock.by } : {};
-}
-
-/** The sealed collections a path belongs to, when there are any. docs/LOCKS.MD "Sealed collections". */
-function sealedAnswer(seals: Seal[]): { sealedBy?: string[] } {
-  return seals.length === 0 ? {} : { sealedBy: seals.map((seal) => seal.by) };
-}
-
-/** A freeze as explain reports it: present only when the files are frozen. docs/LOCKS.MD "Frozen files". */
-function frozenAnswer(freeze: Lock): { frozen?: true; frozenBy?: string } {
-  return freeze.locked && freeze.by !== null ? { frozen: true, frozenBy: freeze.by } : {};
+/**
+ * The setting of a path's rule and of its files, as explain reports them: each
+ * present only where some module decides it. docs/LOCKS.MD.
+ */
+function protectionAnswer(rule: Setting, files: Setting): { protection?: Protection; protectedBy?: string; files?: { protection: Protection; protectedBy: string } } {
+  return {
+    ...(rule.by === null ? {} : { protection: rule.protection, protectedBy: rule.by }),
+    ...(files.by === null ? {} : { files: { protection: files.protection, protectedBy: files.by } }),
+  };
 }

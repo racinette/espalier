@@ -4,10 +4,12 @@
 
 ## Project layout
 
-    vendor/patches/ 📪
+    vendor/patches/
     └─ [patch].diff 0+  a local patch
 
-📪 marks where a seal begins: no file, or for a grouping no group, joins or leaves the collection there or under it (`espalier help locks`). A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
+A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
+
+Before changing a rule, ask `espalier explain <path>` whether it is locked.
 
 ## Other repository paths
 

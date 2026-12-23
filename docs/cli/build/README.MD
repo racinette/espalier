@@ -8,6 +8,9 @@ espalier build --check
 espalier build --force
 ```
 
+Beside the documents for whoever writes the code, it writes [the rules
+map](#the-rules-map), for whoever changes the rules.
+
 Everything `build` writes is a generated artifact. The espalier is the source of truth; regenerate after changing it, and do not edit the output by hand.
 
 ## Usage
@@ -40,7 +43,7 @@ what it describes. Placement paths consist of static directory names.
 Placeholder and back-reference directory segments stop that prefix; a dynamic
 filename does not affect it.
 
-A named `instanceOf` specialization contributes an explicit static branch and
+A named instance contributes an explicit static branch and
 can have local generated guidance. An unnamed dynamic instance does not
 receive a generated document merely because it exists on disk. Shared
 guidance stays at the static prefix; `fold` may move it upward. See
@@ -249,7 +252,7 @@ Branches are drawn with box-drawing characters: `├─ ` for an entry with sibl
     │     └─ {provider}.ts     the client ({provider} repeats what [provider]
     │                          matched)
     │
-    ├─ main.ts 🔒              the entry point
+    ├─ main.ts ❄️              the entry point
     │
     └─ notes.md                developer notes (optional)
 ```
@@ -285,9 +288,7 @@ document uses, its headings' included:
 
 | Mark | Means |
 |---|---|
-| 🔒 🔓 | a lock begins, or ends: changing what a locked module declares needs explicit authorization, and a locked rule of an extended base cannot be edited at all; see [LOCKS.MD](../../LOCKS.MD) |
-| ❄️ ☀️ | a freeze begins, or ends: an existing frozen file keeps its content and is never removed; see [LOCKS.MD](../../LOCKS.MD#frozen-files) |
-| 📪 📬 | a seal begins, or ends: no file joins or leaves a sealed collection; see [LOCKS.MD](../../LOCKS.MD#sealed-collections) |
+| ❄️ ☀️ | a freeze begins, or ends: a frozen file does not change once merged; see [LOCKS.MD](../../LOCKS.MD#frozen-files) |
 | 📋 | an abstract contract: every match must be declared in the espalier, and an undeclared one is reported |
 | 🔁 | a [recursive directory](../../MATCHING.MD#recursive-directories), which reaches any depth |
 | 🔙 | a [way back](../../MATCHING.MD#leading-back-to-the-contract), `{name}+` or `{name}(0..)`: the directory holding it leads back to the recursive directory it names |
@@ -304,7 +305,7 @@ optional, because their existence follows from their contents.
 **A pattern carries a count instead.** `0+` by default, `1+` for
 `minMatches = 1`, and the minimum itself above that. The trailing `/` says
 whether the pattern names files or directories. Named specializations count
-toward their base collections; independent static siblings do not. These
+toward their base collections; exceptions do not. These
 counts preserve the restrictions expressed by the pattern; none promises that
 an arbitrary name is accepted. On a 📋 contract the count is of declared
 members, since an undeclared match is reported rather than accepted.
@@ -343,29 +344,29 @@ Any other legend is one paragraph. The sentence about `(optional)` appears
 only in a document whose map tags something optional; without one, every
 named entry on the map is required.
 
-**A lock, freeze or seal is marked where it begins and where it ends**, never
-on what merely continues it, which is how they apply: a module takes its
-directory's state unless it says otherwise. The first row states the
-document's own directory, so every document stands alone: in a fully locked
-espalier it carries the only 🔒. Below it, 🔒, ❄️ or 📪 marks a node that
-closes where the node above it is open, and 🔓, ☀️ or 📬 one that reopens where
-the node above it is closed, so every row's state is read off the nearest mark
-above it. A section heading is marked the same way against its directory, and
-a declared group or grouping against its rule, since groups have no row in
-the map: a group that freezes itself carries ❄️, one that thaws itself ☀️,
-and a sealed grouping 📪. Only a directory can reopen a seal, so 📬 marks
-directories; a rule or group seal is always marked 📪.
+**A freeze is marked where it begins and where it ends**, never on what merely
+continues it. The first row states the document's own directory, so every
+document stands alone. Below it, ❄️ marks a node that is frozen where the node
+above it is not, and ☀️ one that is not where the node above it is, so every
+row's state is read off the nearest mark above it. A section heading is marked
+the same way against its directory, and a declared group against its rule, since
+groups have no row in the map.
 
-In an espalier that [extends](../../CONFIG.MD#extends) a base, a node is locked
-as [LOCKS.MD](../../LOCKS.MD#across-layers) says for layers, so in a directory
-the base locks an instance the project declares carries 🔓. The legend then
-says of 🔒 that a locked rule of an extended base cannot be edited here, and
-that changing what the project itself locks needs explicit authorization.
+Locks have no mark. Beside code one reads as "do not touch", in the places where
+the work belongs. Where something is protected, or comes from a base, a line
+under the legends points to [the rules map](#the-rules-map) instead:
+
+```markdown
+Before changing a rule, read which rules may change in [`../../espalier/AGENTS.MD`](../../espalier/AGENTS.MD).
+```
+
+Where the project has [no place for the map](#the-rules-map), the line names
+`espalier explain <path>`.
 
 ### Suffixes
 
-Five annotations need words, and stay in parentheses after the description,
-comma-joined inside one pair in the order below, `optional` last: `(literal
+Six annotations need words, and stay in parentheses after the description,
+comma-joined inside one pair in the order below: `(literal
 name, instance of [route]/, optional)`.
 
 **`instance of <contract>`** identifies a named specialization: `Flights/`
@@ -373,13 +374,13 @@ can read `(instance of [feature]/)`, and `search.ts` can read `(instance of
 [operation].ts)`. The contract is the sibling name in the effective inherited
 tree, with a trailing `/` for a directory and without the rule module's `.mjs`
 suffix for a file. This remains visible on a directory where the map stops at a
-deeper generated document. Ordinary inherited children without their own
-`instanceOf` declaration do not acquire this annotation; they follow the
+deeper generated document. Ordinary inherited children with no module of their
+own do not acquire this annotation; they follow the
 containing directory's contract.
 
 **`level of <contract>`** identifies a
 [named level](../../INSTANCES.MD#directories-on-the-way) of a recursive
-directory: a static directory the rule tree names, without `instanceOf`, that
+directory: a static directory the rule tree names, without declaring it, that
 is still a step of the contract. Beside `routes/[segment]+/`, `markets/` reads
 `market endpoints (level of [segment]+/)`, and a quoted directory on the way
 to a declaration reads `(literal name, level of [segment]+/)`. The contract is
@@ -403,6 +404,9 @@ an instance, so neither is tagged unless it is declared optional; the 🔁 legen
 and the section's "Required when …" sentence say where they apply. Whenever the
 map tags something `optional`, the legend says once that a named file or
 directory must exist unless it is tagged `(optional)`.
+
+**`N frozen members declared`** on a file contract counts its [declared
+members](#counted-members) that have no row of their own.
 
 ### The complete account
 
@@ -616,7 +620,7 @@ Steps are numbered from 01 with no gaps.
 A grouping with an empty `by` is headed "Together, all files in a directory".
 A rule whose own body is empty still gets its section when it declares a
 grouping, since the sub-section needs a parent. A grouping with no
-description, guidance or declared groups, that is neither abstract nor sealed,
+description, guidance or declared groups, that is not abstract,
 has nothing to say and no sub-section. A contract's instances come before its
 groupings, so the sentence introducing them sits under the rule's heading and
 not under a grouping's.
@@ -722,6 +726,24 @@ is [compact](#folding-subtrees): it has no section there, and its line in
 this list is all the document says of it. The list is then followed by "An
 instance listed without a section of its own has exactly the contract's
 files."
+
+#### Counted members
+
+A file member may be declared only to say that it is finished, as published
+release notes are frozen one by one. Four or more members of one contract that
+say nothing beyond `instanceOf` and `protection` are counted rather than listed,
+so the document does not grow with each. The contract's row says how many, `(23
+frozen members declared)`, and its section says it in a sentence:
+
+```markdown
+23 members are declared only to freeze them: their files do not change once merged.
+```
+
+Where some are not frozen, the row and the sentence say how many are. A member
+that is `optional`, or has guidance, a description, a `referenceImplementation` or
+groups of its own, keeps its row and its section. Declared groups with nothing to
+say are counted in the same way. [`explain`](../explain/README.MD#a-prefix) lists
+every member.
 
 A file declared in an instance directory that takes over an inherited static
 file has no dynamic contract to nest under. Its section opens with "Inherits
@@ -925,8 +947,8 @@ retain their globs instead of being described as a broader file kind.
 ### Operational guidance
 
 The repository root document ends with an operational introduction. Its
-architecture paragraphs describe changes in unlocked modules, shown below, and
-add the [locked](../../LOCKS.MD) behaviour whenever the espalier has a lock.
+architecture paragraphs describe changes to open rules, shown below, and add
+[what needs approval](#what-needs-approval) where something is protected.
 The introduction names `espalier help` as this CLI version's manual: the
 working loop is not the whole reference.
 
@@ -1028,36 +1050,50 @@ sibling subtrees.
 ```
 
 The boundary is followed by an `Architecture changes` section with the same
-architecture paragraphs, stated for that child's own locks: a child's root
-starts unlocked whatever its parent locks, so a locked child can sit under an
-unlocked parent and the other way around.
+architecture paragraphs, stated for that child's own settings: a child starts
+open whatever its parent says.
 
-When the espalier freezes any files, a paragraph says never to edit, rename or
-delete a frozen file, and to add a new one where the contract admits it. When
-it seals any collection, a paragraph says never to add a file to a sealed
-collection or remove one from it, and to report the path the work needs and
-wait for authorization, as for a lock.
+#### What needs approval
 
-When the espalier has a lock, a further paragraph follows the unlocked ones.
-Work inside locked modules stays ordinary; a change to what a locked module
-declares needs explicit authorization naming it, however obvious, and the
-agent reports the path and role the work needs and pauses that part of the
-work. Changing a `locked` export always needs authorization. The paragraph
-points to `espalier help locks` rather than restating what each lock covers.
-
-When the espalier extends a base that has locks, this paragraph comes first:
+Where something is protected, further paragraphs follow those on open rules, each
+only where it applies. When the espalier extends a base:
 
 ```markdown
-Rules that come from an extended base cannot be edited here. In a directory
-the base locks, you may add guidance or checks to its rules and declare
-instances of its contracts; a new pattern, a new constraint, or a rule for a
-path the base does not accept is refused. When the work needs one, report the
-path and role it needs, since the change belongs in the base.
+Rules that come from an extended base cannot be changed here. You may add
+guidance or checks to them and declare members of the base's patterns. Where
+the base is locked, a new pattern, a new constraint or a path it does not
+accept is refused. When the work needs one, report the path and the role: the
+change belongs in the base.
 ```
 
-The paragraph on authorization then appears only where the project has locks
-of its own, after a sentence naming the modules that set them, since a mark
-does not say whose lock it is.
+When a module of the project itself is locked or frozen:
+
+```markdown
+Some rules here are finished: the map in [`espalier/AGENTS.MD`](espalier/AGENTS.MD)
+shows which.
+
+Work the rules already admit needs nothing more: editing, creating and deleting
+files, and adding a member of a pattern with its first note.
+
+Changing or removing a locked rule, its guidance and its `protection`
+included, needs explicit approval that names the change, however obvious it is.
+So does adding a pattern, a constraint, an exception (`instanceOf = null`) or a
+name no pattern admits where the rules are locked. Report the path and the role
+the work needs, pause that part, and continue with the rest. Do not place the
+work in a catch-all or widen an open pattern to avoid asking.
+`espalier help locks` has the details.
+```
+
+When any layer freezes files:
+
+```markdown
+Files marked ❄️ in **Project layout** or in a heading are frozen, and so is
+everything under the mark until a ☀️, and the members it counts as frozen.
+Once merged, never edit, rename or delete one, even to fix it: add a new file
+where a pattern admits one, such as the next migration. A frozen directory or
+declared group takes no new file either; report the path the work needs and
+wait for approval.
+```
 
 Set `build.espalierGuidance: false` to omit the canned operational and
 architecture sections, including the nested governance boundary. The setting does not
@@ -1278,6 +1314,35 @@ written anywhere. Other planning failures still stop the entire build.
 With `--check`, it permits the comparison but still writes nothing; the
 unmarked target is reported as changed. It never deletes an unmarked orphan.
 
+## The rules map
+
+`build` writes [the map of which rules may change](../../LOCKS.MD#the-rules-map)
+at the top of the guide in the espalier's root, `espalier/AGENTS.MD`, between two
+marker comments. `--check` reports the file as drift when either the map or the
+guide around it is out of date.
+
+| The file | What `build` writes |
+|---|---|
+| is there, and its first line is the one espalier ships it with | the whole file: the map, and this release's guide |
+| is absent | the whole file, as `init` would have |
+| is there without that first line, a copy the project keeps as its own | only the map, between the markers, or at the top where there are none |
+| is not covered by the configuration's `skip` | nothing: the name belongs to the rule tree, so the project declines the guide and the map |
+
+`init` writes the same file, with the map of an empty espalier, so a first `build`
+leaves it as it is. `migrate` updates the guide and keeps the map that is there.
+An espalier directory that does not exist, in a project that only extends a
+base, is not created. A copy with one marker and not the other is refused as
+`rules_map_markers`.
+
+### Before a migration
+
+The guide also shows whether an older espalier was migrated. Before
+`protection`, a name beside a pattern was a rule of its own without saying so,
+and [`migrate`](../migrate/README.MD#protection) writes `instanceOf = null` there.
+Where the guide is the shipped one of such a release and there are such names,
+`build` stops with `not_migrated`, names them, and writes nothing, since a new
+guide would remove what shows that they are still to be converted.
+
 ## Folding subtrees
 
 Export `fold = true` in a directory's `ESPALIER.mjs` exports to fold that
@@ -1329,12 +1394,12 @@ files."
 
 An instance says something of its own, and keeps its section and every entry
 beneath its row, when its directory module carries `guidance`, a
-`referenceImplementation`, or a `locked`, `frozen` or `sealed` export. It does
+`referenceImplementation`. It does
 too when the rule tree holds any module beneath it other than those of the
 deeper instances and levels it holds, such as a restated file, an independent
 directory or a constraint, and when anything else gives it a section of its
-own, such as a contract inherited into it. A `description` or
-`optional = true` alone does not count, because its row carries both. The
+own, such as a contract inherited into it. A `description`, a `protection` or
+`optional = true` alone does not count, because its row carries each. The
 directory holding a `(0..)` contract, declared an instance of it, is never
 compact. Compaction applies only when the instance and its contract share a
 document. An instance with a document of its own is rendered in full there.
@@ -1361,7 +1426,7 @@ Every operational failure code is listed in [ERRORS.MD](../../ERRORS.MD).
 
 ## Named instances
 
-A directory declaring `instanceOf` has inherited structure and locally authored
+A directory instance has inherited structure and locally authored
 domain guidance. Its concrete layout includes inherited files, unless it is
 [compact](#folding-subtrees) in a folded document. Its document
 opens by naming its contract and the document where the contract's guidance is stated, and a

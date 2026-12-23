@@ -5,7 +5,7 @@
 // to see the old file, edit it as text, and visit children the way `lint` and
 // `build` do.
 
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmdirSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { parse } from "acorn";
 import { isMap, isNode, parseDocument } from "yaml";
@@ -14,6 +14,7 @@ import {
   CONFIG_FILENAME,
   IGNORE_FILENAME,
   SHIPPED_SKIP,
+  loadConfig,
   locateConfig,
   parseLegacyGuidanceMode,
   parseLintConfig,
@@ -21,18 +22,20 @@ import {
 } from "./config.js";
 import { listEntries, NODE_DESCRIPTION, readLegacyNodeDoc, sourceCode } from "./compile.js";
 import { parseSegment, parseStructuralLeaf, quoteMask, quoteName, unquote } from "./pattern.js";
-import { vendorAuthoring } from "./init.js";
-import { fail } from "./errors.js";
+import { fail, OperationalError } from "./errors.js";
 import { collectCandidates } from "./files.js";
 import { compileIgnore, ignores } from "./ignore.js";
 import { eachChild } from "./nested.js";
+import { planProtection, type Change } from "./migrateProtection.js";
 import type { Reporter } from "./output.js";
 import { readIgnoreFile } from "./repository.js";
+import { guidePath, guidePredatesMap, shippedGuide } from "./rulesMap.js";
 import { compileVisibility } from "./visibility.js";
 
 const CURRENT_KEYS = new Set([
   "pin",
   "name",
+  "extends",
   "root",
   "ignoreFiles",
   "skip",
@@ -42,21 +45,12 @@ const CURRENT_KEYS = new Set([
   "version",
 ]);
 
-/**
- * One planned write: `contents` at `path`, replacing `remove` when the file
- * moves. A dropped change only removes `remove`.
- */
-interface Change {
-  path: string;
-  contents: string;
-  remove?: string;
-  drop?: boolean;
-}
-
 export interface MigrateOptions {
   cwd: string;
   config: string | undefined;
   dryRun: boolean;
+  /** The project the command was run in, when this is one inside it. */
+  from?: string;
 }
 
 function compareRelease(left: string, right: string): number {
@@ -103,9 +97,11 @@ export function rewriteConfigText(
   lines = lines.filter((line, index) => !/^(version|pin)\s*:/.test(line) &&
     !(line.trim() === "" && index > 0 && /^(version|pin)\s*:/.test(lines[index - 1]!)));
 
+  // A project that extends a base takes both from it.
   const additions: string[] = [];
-  if (!("ignoreFiles" in values)) additions.push("ignoreFiles: []");
-  if (!("skip" in values)) {
+  const inherits = "extends" in values && values["extends"] !== null;
+  if (!inherits && !("ignoreFiles" in values)) additions.push("ignoreFiles: []");
+  if (!inherits && !("skip" in values)) {
     additions.push(["skip:", ...SHIPPED_SKIP.map((entry) => `  - ${entry}`)].join("\n"));
   }
 
@@ -123,16 +119,16 @@ function legacyGuidanceMode(values: Record<string, unknown>): "evolving" | "fixe
 }
 
 /**
- * A fixed guidance mode is a lock on the whole espalier: `locked = true` on
- * its root directory module, created when there is none. docs/LOCKS.MD.
+ * A fixed guidance mode is a lock on the whole espalier: `protection = "locked"`
+ * on its root directory module, created when there is none. docs/LOCKS.MD.
  */
 function lockRoot(root: string, espalierRoot: string, changes: Change[]): void {
   const destination = path.join(root, espalierRoot, "ESPALIER.mjs");
   const planned = changes.find((change) => change.path === destination);
-  const declares = (source: string): boolean => /\bexport\s+const\s+locked\b/.test(sourceCode(source));
+  const declares = (source: string): boolean => /\bexport\s+const\s+protection\b/.test(sourceCode(source));
   // Set apart from what the module already says, by one blank line.
   const appended = (source: string): string =>
-    `${source}${source === "" || source.endsWith("\n\n") ? "" : source.endsWith("\n") ? "\n" : "\n\n"}export const locked = true;\n`;
+    `${source}${source === "" || source.endsWith("\n\n") ? "" : source.endsWith("\n") ? "\n" : "\n\n"}export const protection = "locked";\n`;
   if (planned !== undefined) {
     if (!declares(planned.contents)) planned.contents = appended(planned.contents);
     return;
@@ -210,6 +206,10 @@ function discoverChildren(
   }
 
   const ignoreRules = compileIgnore(ignore);
+  // A base's configuration names ignore files of the projects that extend it.
+  // Without them nothing says what is hidden here, installed packages
+  // included, so no directory is taken for a child.
+  if (ignoreFiles.some((entry) => !existsSync(path.join(root, entry)))) return [];
   const visibilityRules = ignoreFiles.map((entry) =>
     compileVisibility(readIgnoreFile(root, entry), entry),
   );
@@ -237,10 +237,25 @@ function discoverChildren(
   return findChildren(candidates, configRelative, ignoreRules);
 }
 
-function migrateOne(options: MigrateOptions, reporter: Reporter): { root: string; children: string[] } {
+/** One project's migration, planned: what it writes and removes, and what it reports once that is done. */
+interface Planned {
+  writes: { path: string; contents: string }[];
+  removes: string[];
+  /** The rule tree, whose directories a rename may empty. */
+  rules: string;
+  report: (() => void)[];
+}
+
+async function planOne(options: MigrateOptions, into: Reporter): Promise<{ root: string; children: string[]; planned: Planned }> {
   const configPath = locateConfig(options.config, options.cwd);
   const root = path.dirname(configPath);
   const { text, values } = readConfigFile(configPath);
+  // Nothing is said to be written until every project has a plan.
+  const planned: Planned = { writes: [], removes: [], rules: "", report: [] };
+  const reporter: Pick<Reporter, "record" | "warning"> = {
+    record: (entry) => { planned.report.push(() => into.record(entry)); },
+    warning: (message) => { planned.report.push(() => into.warning(message)); },
+  };
 
   for (const key of Object.keys(values)) {
     if (!CURRENT_KEYS.has(key)) {
@@ -258,17 +273,18 @@ function migrateOne(options: MigrateOptions, reporter: Reporter): { root: string
     fail("config_invalid_value", "root must name a directory inside the repository");
   }
   const wanted = rewriteConfigText(text, values);
-  const skip = skipAfterRewrite(values);
+  const skip = "skip" in values || (values["extends"] ?? null) === null ? skipAfterRewrite(values) : inheritedSkip(configPath, root);
   const ignorePath = path.join(root, IGNORE_FILENAME);
   const previousIgnore = existsSync(ignorePath) ? readFileSync(ignorePath, "utf8") : "";
   let wantedIgnore = previousIgnore;
+  let unreviewed = false;
   if (upgradesDotPaths(values)) {
     const rules = compileIgnore(previousIgnore.split("\n"));
     if (!ignores(rules, ".git") || !ignores(rules, ".git", true) ||
         !ignores(rules, "nested/.git") || !ignores(rules, "nested/.git", true)) {
       wantedIgnore += `${wantedIgnore.endsWith("\n") || wantedIgnore === "" ? "" : "\n"}\n# Version control metadata. Remove this entry to govern it explicitly.\n.git\n`;
     }
-    reviewDotEntries(path.join(root, espalierRoot), espalierRoot, skip, reporter);
+    unreviewed = reviewDotEntries(path.join(root, espalierRoot), espalierRoot, skip, reporter);
   }
   const changes = planGrammarMigration(root, espalierRoot, skip, inline === true);
   if (legacyGuidanceMode(values) === "fixed") lockRoot(root, espalierRoot, changes);
@@ -281,44 +297,81 @@ function migrateOne(options: MigrateOptions, reporter: Reporter): { root: string
   }
   planQuotedNames(root, espalierRoot, skip, changes, reporter);
   reviewGuidanceMode(path.join(root, espalierRoot), espalierRoot, skip, reporter);
+  // A config that records what older releases wrote dates its espalier.
+  const dated = "pin" in values || "version" in values || inline !== undefined || legacyGuidanceMode(values) !== undefined;
+  const guideAt = guidePath({ root, espalierRoot, skip });
+  const guide = guideAt !== null && existsSync(path.join(root, guideAt)) ? readFileSync(path.join(root, guideAt), "utf8") : null;
+  const within = path.relative(options.from ?? root, root).split(path.sep).join("/");
+  const warn = (message: string): void => reporter.warning(within === "" ? message : `${within}/${message}`);
+  await planProtection({
+    root, espalierRoot, skip, configPath, configText: wanted, changes, warn, unreviewed,
+    predates: dated || guidePredatesMap(guide),
+    report: (module, message) => warn(`${espalierRoot}/${module}: ${message}`),
+  });
   for (const change of changes) {
-    if (!options.dryRun) {
-      if (!change.drop) {
-        mkdirSync(path.dirname(change.path), { recursive: true });
-        writeFileSync(change.path, change.contents, "utf8");
-      }
-      if (change.remove) unlinkSync(change.remove);
-    }
+    if (!change.drop) planned.writes.push({ path: change.path, contents: change.contents });
+    if (change.remove) planned.removes.push(change.remove);
     if (!change.drop) reporter.record({ kind: "written", path: path.relative(root, change.path).split(path.sep).join("/") });
     if (change.remove) reporter.record({ kind: "deleted", path: path.relative(root, change.remove).split(path.sep).join("/") });
   }
+  planned.rules = path.join(root, espalierRoot);
+  const reported = path.relative(root, configPath).split(path.sep).join("/") || CONFIG_FILENAME;
+  if (wanted === text) {
+    reporter.record({ kind: "skipped", path: reported });
+  } else {
+    planned.writes.push({ path: configPath, contents: wanted });
+    reporter.record({ kind: "written", path: reported });
+  }
+
+  if (wantedIgnore !== previousIgnore) {
+    planned.writes.push({ path: ignorePath, contents: wantedIgnore });
+    reporter.record({ kind: "written", path: IGNORE_FILENAME });
+  }
+  // An old guide is what shows that this espalier is old, so it stays until
+  // the upgrade it waits for is done.
+  if (guideAt !== null && !(unreviewed && guidePredatesMap(guide))) {
+    const wantedGuide = shippedGuide(guide, guideAt);
+    if (wantedGuide !== null && wantedGuide !== guide) {
+      planned.writes.push({ path: path.join(root, guideAt), contents: wantedGuide });
+      reporter.record({ kind: "written", path: guideAt });
+    }
+  }
+
+  return { root, planned, children: discoverChildren(root, configPath, values, wantedIgnore.split("\n")) };
+}
+
+/** Writes every plan, or puts back what it wrote when one write fails. */
+function apply(plans: readonly Planned[]): void {
+  const originals = new Map<string, Buffer | null>();
+  const keep = (file: string): void => { if (!originals.has(file)) originals.set(file, existsSync(file) ? readFileSync(file) : null); };
+  try {
+    for (const { writes, removes } of plans) {
+      for (const { path: file, contents } of writes) {
+        keep(file);
+        mkdirSync(path.dirname(file), { recursive: true });
+        writeFileSync(file, contents, "utf8");
+      }
+      for (const file of removes) {
+        keep(file);
+        unlinkSync(file);
+      }
+    }
+  } catch (cause) {
+    for (const [file, contents] of originals) {
+      if (contents === null) rmSync(file, { force: true });
+      else writeFileSync(file, contents);
+    }
+    throw cause;
+  }
   // A directory a rename emptied goes with it, deepest first.
-  if (!options.dryRun) {
-    const rules = path.join(root, espalierRoot);
-    const emptied = [...new Set(changes.flatMap((change) => change.remove === undefined ? [] : [path.dirname(change.remove)]))]
-      .sort((a, b) => b.length - a.length);
-    for (let directory of emptied) {
+  for (const { removes, rules } of plans) {
+    for (let directory of [...new Set(removes.map((file) => path.dirname(file)))].sort((a, b) => b.length - a.length)) {
       while (directory.startsWith(rules + path.sep) && existsSync(directory) && readdirSync(directory).length === 0) {
         rmdirSync(directory);
         directory = path.dirname(directory);
       }
     }
   }
-  const reported = path.relative(root, configPath).split(path.sep).join("/") || CONFIG_FILENAME;
-  if (wanted === text) {
-    reporter.record({ kind: "skipped", path: reported });
-  } else {
-    if (!options.dryRun) writeFileSync(configPath, wanted, "utf8");
-    reporter.record({ kind: "written", path: reported });
-  }
-
-  if (wantedIgnore !== previousIgnore) {
-    if (!options.dryRun) writeFileSync(ignorePath, wantedIgnore, "utf8");
-    reporter.record({ kind: "written", path: IGNORE_FILENAME });
-  }
-  vendorAuthoring(root, espalierRoot, skip, reporter, options.dryRun);
-
-  return { root, children: discoverChildren(root, configPath, values, wantedIgnore.split("\n")) };
 }
 
 /**
@@ -331,9 +384,10 @@ function upgradesDotPaths(values: Record<string, unknown>): boolean {
   return typeof values["pin"] === "string" && compareRelease(values["pin"], "0.7.0") < 0;
 }
 
-/** Report old hidden boundaries without opening them or importing rule modules. */
-function reviewDotEntries(root: string, source: string, skip: string[], reporter: Reporter): void {
-  if (!existsSync(root)) return;
+/** Report old hidden boundaries without opening them or importing rule modules, and whether there are any. */
+function reviewDotEntries(root: string, source: string, skip: string[], reporter: Pick<Reporter, "warning">): boolean {
+  if (!existsSync(root)) return false;
+  let found = false;
   const rules = compileIgnore(skip, "skip");
   const ancestors = new Set<string>();
   const walk = (directory: string, prefix: string): void => {
@@ -354,6 +408,7 @@ function reviewDotEntries(root: string, source: string, skip: string[], reporter
           (entry.isSymbolicLink() && ignores(rules, relative, true))) continue;
       if (entry.name.startsWith(".")) {
         reporter.warning(`${source}/${relative}: previously hidden rule-tree entry is now eligible; review it as a rule or exclude it explicitly with skip`);
+        found = true;
         continue;
       }
       const absolute = path.join(directory, entry.name);
@@ -366,6 +421,17 @@ function reviewDotEntries(root: string, source: string, skip: string[], reporter
     ancestors.delete(identity);
   };
   walk(root, "");
+  return found;
+}
+
+/** The skip patterns a project that lists none takes from its base, or the shipped ones where that cannot be read. */
+function inheritedSkip(configPath: string, root: string): string[] {
+  try {
+    return loadConfig(configPath, root, { ignoreRemoved: true }).skip;
+  } catch (cause) {
+    if (!(cause instanceof OperationalError)) throw cause;
+    return SHIPPED_SKIP;
+  }
 }
 
 function skipAfterRewrite(values: Record<string, unknown>): string[] {
@@ -386,10 +452,21 @@ function skipAfterRewrite(values: Record<string, unknown>): string[] {
 }
 
 export async function migrate(options: MigrateOptions, reporter: Reporter): Promise<number> {
-  const { root, children } = migrateOne(options, reporter);
-  return await eachChild(root, children, reporter, (childRoot, childReporter) =>
-    migrate({ ...options, cwd: childRoot, config: undefined }, childReporter),
-  );
+  const plans: Planned[] = [];
+  const collect = async (one: MigrateOptions, into: Reporter): Promise<number> => {
+    const { root, children, planned } = await planOne(one, into);
+    plans.push(planned);
+    const from = one.from ?? root;
+    // A project that cannot be planned is reported and the walk carries on,
+    // so a run that writes nothing still names all of what is wrong.
+    return await eachChild(root, children, into, (childRoot, childReporter) =>
+      collect({ ...one, cwd: childRoot, config: undefined, from }, childReporter));
+  };
+  const failed = await collect(options, reporter);
+  if (failed !== 0) return failed;
+  if (!options.dryRun) apply(plans);
+  for (const { report } of plans) for (const say of report) say();
+  return 0;
 }
 
 /** Keep authored annotations and unknown metadata without echoing converted fields. */
@@ -518,7 +595,7 @@ function planEitherCaseMasks(root: string, rules: string, skip: string[], change
  * or rewrite it, so it names each module whose code reads the setting: parsed,
  * so a read inside a template literal counts and prose that names it does not.
  */
-function reviewGuidanceMode(directory: string, source: string, skip: string[], reporter: Reporter): void {
+function reviewGuidanceMode(directory: string, source: string, skip: string[], reporter: Pick<Reporter, "warning">): void {
   if (!existsSync(directory)) return;
   const reads = (node: unknown): boolean => {
     if (node === null || typeof node !== "object") return false;
@@ -535,7 +612,7 @@ function reviewGuidanceMode(directory: string, source: string, skip: string[], r
     let program: unknown;
     // A module that does not parse is lint's to report, not migration's.
     try { program = parse(readFileSync(path.join(directory, entry), "utf8"), { ecmaVersion: "latest", sourceType: "module" }); } catch { continue; }
-    if (reads(program)) reporter.warning(`${source}/${entry}: reads \`build.guidanceMode\`, which no longer exists; read the context's \`locked\` instead`);
+    if (reads(program)) reporter.warning(`${source}/${entry}: reads \`build.guidanceMode\`, which no longer exists; read the context's \`protection\` instead`);
   }
 }
 
@@ -691,7 +768,7 @@ const INSTANCE_OF = /(\bexport\s+const\s+instanceOf\s*=\s*)(?:"((?:[^"\\\n]|\\.)
  * read as quotes but hold nothing that needed quoting is reported: it may be
  * an apostrophe written before quotes existed. docs/MATCHING.MD "Literal names".
  */
-function planQuotedNames(root: string, rules: string, skip: string[], changes: Change[], reporter: Reporter): void {
+function planQuotedNames(root: string, rules: string, skip: string[], changes: Change[], reporter: Pick<Reporter, "warning">): void {
   const directory = path.join(root, rules);
   if (!existsSync(directory)) return;
   const entries = listEntries(directory, compileIgnore(skip, "skip"));

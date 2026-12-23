@@ -1,13 +1,12 @@
-export const instanceOf = "[module].ts.mjs";
-export const description = "what an overlay may add under a base's lock";
+export const description = "whether a module added to an espalier leaves its rules holding";
 
-export const guidance = `Answers one question for \`compile.ts\`: whether a module an overlay adds
-where a layer beneath it locks belongs to one of the base's contracts.
-\`adoptOverlay\` is the only place that decides it. A name a contract covers is
-given the \`instanceOf\` its module left out, so every later pass sees a declared
-instance and none has a case for an implicit one. The base's own compiled tree
-answers what would own a path, through \`match.ts\`'s \`selectChild\`, so this
-agrees with ownership without matching again. Whether an instance is valid is
-not decided here: planning and composing instances refuse a wrong one alike,
-however it was declared. An espalier without \`extends\` never reaches this
-module.`;
+export const guidance = `Answers one question about an espalier and a module added to it: whether every
+rule there still holds as before, the module is a rule of its own, or it takes
+something away from a rule. \`classifier\` is the only place that decides it, so
+what a base's lock refuses and what a project's own lock asks approval for
+cannot drift apart. The espalier's compiled tree answers what would own a path,
+through \`match.ts\`'s \`selectChild\`, so this agrees with ownership without
+matching again. Which names are members of which pattern is not decided here:
+\`compile.ts\` makes a name an instance where instances are composed, and refuses
+a wrong one, declared or not. \`checkOverlay\` turns the answers into refusals
+for an espalier that extends another.`;

@@ -5,7 +5,6 @@ migrations/000101_users.sql              a migration step
              ord = "01"
              table = "users"
   Frozen by  migrations/0001[ord=00]_users.sql.mjs
-  Sealed by  migrations/0001[ord=00]_users.sql.mjs
 
   Guidance
     One statement per step.

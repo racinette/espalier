@@ -109,6 +109,7 @@ function directoryRepository(): string {
     root,
     "espalier/clients/[provider]/client.ts.mjs",
     `import { createTemplate } from ${JSON.stringify(api)};
+export const instanceOf = null;
 export const description = "the client implementation";
 export const guidance = \`Implement the client.\`;
 export async function lint() {}
@@ -127,6 +128,7 @@ export const template = createTemplate({
     root,
     "espalier/clients/[provider]/requestModels.ts.mjs",
     `import { createTemplate } from ${JSON.stringify(api)};
+export const instanceOf = null;
 export const description = "request payload types";
 export const guidance = \`Define requests.\`;
 export async function lint() {}

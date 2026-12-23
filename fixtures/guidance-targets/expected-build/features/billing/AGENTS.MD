@@ -17,6 +17,8 @@ A count after a pattern, such as `0+` or `1+`, is the fewest matching names that
 
 In `[name=a+]`, the text after `=` is a mask: each character matches one character of the name. `a` matches a lowercase letter. `+` repeats the element before it one or more times. `espalier help matching` has the full grammar.
 
+Before changing a rule, ask `espalier explain <path>` whether it is locked.
+
 ## `[name=a+].ts` — a module
 
 Inherited from `features/[feature]/[name=a+].ts`, whose guidance in `../AGENTS.MD` applies here.

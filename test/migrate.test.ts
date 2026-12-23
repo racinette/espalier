@@ -8,8 +8,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { SHIPPED_SKIP, shippedAuthoring, AUTHORING_SENTINEL } from "../src/config.js";
+import { SHIPPED_SKIP, AUTHORING_SENTINEL } from "../src/config.js";
 import { eitherCaseMasks, rewriteConfigText } from "../src/migrate.js";
+import { guideWith } from "../src/rulesMap.js";
 
 const cli = path.join(
   path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".."),
@@ -44,6 +45,9 @@ function scratch(body: (root: string) => void): void {
     rmSync(root, { recursive: true, force: true });
   }
 }
+
+/** The guide as migrate leaves it: this release's text, with a line that says what writes the rules map. */
+const GUIDE = guideWith("## Which rules may change\n\nRun `espalier build` to write the map of locked rules here.", null, "");
 
 test("rewrite drops version records, keeps comments, and inserts omitted keys", () => {
   const text = `# the project
@@ -105,7 +109,7 @@ test("migrate rewrites an old config and is then loadable", () => {
     }
 
     const contract = readFileSync(path.join(root, "espalier", "AGENTS.MD"), "utf8");
-    assert.equal(contract, shippedAuthoring());
+    assert.equal(contract, GUIDE);
 
     const lint = run(root, ["lint", "--format", "jsonl"]);
     assert.equal(lint.status, 0, lint.stdout + lint.stderr);
@@ -224,7 +228,7 @@ test("migrate names each module whose code reads the removed guidance mode, and 
     const migrated = run(root, ["migrate"]);
     assert.equal(migrated.status, 0, migrated.stdout + migrated.stderr);
     const said = migrated.stdout + migrated.stderr;
-    assert.match(said, /espalier\/a\.ts\.mjs: reads `build\.guidanceMode`, which no longer exists; read the context's `locked` instead/);
+    assert.match(said, /espalier\/a\.ts\.mjs: reads `build\.guidanceMode`, which no longer exists; read the context's `protection` instead/);
     assert.match(said, /espalier\/b\.ts\.mjs: reads `build\.guidanceMode`/, "a read inside a template literal counts");
     assert.doesNotMatch(said, /c\.ts\.mjs/, "prose and comments do not");
   });
@@ -290,7 +294,7 @@ test("migrate visits a child config", () => {
     );
     assert.equal(
       readFileSync(path.join(root, "packages", "web", "espalier", "AGENTS.MD"), "utf8"),
-      shippedAuthoring(),
+      GUIDE,
     );
   });
 });
@@ -327,7 +331,7 @@ test("migrate vendors a missing root AGENTS.MD when skip covers it", () => {
     const migrated = run(root, ["migrate", "--format", "jsonl"]);
     assert.equal(migrated.status, 0, migrated.stdout + migrated.stderr);
     assert.match(migrated.stdout, /espalier\/AGENTS\.MD/);
-    assert.equal(readFileSync(path.join(root, "espalier", "AGENTS.MD"), "utf8"), shippedAuthoring());
+    assert.equal(readFileSync(path.join(root, "espalier", "AGENTS.MD"), "utf8"), GUIDE);
   });
 });
 
@@ -356,7 +360,7 @@ test("migrate updates a still-marked shipped AGENTS.MD", () => {
     );
     const migrated = run(root, ["migrate", "--format", "jsonl"]);
     assert.equal(migrated.status, 0, migrated.stdout + migrated.stderr);
-    assert.equal(readFileSync(path.join(root, "espalier", "AGENTS.MD"), "utf8"), shippedAuthoring());
+    assert.equal(readFileSync(path.join(root, "espalier", "AGENTS.MD"), "utf8"), GUIDE);
   });
 });
 

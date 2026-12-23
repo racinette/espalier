@@ -9,6 +9,8 @@
 
 A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
 
+Before changing a rule, ask `espalier explain <path>` whether it is locked.
+
 ## `[plugin].ts` — a plugin
 
 A plugin registers itself and nothing else.

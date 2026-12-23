@@ -1,0 +1,12 @@
+{
+  "exit": 1,
+  "issues": [
+    { "code": "unexpected_path", "path": "routes/markets/extra.ts" }
+  ],
+  "ownership": {
+    "routes/referrals/extra.ts": "routes/referrals/extra.ts.mjs",
+    "routes/referrals/route.ts": "routes/[segment]+/route.ts.mjs",
+    "routes/markets/route.ts": "routes/[segment]+/route.ts.mjs",
+    "routes/markets/extra.ts": null
+  }
+}

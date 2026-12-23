@@ -39,9 +39,9 @@ test("cross-layer instanceOf resolves against base contract in a reopened base d
   await withTemp(async (dir) => {
     writeFiles(dir, {
       "base/espalier.config.yaml": "root: espalier\nignoreFiles: []\nskip: []\n",
-      "base/espalier/ESPALIER.mjs": `export const locked = true;\nexport const guidance = "Base root guidance.";\n`,
-      "base/espalier/src/features/ESPALIER.mjs": `export const locked = false;\nexport const description = "product features";\n`,
-      "base/espalier/src/features/[feature]/ESPALIER.mjs": `export const locked = true;\nexport const abstract = true;\nexport const description = "a feature";\n`,
+      "base/espalier/ESPALIER.mjs": `export const protection = "locked";\nexport const guidance = "Base root guidance.";\n`,
+      "base/espalier/src/features/ESPALIER.mjs": `export const protection = "open";\nexport const description = "product features";\n`,
+      "base/espalier/src/features/[feature]/ESPALIER.mjs": `export const protection = "locked";\nexport const abstract = true;\nexport const description = "a feature";\n`,
       "base/espalier/src/features/[feature]/index.ts.mjs": `export const description = "feature entry";\nexport const guidance = "Export public API.";\n`,
       "app/espalier.config.yaml": "name: my-app\nextends: ../base\n",
       "app/espalier/src/features/Billing/ESPALIER.mjs": `export const instanceOf = "../[feature]";\nexport const description = "billing feature";\nexport const guidance = "Handles invoices.";\n`,
@@ -67,7 +67,7 @@ test("disjoint new module inside locked base directory is refused, while prose-o
   await withTemp(async (dir) => {
     writeFiles(dir, {
       "base/espalier.config.yaml": "root: espalier\nignoreFiles: []\nskip: []\n",
-      "base/espalier/ESPALIER.mjs": `export const locked = true;\n`,
+      "base/espalier/ESPALIER.mjs": `export const protection = "locked";\n`,
       "base/espalier/src/app/main.ts.mjs": `export const description = "entry";\n`,
       "app/espalier.config.yaml": "name: my-app\nextends: ../base\n",
       "app/espalier/src/app/extra.ts.mjs": `export const description = "sneaky";\n`,
@@ -85,8 +85,8 @@ test("disjoint new module inside locked base directory is refused, while prose-o
     const repo = await open(undefined, path.join(dir, "app"));
     assert.equal(repo.espalier.nodes.get("src/app")?.body, "App-specific shell notes.");
     // The project's own module: the base's lock limits what it may add, and does not lock it.
-    assert.equal(repo.espalier.modules.get("src/app/ESPALIER.mjs")?.locked, false);
-    assert.equal(repo.espalier.modules.get("src/app/main.ts.mjs")?.locked, true);
+    assert.equal(repo.espalier.modules.get("src/app/ESPALIER.mjs")?.protection, "open");
+    assert.equal(repo.espalier.modules.get("src/app/main.ts.mjs")?.protection, "locked");
 
     // Adding a brand-new directory module for a directory NOT in base under locked root is refused
     writeFiles(dir, {
@@ -101,7 +101,7 @@ test("matching directory and rule modules merge guidance, inherit/override prese
     writeFiles(dir, {
       "base/espalier.config.yaml": "root: espalier\nignoreFiles: []\nskip: []\n",
       "base/espalier/ESPALIER.mjs": [
-        `export const locked = true;`,
+        `export const protection = "locked";`,
         `export const fold = true;`,
         `export const description = "base root";`,
         `export const guidance = ({ config }) => \`Base for \${config.name}.\`;`,
@@ -130,7 +130,7 @@ test("matching directory and rule modules merge guidance, inherit/override prese
       "app/espalier/src/app.ts.mjs": [
         `export const optional = false;`,
         `export const description = "billing app";`,
-        `export const guidance = ({ locked }) => \`Local rule (locked=\${locked}).\`;`,
+        `export const guidance = ({ protection }) => \`Local rule (\${protection}).\`;`,
         `export function lint() {}`,
       ].join("\n") + "\n",
       "app/espalier/src/[name].ts.mjs": [
@@ -149,14 +149,14 @@ test("matching directory and rule modules merge guidance, inherit/override prese
     assert.equal(rootDoc.fold, true); // inherited because omitted locally
     assert.equal(rootDoc.description, "base root"); // inherited
     assert.equal(rootDoc.body, "Base for billing.\n\nLocal domain context.");
-    assert.equal(rootDoc.lockExport, true);
+    assert.equal(rootDoc.statement, "locked");
     assert.equal(rootDoc.sources?.length, 2);
 
     const appNode = repo.espalier.root.children.get("src")!.children.get("app.ts")!;
     const appRule = appNode.rule!;
     assert.equal(appRule.module.optional, false); // tightened
     assert.equal(appRule.module.description, "billing app"); // overridden
-    assert.equal(appRule.module.guidance, "Base app rule.\n\nLocal rule (locked=true).");
+    assert.equal(appRule.module.guidance, "Base app rule.\n\nLocal rule (locked).");
     assert.ok(appRule.module.template !== null); // inherited base template
     assert.equal(appRule.module.checks?.length, 2);
     assert.equal(appRule.module.sources?.length, 2);
@@ -176,19 +176,14 @@ test("matching directory and rule modules merge guidance, inherit/override prese
 test("weakening base flags or changing constraint targets/aggregate is refused", async () => {
   const cases: Array<{ name: string; baseFiles: Record<string, string>; appFiles: Record<string, string> }> = [
     {
-      name: "unlocking locked base directory",
-      baseFiles: { "base/espalier/ESPALIER.mjs": "export const locked = true;\n" },
-      appFiles: { "app/espalier/ESPALIER.mjs": "export const locked = false;\n" },
+      name: "opening a locked base directory",
+      baseFiles: { "base/espalier/ESPALIER.mjs": 'export const protection = "locked";\n' },
+      appFiles: { "app/espalier/ESPALIER.mjs": 'export const protection = "open";\n' },
     },
     {
-      name: "unfreezing frozen base directory",
-      baseFiles: { "base/espalier/ESPALIER.mjs": "export const frozen = true;\n" },
-      appFiles: { "app/espalier/ESPALIER.mjs": "export const frozen = false;\n" },
-    },
-    {
-      name: "unsealing sealed base directory",
-      baseFiles: { "base/espalier/ESPALIER.mjs": "export const sealed = true;\n" },
-      appFiles: { "app/espalier/ESPALIER.mjs": "export const sealed = false;\n" },
+      name: "loosening a frozen base directory to locked",
+      baseFiles: { "base/espalier/ESPALIER.mjs": 'export const protection = "frozen";\n' },
+      appFiles: { "app/espalier/ESPALIER.mjs": 'export const protection = "locked";\n' },
     },
     {
       name: "making required base rule optional",
@@ -234,7 +229,7 @@ test("ESPALIER.MD merges onto base ESPALIER.mjs and canonical directory collisio
   await withTemp(async (dir) => {
     writeFiles(dir, {
       "base/espalier.config.yaml": "root: espalier\nignoreFiles: []\nskip: []\n",
-      "base/espalier/ESPALIER.mjs": "export const locked = true;\nexport const guidance = 'Base.';\n",
+      "base/espalier/ESPALIER.mjs": 'export const protection = "locked";\nexport const guidance = "Base.";\n',
       "base/espalier/src/a.ts.mjs": "export const description = 'a';\n",
       "app/espalier.config.yaml": "name: app\nextends: ../base\n",
       "app/espalier/ESPALIER.MD": "Local markdown.\n",
@@ -242,7 +237,7 @@ test("ESPALIER.MD merges onto base ESPALIER.mjs and canonical directory collisio
     });
     const repo = await open(undefined, path.join(dir, "app"));
     assert.equal(repo.espalier.nodes.get("")?.body, "Base.\n\nLocal markdown.");
-    assert.equal(repo.espalier.nodes.get("")?.lockExport, true);
+    assert.equal(repo.espalier.nodes.get("")?.statement, "locked");
   });
 
   await withTemp(async (dir) => {

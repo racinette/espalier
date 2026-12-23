@@ -2,7 +2,7 @@
 
 ## Project layout
 
-    ./ 🔒
+    ./
     ├─ flights/           flight operations (locked) (instance of [group]/)
     │
     └─ [group]/ 0+        operation group (locked)
@@ -11,7 +11,9 @@
        │
        └─ [module].ts 0+  shared operation (locked)
 
-🔒 marks where a lock begins: what it follows is locked, and so is everything under it; changing what a locked module declares in the espalier needs explicit authorization (`espalier help locks`). A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
+A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
+
+Before changing a rule, ask `espalier explain <path>` whether it is locked.
 
 ## `[group]/` — operation group (locked)
 
@@ -46,7 +48,7 @@ These paths are part of the repository but serve specific purposes outside the p
 | Paths | Purpose |
 | --- | --- |
 | `.espalierignore`<br>`espalier`<br>`espalier.config.yaml` | Sources used to generate and check this repository guidance. |
-| `AGENTS.MD` | Generated repository guidance; edits here will be overwritten. Modify [`ESPALIER.mjs`](espalier/ESPALIER.mjs) to change this document's persistent guidance. |
+| `AGENTS.MD` | Generated repository guidance; edits here will be overwritten. Modify [`ESPALIER.mjs`](espalier/ESPALIER.mjs) to change this document's persistent guidance; it is locked, so that needs approval. |
 
 Every path in this directory must fit the project layout or a documented
 repository-specific purpose.
