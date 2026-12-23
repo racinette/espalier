@@ -13,19 +13,30 @@ the design keeps a link to it, so the two never say the same thing twice.
 ## Project layout
 
     design/
-    ├─ LAYERS.MD     layered rule trees: why they have this shape, and what is
-    │                deferred
+    ├─ LAYERS.MD      layered rule trees: why they have this shape, and what is
+    │                 deferred
     │
-    ├─ QUOTING.MD    quoted literals: what the migration to them leaves open
+    ├─ PROTECTION.MD  protection: one setting in place of locked, frozen and
+    │                 sealed
     │
-    └─ RECURSION.MD  recursive directories: why they have this shape, and what
-                     is not built
+    ├─ QUOTING.MD     quoted literals: what the migration to them leaves open
+    │
+    └─ RECURSION.MD   recursive directories: why they have this shape, and what
+                      is not built
 
 ## `LAYERS.MD` — layered rule trees: why they have this shape, and what is deferred
 
 Layered rule trees (`extends`) are built and specified in `docs/`, and only
 linked from here. This document keeps the reason for each choice, what is left
 out under **Deferred**, and what is undecided under **Open**.
+
+## `PROTECTION.MD` — protection: one setting in place of locked, frozen and sealed
+
+One export, `protection`, takes the place of `locked`, `frozen` and `sealed`,
+and a rule applies to everything it matches unless an exception says so. None
+of it is built: `docs/LOCKS.MD` specifies what the tool does. This document
+holds the design, the reason for each choice, what can no longer be said, and
+what is left out under **Deferred**.
 
 ## `QUOTING.MD` — quoted literals: what the migration to them leaves open
 

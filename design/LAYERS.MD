@@ -97,14 +97,9 @@ working tree, and the working tree is always held to it.
 
 ## Open
 
-- Whether rules should have the two switches files have. For files, `frozen`
-  says existing ones may not change and `sealed` that none may join or leave;
-  for rules, `locked` says both at once. So an espalier that extends nothing
-  cannot say "existing rules are fixed, but a member may be described": in a
-  locked directory an agent may create `features/billing/` under an ordinary
-  contract, and needs authorization to declare it and give it guidance. A
-  locked base already means the weaker of the two to an overlay. A separate
-  level would need a name, and must still refuse what escapes a rule.
+- What a lock on an espalier's own rules asks for when a member is only
+  described, and whether `locked`, `frozen` and `sealed` stay three switches.
+  [PROTECTION.MD](PROTECTION.MD) proposes one setting for all three.
 - Whether `espalier adopt` or `espalier init` should gain an `--extends` flag
   to scaffold a minimal consuming `espalier.config.yaml`.
 - Exact text and JSON representation of layer provenance in `explain` and in
