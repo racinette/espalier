@@ -90,9 +90,9 @@ change in the working tree that a lock, freeze or seal in force there covers:
 `metadata.base`. A locked module is compared together with every repository
 file it imports, and a changed file several locked modules import is reported
 once, on that file. In a project that [extends](../../CONFIG.MD#extends) a
-base, the project's modules answer to the project's own locks, and an issue on
-a module of a base in the same repository carries that file as
-`metadata.source`; see [With `extends`](../../LOCKS.MD#with-extends).
+base, only the project's own files are covered: its modules answer to the
+project's own locks, and an edit to a base is not reported, wherever the base
+lies; see [With `extends`](../../LOCKS.MD#with-extends).
 
 `--base` takes one revision, and is refused when given twice. A project that
 checks against several, such as its last release as well, names a module in

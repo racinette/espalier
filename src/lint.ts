@@ -235,7 +235,7 @@ async function collect(
       // that shows it. docs/LOCKS.MD "Choosing the bases".
       const reported = new Set<string>();
       const once = (target: string, code: string, message: string, metadata: Record<string, unknown>): void => {
-        const key = `${code}\0${target}\0${String(metadata["added"] ?? "")}\0${String(metadata["source"] ?? "")}`;
+        const key = `${code}\0${target}\0${String(metadata["added"] ?? "")}`;
         if (reported.has(key)) return;
         reported.add(key);
         builtin(target, code, message, metadata);
@@ -263,7 +263,6 @@ async function collect(
           if (!inScope(target)) continue;
           once(target, violation.code, violation.message, {
             module: violation.module, lockedBy: violation.lockedBy, base: revision,
-            ...(violation.source === undefined ? {} : { source: violation.source }),
           });
         }
         for (const violation of frozenViolations(base, config.root)) {

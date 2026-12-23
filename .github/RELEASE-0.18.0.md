@@ -38,18 +38,20 @@ base does not lock the directory, an instance may still thaw its own files.
 
 `locked` no longer merges across layers. A layer's lock limits what the layers
 above may add, and asks for authorization of changes to that layer's own
-modules only. A package can therefore leave its composable layers unlocked and
-lock the last one, and a project's own instances stay unlocked under it unless
-the project locks them. LOCKS.MD "Across layers".
+modules only, in that layer's own espalier. A package can therefore leave its
+composable layers unlocked and lock the last one, and a project's own instances
+stay unlocked under it unless the project locks them. LOCKS.MD "Across layers".
 
-`lint --base` compares each layer with itself:
+`lint --base` in a project covers the project's own files:
 
 - Adding, editing or removing an overlay module under a base's lock alone is
   no longer reported. It is where the project's own lock covers it.
-- A changed module of a base in the same repository, extended by a relative
-  path, is reported by the bases' locks even where the project overlays it,
-  with its file as `metadata.source`. So is a change to `extends`, `root` or
-  `addons` in that base's configuration.
+- Editing a base is never reported by a project that extends it. A base in the
+  same repository was reported when extended by a relative path and not when
+  extended by package name; both are now silent. A base is the source code of
+  whoever develops it, and its lock keeps projects from escaping its rules
+  rather than asking for approval of its development. LOCKS.MD "With
+  `extends`".
 - A revision whose overlay an upgraded base now refuses is still read, so one
   change can upgrade a base and mend the overlay. LOCKS.MD "Reading a revision
   after a base upgrade".
@@ -70,8 +72,8 @@ own, and names the modules that set them.
   `locked = false`. `--close`, `--freeze` and `--seal` close what a base
   reopens even where the project has a module there that says nothing of it.
 - `lint --base` finds the packages a base in the same repository installs in a
-  `node_modules/` of its own, and no longer reports `lint.bases` as changed
-  when an installed base's configuration names it.
+  `node_modules/` of its own, and reports `lint.bases` as changed only where
+  the project's own configuration sets it, not when a base's does.
 
 ## Upgrading from 0.17.0
 
@@ -102,7 +104,9 @@ For one that extends a base:
 - **A base that locked an abstract contract's directory to keep its member
   list closed** finds the list open: a project may declare members. Write each
   permitted member as a named rule, with no pattern beside them.
-- **A project whose own lock covered an unlocked base in the same repository**
-  no longer has changes to that base's modules reported. Lock the base.
+- **A repository that relied on `lint --base` in a project to report changes
+  to a base beside it**, extended by a relative path, no longer gets those
+  reports. Require a review on the base's folder, or run `lint --base` in the
+  base itself, which reports changes to its modules by its own locks.
 
 Full changes: https://github.com/racinette/espalier/compare/v0.17.0...v0.18.0

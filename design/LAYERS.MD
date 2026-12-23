@@ -47,7 +47,7 @@ imports without reaching into the consuming repository.
 **A lock means one thing in one espalier and another across layers.** Within
 one espalier, `locked` protects rules that anyone with the repository can
 edit, so it asks for authorization of every change, declared instances
-included. An extended base cannot be edited from the project, so asking for
+included. An extended base is not the project's to edit, so asking for
 approval there would protect nothing; what could happen is that an overlay
 bypasses its rules, and the compiler can refuse that. Refusing every new
 module instead would be both too strict and inconsistent: an overlay may add
@@ -58,6 +58,16 @@ guidance to one member too.
 for approval of every module of the project's own, and a project could not
 lock its own directories without the two being confused. Kept apart, a
 composable layer can stay open while the layer a project extends locks it.
+
+**A base's changes are not a project's to report.** A base is the source code
+of whoever develops it, and in development it has to be open to edits. Its
+`locked` protects its rules from being escaped by the projects that use it, not
+from being changed by its authors. Reporting an edit would also make the answer
+depend on how `extends` is written, since a base reached through
+`node_modules/` cannot be compared with its past, and the same folder reached
+by a relative path can. So `lint --base` compares the project's own layer
+alone. Where a repository wants a second reader for changes to its base, a
+required review on that folder asks for one without a lock.
 
 **An instance is implicit only under a base's lock.** There the module has one
 permitted reading, so asking for `instanceOf` would be asking for the only
@@ -73,9 +83,9 @@ working tree, and the working tree is always held to it.
 - **Inspecting historical `node_modules` in `--base`:** `loadBase` links the
   working tree's `node_modules` rather than installing `<ref>`'s dependencies,
   so version bumps to an npm base package remain governed by lockfile review.
-  A workspace base extended by package name is read the same way, from the
-  working tree on both sides, so a change to its rules is not detected, and
-  the lockfile does not catch it either. A relative `extends` is checked.
+  A base extended by package name, a linked workspace package included, is
+  therefore the installed one on both sides, and its freezes and seals are
+  judged as it states them now.
 - **Reading project files inside computed `guidance()` / `description()`:**
   Base rules can read project-owned JSON files during `lint` and
   `addons.prepare` via `ctx.read()`. Exposing snapshot reads to `build`-time

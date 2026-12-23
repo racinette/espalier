@@ -50,12 +50,14 @@ above, and layers do not merge them. A lock then acts in two ways:
 
 - **On the layers above**, it limits
   [what they may add](CONFIG.MD#building-on-a-locked-base). An extended base
-  cannot be edited from the project, so its rules need protecting from being
+  is not the project's to edit, so its rules need protecting from being
   bypassed, not from being changed, and an overlay that only refines them
   bypasses nothing. The compiler enforces the limit, and no approval is
   involved.
 - **On the layer's own modules**, it asks for authorization of a change, as in
-  an espalier that extends nothing.
+  an espalier that extends nothing. The espalier that asks is the layer's own:
+  [`lint --base`](#with-extends) in a project covers the project's modules, and
+  never a base's.
 
 A project that wants approval for its own additions exports `locked = true`
 from its own `espalier/ESPALIER.mjs`, or from the directories it means to
@@ -414,33 +416,37 @@ or a label, before a failing check may be overridden:
 
 ### With `extends`
 
-In an espalier that [extends](CONFIG.MD#extends) another, each layer is
-compared with itself, by its [own locks](#across-layers). The project's modules
-need authorization only where the project's own locks covered them at the
-revision:
+In an espalier that [extends](CONFIG.MD#extends) another, `lint --base` covers
+the project's own files. Its modules need authorization only where the
+project's [own locks](#across-layers) covered them at the revision, and an edit
+to a base is never reported:
 
 | Change | Reported |
 |---|---|
 | an overlay module added, edited or removed under a base's lock alone | no |
 | the same under the project's own lock | `locked_directory_changed` when added at a path no layer declares, otherwise `locked_module_changed` |
-| a `locked` export added, removed or changed in the project, or in a base in the same repository | `lock_changed`, always |
+| a `locked` export added, removed or changed in the project | `lock_changed`, always |
 | `extends`, `root`, `addons` or `lint.bases` changed in the project's configuration while any layer has locks in force | `locked_config_changed` |
-| `extends`, `root` or `addons` changed in the configuration of a base in the same repository, while any layer has locks in force | `locked_config_changed`, on that file |
-| a locked module changed in a base in the same repository | `locked_module_changed`, by the bases' locks |
+| a project's file that a freeze or seal covered at the revision, the project's or a base's | `frozen_file_changed` or `sealed_collection_changed`, as without `extends` |
+| anything in a base: its rules, `locked` exports, configuration, addons, or the files they import | no |
 
-A base in the same repository is one a relative `extends` reaches; it is read
-from the same commit as the project. Its modules answer to its own locks and
-to those of the bases built on it, never to a project's, and the files they
-import and the addons they receive follow them. An issue on a base's module
-sits on the same path under the project's espalier root as the project's own
-module would, so its metadata adds `source`, the base's file relative to the
-project. A module moved from one layer to another is a change to each.
+A base is the source code of whoever develops it. Its `locked` speaks to the
+projects that use it, which cannot escape its rules; it does not ask them to
+approve its development. How `extends` reaches the base does not change that: a
+package from a registry, a workspace package linked into `node_modules/` and a
+folder named by a relative path are all silent. An espalier that develops a
+base checks it with a `lint --base` of its own, which covers that base's
+modules by that base's locks. A repository that wants a second reader for
+changes to its base requires a review on that folder.
 
-A base extended by package name is the installed one on both sides, and its
-version is the lockfile's to pin. That holds for a workspace package linked
-into `node_modules/` too, which both sides read from the working tree: a
-change to its rules is not reported, and the lockfile does not show it. Extend
-a base in the same repository by its relative path to have it checked.
+What the project's own locked modules import is the project's wherever it lies
+under the project's root, a base's folder there included. A file outside the
+root is not followed.
+
+The revision is read with its bases, since the freezes and seals in force there
+may be theirs. A base a relative `extends` reaches in the same repository is
+read from the same commit; one extended by package name, a linked workspace
+package included, is the installed one on both sides.
 
 Starting or stopping to extend a base, or extending another, is one change, to
 `extends`. The modules and `locked` exports that arrive or leave with it are
@@ -509,9 +515,10 @@ judged against cannot be part of that change: a branch that edited the module
 to return nothing would otherwise pass every check. An edit to the module takes
 effect once it is merged into the revision later changes name, and while the
 espalier has locks in force there, the edit is itself a
-`locked_config_changed`. A module the configuration reaches through `extends`
-into `node_modules/` is read from the installed package, as the base's rule
-modules are.
+`locked_config_changed`. A module that only a base's configuration names is
+read with the base: at the revision where a relative `extends` reaches it, and
+from the installed package otherwise. An edit to it is the base's, and is not
+reported.
 
 A finding the change shows against several of the revisions is reported once,
 against the first in the list that shows it. A revision further back than
@@ -560,8 +567,8 @@ reaches a directory at depth by writing a directory module without
 
 In a project that extends a base, a guard writes the project's own locks,
 freezes and seals. It cannot open what [the base closes](#what-a-base-closes),
-and it does not hold the base's own modules, which the project cannot change
-unless the base lies in the same repository.
+and it does not hold the base's own modules, whose changes
+[are not the project's to report](#with-extends).
 
 A guard marks every change it makes, and one guard is in place at a time. Lint
 reports a guard left in place as `guard_in_place`, so one is not merged by

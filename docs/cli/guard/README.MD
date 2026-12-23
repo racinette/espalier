@@ -131,7 +131,8 @@ modules there already. `--open`, `--edit` or `--add` on what the base
 [keeps closed](../../LOCKS.MD#what-a-base-closes) is refused as
 `guard_invalid_target`, naming the flag, the target and the module that closes
 it, because that is the base's to decide. The guard holds no module of the
-base itself, which only matters where the base lies in the same repository.
+base itself, whose changes [are not the project's to
+report](../../LOCKS.MD#with-extends).
 
 A guard never deletes what an author wrote. A statement it changes is commented
 out line by line and its replacement is fenced:
