@@ -1,4 +1,5 @@
-// Multi-layer lint execution, physical worker paths, and addon composition. design/LAYERS.MD.
+// Multi-layer lint execution, physical worker paths, and addon composition. docs/CONFIG.MD
+// "`extends`".
 
 import { test } from "node:test";
 import assert from "node:assert/strict";

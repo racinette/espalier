@@ -66,6 +66,10 @@ Both forms are checked at compile time: the contract must be a sibling pattern
 that admits the name. [MATCHING.MD](MATCHING.MD#named-instances) has the
 composition and requiredness rules in full.
 
+Where a project [extends](CONFIG.MD#extends) a base that locks the directory,
+both are instances without `instanceOf`; see
+[Under a base's lock](#under-a-bases-lock).
+
 ## What a declaration changes
 
 - The path is static, or, for a file named by back-references, resolved per
@@ -558,3 +562,47 @@ declare it by.
 In generated guidance an abstract grouping's closing note says every group is
 declared and an undeclared one is reported. With no groups declared yet, the
 grouping says so. See [the build reference](cli/build/README.MD#groupings).
+
+## Under a base's lock
+
+In a directory a base [locks](CONFIG.MD#building-on-a-locked-base), a file or
+directory an overlay names, at a path the base does not declare, is an
+instance of the base's contract that would own it, as if its module exported
+that `instanceOf`:
+
+```js
+// the base: espalier/src/[name].js.mjs, in a locked src/
+export const guidance = "Starts with a comment.";
+
+// the project: espalier/src/cat.js.mjs
+export const description = "the cat"; // an instance of [name].js
+```
+
+Everything said of a declared instance holds for it: it is required unless
+`optional = true`, it satisfies an abstract contract, it cannot add to its
+contract, and `explain` and generated guidance name the contract. Writing
+`instanceOf` is allowed and changes nothing; naming a contract that would not
+own the path is `invalid_instance`, as anywhere.
+
+A directory needs no module of its own to be one. `src/Vault/main.tolk.mjs`
+alone makes `src/Vault/` an instance of `[contract@Pascal]/`, so deleting
+`Vault/ESPALIER.mjs` and leaving that file takes nothing from the contract. A
+file inside that a pattern of the contract covers follows that pattern the
+same way.
+
+Beneath a [recursive contract](#declaring-an-instance-at-depth), the instance
+is the deepest directory on the path in which the contract declares the rule
+found beneath it. One above it is a [named level](#directories-on-the-way),
+which the contract already owns. Three declarations still need `instanceOf`,
+because without it they mean something else: a [group](#declaring-a-group),
+whose module is a pattern; a [child that leads
+back](#through-a-child-that-leads-back); and the
+[directory that holds](#declaring-the-parent) a `[segment](0..)` contract.
+
+In a directory no base locks, nothing is implicit. A static name without
+`instanceOf` is a rule of the project's own and wins its name from the base's
+contract, as within one espalier. The lock is the difference because it is the
+base's statement that its rules may not be replaced, and under it the module
+has only one permitted reading. Within one espalier `instanceOf` stays
+explicit whatever is locked: its author writes both rules, and may mean
+either.

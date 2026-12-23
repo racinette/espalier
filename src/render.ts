@@ -5,7 +5,7 @@
 // disk — a renderer that could read a file could produce output that depends
 // on something other than the espalier.
 
-import { LEGACY_NODE_DESCRIPTION, NODE_DESCRIPTION, constraintScopedDirectories, directoryFrozen, directoryLock, directorySealed, groupingAbstract, rootGrouping, type Constraint, type Espalier, type GroupInstance, type LayerSource, type LoadedModule, type NodeDoc, type StructuralRule, type TrieNode } from "./compile.js";
+import { LEGACY_NODE_DESCRIPTION, NODE_DESCRIPTION, constraintScopedDirectories, directoryFrozen, directorySealed, espalierLock, groupingAbstract, rootGrouping, type Constraint, type Espalier, type EspalierLayer, type GroupInstance, type LayerSource, type LoadedModule, type NodeDoc, type StructuralRule, type TrieNode } from "./compile.js";
 import path from "node:path";
 import { PROVENANCE } from "./files.js";
 import { CASE_STYLES, bindSegment, literalLooking, optionalCaptureNames, segmentName, specificity, matchSegment, unquote, type CaptureValue, type CaseStyle, backrefNames, isStrictSubset, type Part, type Segment } from "./pattern.js";
@@ -122,6 +122,32 @@ files stay editable unless frozen. When the work needs a file added to a sealed
 collection, or one removed or renamed, report the path it needs and wait for
 explicit authorization, as for a lock.`;
 
+const BASE_LOCKED = `Rules that come from an extended base cannot be edited here. In a directory
+the base locks, you may add guidance or checks to its rules and declare
+instances of its contracts; a new pattern, a new constraint, or a rule for a
+path the base does not accept is refused. When the work needs one, report the
+path and role it needs, since the change belongs in the base.`;
+
+/**
+ * What the espalier's locks ask of whoever works in it. A project that
+ * extends a base answers to the base's locks one way and to its own another,
+ * and a mark does not say which it is, so its own are named.
+ * docs/LOCKS.MD "In generated guidance".
+ */
+function lockGuidance(espalier: Espalier): string[] {
+  const { layers } = espalier;
+  if (layers === undefined) return hasLocks(espalier) ? [LOCKED] : [];
+  const base = layers.slice(0, -1).some((layer) => lockingModules(layer).length > 0);
+  const own = lockingModules(layers.at(-1)!);
+  return [
+    ...(base ? [BASE_LOCKED] : []),
+    ...(base && own.length > 0 ? [`The project has locks of its own too, set in ${listing(own.map(codeSpan))}. The next
+two paragraphs hold for what those cover, additions the base would allow
+included; any other 🔒 is the base's.`] : []),
+    ...(own.length > 0 ? [LOCKED] : []),
+  ];
+}
+
 /**
  * The locked part is stated only for an espalier that has a lock, the
  * frozen part only for one that freezes something, and the sealed part only
@@ -130,7 +156,7 @@ explicit authorization, as for a lock.`;
 function architectureGuidance(espalier: Espalier): string {
   return [
     UNLOCKED,
-    ...(hasLocks(espalier) ? [LOCKED] : []),
+    ...lockGuidance(espalier),
     ...(hasFrozen(espalier) ? [FROZEN] : []),
     ...(hasSealed(espalier) ? [SEALED] : []),
   ].join("\n\n");
@@ -155,13 +181,21 @@ function hasSealed(espalier: Espalier): boolean {
 }
 
 /** Whether any module of this espalier is locked. */
-export function hasLocks(espalier: Espalier): boolean {
+function hasLocks(espalier: Espalier): boolean {
   const locked = (node: TrieNode): boolean =>
     node.rule?.module.locked === true || [...node.children.values()].some(locked);
   return [...espalier.nodes.values()].some((doc) => doc.lockExport === true)
     || locked(espalier.root)
     || espalier.constraints.some((constraint) => constraint.module.locked)
     || [...subtree(espalier.root)].some((visit) => visit.node.rule?.module.groups.some((grouping) => grouping.instances.some((instance) => instance.module.locked)) === true);
+}
+
+/** The modules of one layer that lock something, by path. */
+function lockingModules(layer: EspalierLayer): string[] {
+  return [
+    ...[...layer.nodes].filter(([, doc]) => doc.lockExport === true).map(([at]) => at === "" ? NODE_DESCRIPTION : `${at}/${NODE_DESCRIPTION}`),
+    ...[...layer.rules].filter(([, own]) => own === true).map(([module]) => module),
+  ].sort();
 }
 
 export const BOUNDARY = `## Governance boundary
@@ -749,7 +783,7 @@ export function mapEntries(
       ...((example) => example === undefined ? {} : { example })(quotedExamples(espalier).get(visit.node.segment)),
       ...((directory ? visit.node.abstract === true : visit.node.rule?.module.abstract === true) ? { abstract: true } : {}),
       ...(wayBacks.has(visit.node) ? { wayBack: true as const } : {}),
-      ...((directory ? directoryLock(espalier.nodes, absolute).locked : visit.node.rule?.module.locked === true) ? { locked: true } : {}),
+      ...((directory ? espalierLock(espalier, absolute).locked : visit.node.rule?.module.locked === true) ? { locked: true } : {}),
       ...(nodeFrozen(espalier, visit.node, absolute) ? { frozen: true } : {}),
       ...(nodeSealed(espalier, visit.node, absolute) ? { sealed: true } : {}),
       required:
@@ -969,13 +1003,13 @@ function directoryClosures(espalier: Espalier, at: string): Closures {
   const level = levelSpeakers(espalier, at);
   if (level !== null && level.real.length > 0) {
     return {
-      locked: directoryLock(espalier.nodes, at).locked,
+      locked: espalierLock(espalier, at).locked,
       frozen: levelStatement(espalier, level, (doc) => doc.frozenExport, directoryFrozen),
       sealed: levelStatement(espalier, level, (doc) => doc.sealed, directorySealed),
     };
   }
   return {
-    locked: directoryLock(espalier.nodes, at).locked,
+    locked: espalierLock(espalier, at).locked,
     frozen: directoryFrozen(espalier.nodes, at, espalier.steps).locked,
     sealed: directorySealed(espalier.nodes, at, espalier.steps).locked,
   };
@@ -2125,14 +2159,17 @@ export function quotedExamples(espalier: Espalier): Map<Segment, string> {
 
 /**
  * The marks a map and its document's headings carry, each explained once.
- * Explain's map has no headings. docs/cli/build/README.MD "Marks".
+ * Explain's map has no headings. In an espalier that extends another, a lock
+ * may be the base's, which no one can lift here. docs/cli/build/README.MD "Marks".
  */
-export function marksLegend(entries: readonly MapEntry[], root: Closures = OPEN, headings: ReadonlySet<string> = new Set()): string | null {
+export function marksLegend(entries: readonly MapEntry[], root: Closures = OPEN, headings: ReadonlySet<string> = new Set(), layered = false): string | null {
   const used = new Set([...headings, ...[...closureMarks(entries, root).values()].flat()]);
   const sentences: string[] = [];
   const help = codeSpan("espalier help locks");
   if (used.has("🔒") || used.has("🔓")) {
-    sentences.push(`🔒 marks where a lock begins: what it follows is locked, and so is everything under it${used.has("🔓") ? " until a 🔓 reopens it" : ""}; changing what a locked module declares in the espalier needs explicit authorization (${help}).`);
+    sentences.push(`🔒 marks where a lock begins: what it follows is locked, and so is everything under it${used.has("🔓") ? " until a 🔓 reopens it" : ""}; ${layered
+      ? "a locked rule of an extended base cannot be edited here, and changing what the project itself locks needs explicit authorization"
+      : "changing what a locked module declares in the espalier needs explicit authorization"} (${help}).`);
   }
   if (used.has("❄️") || used.has("☀️")) {
     sentences.push(`❄️ marks where a freeze begins: the files it follows are frozen, and so is everything under it${used.has("☀️") ? " until a ☀️ thaws it" : ""}; an existing file keeps its content and is never removed, so add a new one instead where the contract admits it (${help}).`);
@@ -2293,7 +2330,7 @@ ${architectureGuidance(espalier)}`);
   // The map's root line carries the document's own directory's lock.
   for (const mark of changeMarks(directoryClosures(espalier, point.at), OPEN)) documents.shown.marks.add(mark);
   const legends = [
-    marksLegend(entries, directoryClosures(espalier, point.at), documents.shown.marks),
+    marksLegend(entries, directoryClosures(espalier, point.at), documents.shown.marks, espalier.layers !== undefined),
     maskLegend([...entries.map((entry) => entry.segment), ...documents.shown.names], (segment) => {
       const entry = entries.find((each) => each.segment === segment);
       const example = entry?.example ?? quotedExamples(espalier).get(segment) ?? null;

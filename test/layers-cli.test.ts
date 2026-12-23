@@ -1,4 +1,5 @@
-// CLI commands (`build`, `explain`, `create`, `guard`, `unguard`) with layered trees. design/LAYERS.MD.
+// CLI commands (`build`, `explain`, `create`, `guard`, `unguard`) with layered trees. docs/CONFIG.MD
+// "Layer merging".
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -180,7 +181,7 @@ test("espalier guard writes local tightening overlays only, refuses opening base
     // Attempting to open a file frozen by the base layer fails and rolls back
     const badGuard = run(dir, ["guard", "--edit", "src/app/frozen.ts", "--no-build"]);
     assert.equal(badGuard.status, 2);
-    assert.match(badGuard.stderr + badGuard.stdout, /cannot unfreeze|guard_invalid/i);
+    assert.match(badGuard.stderr + badGuard.stdout, /src\/app\/frozen\.ts: --edit cannot open it, .*the base decides .*\(guard_invalid_target\)/s);
     assert.equal(existsSync(path.join(dir, "espalier/src/app/frozen.ts.mjs")), false);
 
     // Guard closing root & opening local Billing succeeds, writing only locally

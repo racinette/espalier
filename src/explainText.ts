@@ -328,6 +328,13 @@ function constraintBlocks(
 }
 
 /**
+ * How an instance is declared: in its directory module, or, where it has
+ * none, by the rules an overlay writes inside it.
+ * docs/INSTANCES.MD "Under a base's lock".
+ */
+const declaredIn = (by: string): string => by.endsWith("/") ? `declared by the rules in ${by}` : `declared in ${by}`;
+
+/**
  * Whether a directory beneath a recursive contract is an instance of it, and
  * what makes it one, or a path directory. docs/cli/explain/README.MD "A prefix".
  */
@@ -350,7 +357,7 @@ function stepLine(step: RecursiveAnswer, prefix: string): string {
     return step.instance === null
       ? `The directory holding ${step.contract}, and its level of depth zero: it becomes an instance once it holds one of the contract's files${needs}.`
       : step.declaredBy !== null
-        ? `The directory holding ${step.contract}, and its level of depth zero: an instance of it, declared in ${step.declaredBy}${step.requiresNothing === true ? "; none of the contract's files is required" : ", which needs every file the contract or its own refinements require"}.`
+        ? `The directory holding ${step.contract}, and its level of depth zero: an instance of it, ${declaredIn(step.declaredBy)}${step.requiresNothing === true ? "; none of the contract's files is required" : ", which needs every file the contract or its own refinements require"}.`
         : `The directory holding ${step.contract}, and its level of depth zero: an instance of it, occupied by the contract's files.`;
   }
   if (step.parent !== undefined && step.instance === null) {
@@ -364,7 +371,7 @@ function stepLine(step: RecursiveAnswer, prefix: string): string {
       : `A path directory of ${step.contract}: none of the contract's files is required in it, and it becomes an instance once it holds one${needs}.`;
   }
   const own = step.instance === prefix;
-  const why = step.declaredBy !== null ? `declared in ${step.declaredBy}` : "occupied by the contract's files";
+  const why = step.declaredBy !== null ? declaredIn(step.declaredBy) : "occupied by the contract's files";
   return own
     ? `An instance of ${step.contract}, ${why}.`
     : `Inside the instance ${step.instance} of ${step.contract}, ${why}.`;
@@ -410,11 +417,12 @@ export function renderExplanation(answer: Explanation, concise = false): string 
         ].join("\n"),
       );
       const map = answer.map;
+      const layered = answer.layers !== undefined || answer.rules.some((rule) => rule.layers !== undefined);
       const quoted = (segment: Segment): QuotedName | undefined => {
         const entry = map.find((each) => each.segment === segment);
         return entry === undefined ? undefined : { directory: entry.path.endsWith("/"), example: entry.example ?? null };
       };
-      for (const legend of [marksLegend(answer.map, root), maskLegend(answer.map.map((entry) => entry.segment), quoted)]) {
+      for (const legend of [marksLegend(answer.map, root, undefined, layered), maskLegend(answer.map.map((entry) => entry.segment), quoted)]) {
         // A legend that is a list wraps item by item, each under its own text.
         if (legend !== null) blocks.push(legend.split("\n").map((line) => line.startsWith("- ") ? `  - ${wrap(line.slice(2), "    ").trimStart()}` : wrap(line)).join("\n"));
       }
@@ -490,7 +498,7 @@ export function renderExplanation(answer: Explanation, concise = false): string 
     ["Owned by", answer.rule.replace(/\.mjs$/, "")],
     answer.layers === undefined ? null : ["Layer", answer.layers.join(" + ")],
     answer.recursive?.instance != null
-      ? ["Instance", `${answer.recursive.instance || "./"}${answer.recursive.declaredBy === null ? "" : `, declared in ${answer.recursive.declaredBy}`}`]
+      ? ["Instance", `${answer.recursive.instance || "./"}${answer.recursive.declaredBy === null ? "" : `, ${declaredIn(answer.recursive.declaredBy)}`}`]
       : null,
     answer.abstract === true ? ["Undeclared", "the contract is abstract; declare this path, or see `espalier help instances`"] : null,
     ...protections(answer),

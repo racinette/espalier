@@ -290,12 +290,12 @@ export async function guard(options: GuardOptions, reporter: Reporter): Promise<
   }
 
   // What each module's exports become: a value, or null to take a reopening away.
-  interface Planned { slot: Slot; settings: Partial<Record<Protection, Setting>>; closed: Set<Protection> }
+  interface Planned { slot: Slot; settings: Partial<Record<Protection, Setting>>; closed: Set<Protection>; opened: { flag: keyof typeof OPENING; target: string }[] }
   const plan = new Map<string, Planned>();
   const entry = (slot: Slot): Planned => {
     const existing = plan.get(slot.module);
     if (existing !== undefined) return existing;
-    const created: Planned = { slot, settings: {}, closed: new Set<Protection>() };
+    const created: Planned = { slot, settings: {}, closed: new Set<Protection>(), opened: [] };
     plan.set(slot.module, created);
     return created;
   };
@@ -320,23 +320,25 @@ export async function guard(options: GuardOptions, reporter: Reporter): Promise<
         : slot.scope.kind === "rule" ? espalier.modules.get(module)?.contract === slot.module
           : false));
     for (const module of below) {
-      const localFile = path.join(rulesRoot, module);
-      const localExists = existsSync(localFile);
-      const record = espalier.modules.get(module);
-      const values = localExists
-        ? await exported(rulesRoot, module)
-        : (record?.sources && record.sources.length > 0
-          ? await exported(path.dirname(record.sources.at(-1)!.file), path.basename(record.sources.at(-1)!.file))
-          : {});
+      // Each layer's own statement, the project's last.
+      const said: { local: boolean; values: Record<string, unknown> }[] = [];
+      for (const { file, local } of espalier.modules.get(module)?.sources ?? []) {
+        said.push({ local, values: await exported(path.dirname(file), path.basename(file)) });
+      }
       for (const protection of CLOSING[flag]) {
-        if (values[protection] !== false) continue;
+        const last = said.findLast(({ values }) => values[protection] !== undefined);
+        if (last?.values[protection] !== false) continue;
+        // Layers do not merge locks, so a base's says nothing of the project's.
+        if (protection === "locked" && !last.local) continue;
         // Only a directory reopens a seal, and a lock follows directories, not contracts.
         const directoryModule = module === NODE_DESCRIPTION || module.endsWith(`/${NODE_DESCRIPTION}`);
         if (protection === "sealed" && !directoryModule) continue;
         if (protection === "locked" && (slot.scope.kind !== "directory" || !beneath(espalier, module, (slot.scope as { at: string }).at, false))) continue;
         const reopening = entry({ target, module, scope: { kind: "member" } });
-        // Strip a local reopening (`null`); tighten a base reopening (`true`) via local overlay.
-        if (reopening.settings[protection] === undefined) reopening.settings[protection] = localExists ? null : true;
+        // Strip a local reopening (`null`); close over a base's (`true`),
+        // which taking the project's own away would leave standing too.
+        const inherited = said.findLast(({ local, values }) => !local && values[protection] !== undefined)?.values[protection];
+        if (reopening.settings[protection] === undefined) reopening.settings[protection] = last.local && (protection === "locked" || inherited !== false) ? null : true;
       }
     }
   }
@@ -351,6 +353,7 @@ export async function guard(options: GuardOptions, reporter: Reporter): Promise<
       fail("guard_invalid_target", `${target} does not exist; to let the work create it, open its directory with --add or --open`, { target });
     }
     const planned = entry(slot);
+    planned.opened.push({ flag, target });
     for (const protection of OPENING[flag]) {
       if (planned.closed.has(protection)) {
         fail("guard_conflict", `${target} is both closed and opened for ${protection}; name it once`, { target, export: protection });
@@ -414,6 +417,12 @@ export async function guard(options: GuardOptions, reporter: Reporter): Promise<
     takeBack();
     reimportModules();
     if (cause instanceof OperationalError) {
+      const { module, export: closed, by } = cause.detail as { module?: string; export?: Protection; by?: string };
+      const opened = cause.code !== "layer_weakens_base" || closed === undefined ? undefined
+        : plan.get(module!)?.opened.find(({ flag }) => OPENING[flag].includes(closed));
+      if (opened !== undefined) {
+        fail("guard_invalid_target", `${opened.target}: --${opened.flag} cannot open it, so nothing was written: ${by} ${closed === "frozen" ? "freezes" : "seals"} it in a base this project extends, and the base decides what it closes; leave the target closed, or reopen it in the base`, { target: opened.target, export: closed, by });
+      }
       fail("guard_invalid", `the guard would leave an espalier that does not compile, so nothing was written: ${cause.message}`, { cause: cause.code });
     }
     throw cause;

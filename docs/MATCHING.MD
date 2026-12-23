@@ -1493,12 +1493,14 @@ see [INSTANCES.MD](INSTANCES.MD#declaring-a-file). References are
 contract names, not JavaScript imports. A directory inherits its base's entire
 structure. Local declarations may specialize admitted children but cannot add
 paths absent from the base. Same-name inherited static children are refined
-implicitly; naming a dynamic member requires an explicit `instanceOf`.
+implicitly; naming a dynamic member requires an explicit `instanceOf`, except
+in a directory an extended base locks, where a static name is always an
+[instance of the contract that would own it](INSTANCES.MD#under-a-bases-lock).
 
 Inherited checks always execute, followed by local checks. Each check retains
 its source module, pattern, and captures. Named members still count toward
-inherited collections. Ordinary static nodes without `instanceOf` retain
-independent ownership outside an inherited subtree. A named specialization
+inherited collections. Everywhere else ordinary static nodes without
+`instanceOf` retain independent ownership outside an inherited subtree. A named specialization
 must use the contract that would own its path if the specialization were
 removed; it cannot select a broader fallback to bypass a narrower rule.
 

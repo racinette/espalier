@@ -74,6 +74,9 @@ place is a list that stops matching the modules.
     │
     ├─ init.ts            the init command (instance of [module].ts)
     │
+    ├─ layers.ts          what an overlay may add under a base's lock (instance
+    │                     of [module].ts)
+    │
     ├─ lint.ts            the lint command (instance of [module].ts)
     │
     ├─ linter.ts          contextual typing helpers for rule linters (instance
@@ -208,8 +211,9 @@ Turns the rule tree into the trie, constraints and directory metadata every
 command reads, and refuses anything ambiguous before a repository file is
 walked. `docs/MATCHING.MD` "Node kinds", "Classification" and "Ambiguity is
 rejected" say what it accepts; `docs/INSTANCES.MD` says what instances and
-declared groups compose into. Its passes are ordered. Every `ESPALIER.mjs` is
-read before any rule module. Quoted text in a name is literal, so every reading
+declared groups compose into. Its passes are ordered. Every `ESPALIER.mjs` of
+a layer is read before any rule module of it, and what an overlay adds under a
+base's lock passes `layers.ts` before the next layer is read. Quoted text in a name is literal, so every reading
 of a name as text goes through the parser's quote mask. Groups attach before
 instances are cloned, so an inherited contract carries them, and sibling
 ambiguity is checked only on the materialized tree. Function-valued
@@ -402,6 +406,19 @@ with `migrate`, so its sentinel and `skip` conditions are one rule for both
 commands (`docs/AUTHORING.MD`). It neither loads a repository nor imports rule
 modules. The command is specified in `docs/cli/init/README.MD`.
 
+### `layers.ts` — what an overlay may add under a base's lock
+
+Answers one question for `compile.ts`: whether a module an overlay adds
+where a layer beneath it locks belongs to one of the base's contracts.
+`adoptOverlay` is the only place that decides it. A name a contract covers is
+given the `instanceOf` its module left out, so every later pass sees a declared
+instance and none has a case for an implicit one. The base's own compiled tree
+answers what would own a path, through `match.ts`'s `selectChild`, so this
+agrees with ownership without matching again. Whether an instance is valid is
+not decided here: planning and composing instances refuse a wrong one alike,
+however it was declared. An espalier without `extends` never reaches this
+module.
+
 ### `lint.ts` — the lint command
 
 The one lint implementation: `cli.ts` calls it, and `api.ts`'s `check` runs
@@ -433,7 +450,9 @@ there, so a change cannot unlock what it edits, and the files by what was
 frozen and sealed there. `docs/LOCKS.MD` "Checking against a base revision" is the
 specification. The base is opened as a repository of its own from a temporary
 copy, so ownership, freezing and sealing are answered by the same code as
-everywhere else; nothing here re-derives them. Files on both sides are
+everywhere else; nothing here re-derives them. An espalier that extends another
+is compared a layer at a time, never through the merged tree: a project's module
+and a base's may share a path, and each answers to different locks. Files on both sides are
 classified by the base's espalier, since that is what a change is judged by. A module is compared together with every
 repository file it imports, read with `es-module-lexer`, never with patterns
 over source text: a guessed import graph is a lock with a hole in it. The

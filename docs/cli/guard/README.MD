@@ -122,6 +122,17 @@ there that reopens it, with `frozen = false`, `sealed = false` or
 not be closed. Locks follow directories, not contracts, so closing a pattern
 leaves its members' locks alone.
 
+In a project that [extends](../../CONFIG.MD#extends) a base, guard writes only
+to the project's own rule tree. A `frozen = false` or `sealed = false` that
+comes from the base is closed by an overlay exporting `true`. A base's
+`locked = false` needs none: [layers do not merge
+locks](../../LOCKS.MD#across-layers), so the project's lock holds the project's
+modules there already. `--open`, `--edit` or `--add` on what the base
+[keeps closed](../../LOCKS.MD#what-a-base-closes) is refused as
+`guard_invalid_target`, naming the flag, the target and the module that closes
+it, because that is the base's to decide. The guard holds no module of the
+base itself, which only matters where the base lies in the same repository.
+
 A guard never deletes what an author wrote. A statement it changes is commented
 out line by line and its replacement is fenced:
 
@@ -145,7 +156,8 @@ is written, and one that would not come back byte for byte is refused as
 Everything is planned and checked before the first write. The written espalier
 is then compiled, and a guard that would leave it unable to compile is taken
 back and reported as `guard_invalid`. `--dry-run` stops before writing, so it
-plans and checks the targets but does not compile the result. Guard never
+plans and checks the targets but does not compile the result, nor learn what
+an extended base keeps closed. Guard never
 touches git.
 
 ## One guard at a time

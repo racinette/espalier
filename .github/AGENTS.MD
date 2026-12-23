@@ -18,6 +18,9 @@ release procedure itself is `RELEASING.md`, written for the person running it.
     ├─ RELEASE-0.17.0.md  the notes of the release being prepared (instance of
     │                     RELEASE-[major=0+].[minor=0+].[patch=0+].md)
     │
+    ├─ RELEASE-0.18.0.md  the notes of the release being prepared (instance of
+    │                     RELEASE-[major=0+].[minor=0+].[patch=0+].md)
+    │
     ├─ RELEASING.md       how a release is prepared and published
     │
     └─ RELEASE-[major=0+].[minor=0+].[patch=0+].md ❄️ 1+
@@ -48,6 +51,10 @@ are reopened by a declaration of their own, `RELEASE-X.Y.Z.md.mjs` with
 Concrete instances, each bound by this contract and by its own section:
 
 ### `RELEASE-0.17.0.md` — the notes of the release being prepared
+
+Not yet published, so still editable.
+
+### `RELEASE-0.18.0.md` — the notes of the release being prepared
 
 Not yet published, so still editable.
 

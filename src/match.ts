@@ -233,7 +233,7 @@ export function stopped(
  * a `[name](0..)` contract offers the contract's beside its own.
  * docs/MATCHING.MD "Recursive directories".
  */
-function selectChild(
+export function selectChild(
   node: TrieNode,
   name: string,
   captures: Record<string, CaptureValue>,
@@ -539,7 +539,10 @@ export interface RecursiveStep {
    * in. Null when that step is a path directory.
    */
   instance: string | null;
-  /** The directory module that declares the instance, espalier-relative, when one does. */
+  /**
+   * The directory module that declares the instance, espalier-relative, when
+   * one does; its directory with a trailing slash when only files named in it do.
+   */
   declaredBy: string | null;
   /**
    * The directory holding a contract that reaches it, `[name](0..)`, with a
@@ -603,6 +606,7 @@ export function recursiveStep(espalier: Espalier, directory: string, visible: re
   const authored = found.trail.find((entry) => entry.real === step)?.authored;
   const declaredBy = found.instance.node.instanceOf === undefined || authored === undefined
     ? null
+    : espalier.nodes.get(authored)?.implicit === true ? `${authored}/`
     : `${authored}/${espalier.nodes.get(authored)?.source ?? NODE_DESCRIPTION}`;
   const occupied = declaredBy !== null || occupies(step);
   return { contract: `${found.contract.at}/`, instance: occupied ? `${step}/` : null, declaredBy, ...child };

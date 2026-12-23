@@ -222,10 +222,11 @@ function generatedReason(repository: Repository, point: Placement): string {
     return `${fixed} Base guidance comes from read-only ${baseLabel}; modify [\`${filename}\`](${href}) to change this project's persistent guidance.`;
   }
 
-  if (point.doc === null) {
-    if (repository.espalier.baseNodes !== undefined && directoryLock(repository.espalier.baseNodes, point.at).locked) {
-      return fixed;
-    }
+  if (point.doc === null || point.doc.implicit === true) {
+    // Under a base's lock a module may still describe a directory; under the
+    // project's own, creating one needs authorization.
+    const project = repository.espalier.layers?.at(-1);
+    if (project !== undefined && directoryLock(project.nodes, point.at).locked) return fixed;
     return `${fixed} Create [\`${filename}\`](${href}) to add persistent guidance to this document.`;
   }
   return `${fixed} Modify [\`${filename}\`](${href}) to change this document's persistent guidance.`;

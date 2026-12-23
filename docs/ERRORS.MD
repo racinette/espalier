@@ -80,8 +80,8 @@ repository linting begins.
 | `ambiguous_siblings` | overlapping siblings in one tier without a provably strictly narrower winner; names one file both match when it can, in its message and as `detail.name` beside `detail.left` and `detail.right`; also a dynamic child directory of a recursive directory, or of a child that leads back to one, that one more step could match, when it is not strictly narrower, and in the directory holding a `[name](0..)` contract, a dynamic leaf or directory of its own and one of the contract's that overlap the same way, or are equivalent; see [The parent as a level](MATCHING.MD#the-parent-as-a-level) |
 | `inconsistent_capture_names` | one dynamic directory described under two names |
 | `duplicate_structural_rule` | two modules governing the same path, such as `'main'.ts.mjs` beside `main.ts.mjs`, or one directory written two ways, such as `'src'/` beside `src/`, by rule modules or directory modules |
-| `locked_base_directory` | an overlay layer adds a new module inside a directory locked by an extended base layer |
-| `layer_weakens_base` | an overlay module attempts to weaken a lock, freeze, seal, requirement, minimum, `abstract`, `instanceOf`, `targets`, `aggregate` or grouping from an extended base layer |
+| `locked_base_directory` | in a directory an extended base locks, an overlay adds a name none of the base's contracts admits, a new pattern, or a constraint outside one declared directory instance; `detail.lockedBy` and `detail.layer` name the lock. See [Building on a locked base](CONFIG.MD#building-on-a-locked-base) |
+| `layer_weakens_base` | an overlay module attempts to weaken a freeze, seal, requirement, minimum, `abstract`, `instanceOf`, `targets`, `aggregate` or grouping from an extended base layer; exports `locked = false` where one locks; or, where a base locks the directory, reopens with `frozen = false` or `sealed = false` what the base closes through a contract. See [What a base closes](LOCKS.MD#what-a-base-closes) |
 
 ## Rule modules
 
@@ -147,7 +147,7 @@ See [CONFIG.MD](CONFIG.MD#addons).
 | `already_guarded` | `guard` found a guard already in place; run `unguard` first |
 | `guard_unknown_target` | a `guard` target the espalier admits as no file, directory, group or pattern, one outside the repository or inside the espalier root, or, beneath a [recursive directory](LOCKS.MD#beneath-a-recursive-directory), a file or a directory inside an instance that is not declared |
 | `guard_ambiguous_target` | a `guard` target names a group of more than one rule |
-| `guard_invalid_target` | `--add` or `--open` named something other than a directory, or `--edit` a file that does not exist |
+| `guard_invalid_target` | `--add` or `--open` named something other than a directory, or `--edit` a file that does not exist; or `--edit`, `--add` or `--open` named what an extended base [keeps closed](LOCKS.MD#what-a-base-closes), with `detail.export` and `detail.by` saying what closes it |
 | `guard_conflict` | one `guard` target was both closed and opened for the same export |
 | `guard_unsupported_export` | a module exports `locked`, `frozen` or `sealed` by destructuring, which `guard` cannot set |
 | `guard_unsupported_module` | a module `guard` would change does not parse, or could not be changed in a way that restores exactly |

@@ -42,6 +42,39 @@ A declaration inherits from the directory it sits in, not from its contract.
 Locking `[provider].ts.mjs` does not lock `stripe.ts.mjs`; Stripe's guidance
 stays editable unless the directory, or the declaration itself, is locked.
 
+### Across layers
+
+An espalier that [extends](CONFIG.MD#extends) another is built of layers. A
+layer's lock on a path is decided by that layer's own `locked` exports, as
+above, and layers do not merge them. A lock then acts in two ways:
+
+- **On the layers above**, it limits
+  [what they may add](CONFIG.MD#building-on-a-locked-base). An extended base
+  cannot be edited from the project, so its rules need protecting from being
+  bypassed, not from being changed, and an overlay that only refines them
+  bypasses nothing. The compiler enforces the limit, and no approval is
+  involved.
+- **On the layer's own modules**, it asks for authorization of a change, as in
+  an espalier that extends nothing.
+
+A project that wants approval for its own additions exports `locked = true`
+from its own `espalier/ESPALIER.mjs`, or from the directories it means to
+protect. Nothing beneath is then declared freely, which is what a lock means
+in any espalier. One that wants instances declared freely in `src/` locks the
+directories it means to protect, not its root, since `locked = false` in a
+directory a base locks is refused.
+
+A module is **locked** when a layer locks its path, and that layer or one
+beneath it has the module. So a layer that locks its root locks every rule of
+the open layers it is built on, with or without an overlay on them. An
+instance the project declares there is not locked, unless the project locks
+it: no layer that locks the path has it, nor does one beneath. A directory is
+locked by the same rule, read for the directory: a base's `src/app/` stays
+locked when a project describes it, though the project's module there is its
+own. This is the `locked` that `explain` reports and guidance functions
+receive; `lockedBy` names the module that decided it, the lowest such layer's
+first.
+
 ## What a lock covers
 
 A lock freezes everything the locked module declares, and nothing else:
@@ -274,6 +307,27 @@ own. A freeze that has to hold, such as a released migration's, belongs in a
 locked module: removing it is then a `locked_module_changed`, and removing the
 lock first is a `lock_changed`.
 
+### What a base closes
+
+Where a base locks a directory, an overlay may not reopen what the base closes
+there. `frozen = false` or `sealed = false` on an instance, a file restated in
+one, or a declared group is `layer_weakens_base` when the files it speaks for
+would be frozen or sealed by a base's statement without it. The statements are
+read in the order [Frozen files](#frozen-files) gives, through the contract,
+since an instance speaks before the contract it belongs to.
+
+Where no base locks the directory, an instance may thaw its own files, such as
+an example migration that was applied nowhere: the freeze is a default like
+the base's other rules there. A module at a path the base declares cannot
+reopen it in either case, whether the base closes it there or through the
+contract.
+
+A frozen contract does not hinder new members. A file is frozen once it is at
+the base revision, so a new migration needs no declaration and stays editable
+until it is merged. An overlay may always reopen what only the project itself
+closed, and a freeze or seal the project adds itself holds only if the project
+locks it.
+
 ## Checking against a base revision
 
 ```bash
@@ -290,9 +344,9 @@ consults git, and its answer depends on the working tree alone.
 
 | Issue | When |
 |---|---|
-| `locked_module_changed` | a locked module, a local overlay on a locked base module, or a repository file it imports, changed; or a locked module or overlay was removed |
+| `locked_module_changed` | a locked module, or a repository file it imports, changed; or a locked module was removed |
 | `locked_directory_changed` | a module was added to a locked directory |
-| `locked_config_changed` | `extends`, `root`, `addons` or [`lint.bases`](#choosing-the-bases) changed in `espalier.config.yaml`, or the module `lint.bases` names or a file it imports changed, while locks were in force at the base |
+| `locked_config_changed` | `extends`, `root`, `addons` or [`lint.bases`](#choosing-the-bases) changed in `espalier.config.yaml`, or the module `lint.bases` names or a file it imports changed, while any lock was in force at the base |
 | `lock_changed` | a `locked` export was added, removed or changed |
 | `untraceable_import` | a locked module, or a repository file it imports, imports a computed path: an expression, or a template with a substitution |
 | `frozen_file_changed` | a file frozen at the base changed, or was removed or renamed |
@@ -348,14 +402,6 @@ read stops the run with `base_unreadable`: no git, a revision that is not
 there, or a module that the installed version cannot load. A base with no configuration has no locks, frozen
 files or seals, and nothing is reported.
 
-With [`extends`](CONFIG.MD#extends), creating, editing or removing a local
-overlay at a path that was locked in the base revision is reported as
-`locked_module_changed` (or `locked_directory_changed` when adding a local
-`ESPALIER.mjs` to a locked base directory that had none at the base). When
-`extends` names a relative path inside the same git repository outside a nested
-project root, `loadBase` materializes that extended directory from the same base
-commit. Base packages inside `node_modules/` remain pinned by the lockfile.
-
 What counts as authorization is the project's decision, because no diff can
 show it. A typical setup runs the check on every pull request and requires an
 approval from the owners of the locked or frozen area, through a review rule
@@ -365,6 +411,53 @@ or a label, before a failing check may be overridden:
 - run: git fetch origin main
 - run: npx espalier lint --base origin/main
 ```
+
+### With `extends`
+
+In an espalier that [extends](CONFIG.MD#extends) another, each layer is
+compared with itself, by its [own locks](#across-layers). The project's modules
+need authorization only where the project's own locks covered them at the
+revision:
+
+| Change | Reported |
+|---|---|
+| an overlay module added, edited or removed under a base's lock alone | no |
+| the same under the project's own lock | `locked_directory_changed` when added at a path no layer declares, otherwise `locked_module_changed` |
+| a `locked` export added, removed or changed in the project, or in a base in the same repository | `lock_changed`, always |
+| `extends`, `root`, `addons` or `lint.bases` changed in the project's configuration while any layer has locks in force | `locked_config_changed` |
+| `extends`, `root` or `addons` changed in the configuration of a base in the same repository, while any layer has locks in force | `locked_config_changed`, on that file |
+| a locked module changed in a base in the same repository | `locked_module_changed`, by the bases' locks |
+
+A base in the same repository is one a relative `extends` reaches; it is read
+from the same commit as the project. Its modules answer to its own locks and
+to those of the bases built on it, never to a project's, and the files they
+import and the addons they receive follow them. An issue on a base's module
+sits on the same path under the project's espalier root as the project's own
+module would, so its metadata adds `source`, the base's file relative to the
+project. A module moved from one layer to another is a change to each.
+
+A base extended by package name is the installed one on both sides, and its
+version is the lockfile's to pin. That holds for a workspace package linked
+into `node_modules/` too, which both sides read from the working tree: a
+change to its rules is not reported, and the lockfile does not show it. Extend
+a base in the same repository by its relative path to have it checked.
+
+Starting or stopping to extend a base, or extending another, is one change, to
+`extends`. The modules and `locked` exports that arrive or leave with it are
+not reported one by one, and where no lock was in force the change needs no
+authorization.
+
+#### Reading a revision after a base upgrade
+
+A revision is read with the packages installed now, so an upgraded base may
+refuse what the project declared then, such as a thaw in a directory the new
+version locks. The change that upgrades the base and mends the overlay must
+still be checkable. So where a base's lock refuses an overlay as it stood at
+the revision, or makes it follow a contract it does not fit, the revision is
+read as if no base limited the layers above it: its modules mean what they
+say. The project's own locks, and what was frozen and sealed there, are judged
+as ever. A revision that fails for any other reason is `base_unreadable`, and
+the working tree is always held to the locks.
 
 ### Choosing the bases
 
@@ -402,7 +495,9 @@ export default ({ base, root }) => {
   try { git(root, "merge-base", "--is-ancestor", base, "origin/main"); } catch { return [base]; }
   return [base, git(root, "describe", "--tags", "--abbrev=0", base)];
 };
-``` The default export receives `base`, the revision
+```
+
+The default export receives `base`, the revision
 `--base` named, and `root`, the project's absolute directory, and returns an
 array of revisions, or a promise of one. It is called once per run, and each
 espalier, nested ones included, calls its own. Without `lint.bases` the list
@@ -463,6 +558,11 @@ reaches a directory at depth by writing a directory module without
 `instanceOf` there, and nothing for the directories on the way, so opening
 `routes/markets/btc/` does not make `markets/` a required endpoint.
 
+In a project that extends a base, a guard writes the project's own locks,
+freezes and seals. It cannot open what [the base closes](#what-a-base-closes),
+and it does not hold the base's own modules, which the project cannot change
+unless the base lies in the same repository.
+
 A guard marks every change it makes, and one guard is in place at a time. Lint
 reports a guard left in place as `guard_in_place`, so one is not merged by
 accident.
@@ -477,7 +577,20 @@ row's state is read off the nearest mark above it. A declared group or a
 grouping carries its marks in its heading. Each document's legend explains the
 marks it uses once. The working instructions describe the unlocked behaviour,
 the locked behaviour whenever the espalier has a lock, and the frozen and
-sealed behaviour whenever it freezes or seals anything. `espalier explain`
+sealed behaviour whenever it freezes or seals anything.
+
+Marks follow the definition of locked [across layers](#across-layers): in a
+`src/` a base locks, a project's own instance shows 🔓. A mark does not say
+whose lock it is, and the two ask for different things, so the instructions of
+an espalier that extends a base with locks say what the base's allow: guidance
+and checks for its rules and instances of its contracts, but no new pattern,
+constraint, or rule for a path the base does not accept, which belong in the
+base. Only where the project has locks of its own do they ask for
+authorization, naming the modules that set them. A document whose directory
+has no module suggests creating one, unless the project's own lock covers the
+directory.
+
+`espalier explain`
 reports whether a path's module is locked or its file frozen, which module's
 export decided each, and as `sealedBy` every sealed collection it belongs to.
 Computed `guidance` and `description` receive the declaring module's lock as `locked`; see

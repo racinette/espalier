@@ -49,7 +49,7 @@ aggregate form.
 | `instanceOf` | no | matching inherited contract for a named member, or a file named by back-references |
 | `minMatches` | no | minimum membership of a dynamic collection |
 | `abstract` | no | on a dynamic leaf, every match must be a declared instance |
-| `locked` | no | changing what this module declares needs explicit authorization; see [LOCKS.MD](LOCKS.MD) |
+| `locked` | no | changing what this module declares needs explicit authorization, and an espalier that extends this one cannot replace it; see [LOCKS.MD](LOCKS.MD) |
 | `frozen` | no | on a structural rule or declaration, existing files it owns keep their content; see [LOCKS.MD](LOCKS.MD#frozen-files) |
 | `sealed` | no | on a structural rule or declaration, no file joins or leaves the files it owns; see [LOCKS.MD](LOCKS.MD#sealed-collections) |
 | `aggregate` | no | run a constraint once over its complete match set |
@@ -124,7 +124,8 @@ export function guidance({ locked }) {
   authored path, including a named file's inherited capture. Unbound dynamic
   and recursive placeholders are absent.
 - `locked` is whether the declaring module is locked, by its own export or its
-  directory's. See [LOCKS.MD](LOCKS.MD).
+  directory's, or by [another layer's](LOCKS.MD#across-layers) where `extends`
+  is set. See [LOCKS.MD](LOCKS.MD).
 
 Each authored declaration's function runs once during repository compilation,
 before lint workers start, including when no source file matches it. Inherited
@@ -594,7 +595,7 @@ See [Node kinds](MATCHING.MD#node-kinds). Its exports are:
 | `optional` | `false` | permit a named directory instance to be absent; valid only with `instanceOf` |
 | `literalName` | — | removed: a directory whose brackets are its name is quoted, as `'[slug]'/`; see [Literal names](MATCHING.MD#literal-names) |
 | `abstract` | `false` | on a dynamic directory, every matching directory must be a declared instance, and on a recursive directory every occupied one, under `[name](0..)` the directory holding it among them; inside a recursive directory, accepted only on a dynamic child that leads back to it; see [INSTANCES.MD](INSTANCES.MD) |
-| `locked` | inherited | lock this directory and, until a deeper module says otherwise, everything declared below it; see [LOCKS.MD](LOCKS.MD) |
+| `locked` | inherited | lock this directory and, until a deeper module says otherwise, everything declared below it; in a base, this also [limits what an overlay may add](CONFIG.MD#building-on-a-locked-base); see [LOCKS.MD](LOCKS.MD) |
 | `frozen` | inherited | existing files beneath this directory keep their content, until a deeper module says otherwise; a declared instance directory follows its contract's; see [LOCKS.MD](LOCKS.MD#frozen-files) |
 | `sealed` | absent | `true`: no file joins or leaves this directory, at any depth, nor, on a contract, any directory it matches; `false`: take this subtree out of the sealed directories above it; see [LOCKS.MD](LOCKS.MD#sealed-collections), and for a recursive directory, which is one collection, [Beneath a recursive directory](LOCKS.MD#beneath-a-recursive-directory) |
 | `referenceImplementation` | absent | on a placeholder directory, one repository directory it matches, and on a recursive directory one instance of it; see [`referenceImplementation`](#referenceimplementation) |
@@ -621,7 +622,8 @@ export function guidance({ locked }) {
 ```
 
 Both `description` and `guidance` functions receive `DirectoryGuidanceContext`:
-`{ config, pattern, path, captures, locked }`, where `locked` is this directory's lock. `config` has the same resolved shape
+`{ config, pattern, path, captures, locked }`, where `locked` is this directory's
+lock, [across layers](LOCKS.MD#across-layers) where `extends` is set. `config` has the same resolved shape
 described for [`RuleGuidanceContext`](#guidance), including `build` and `lint`
 settings. `pattern` is the authored directory path, relative to the rule-tree
 root. `path` is the concrete repository-relative path when known at compile

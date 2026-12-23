@@ -10,6 +10,7 @@ import type { Config, Layer } from "./config.js";
 import { fail, OperationalError } from "./errors.js";
 import { inspect, readEntries } from "./files.js";
 import { compileIgnore, ignores, type IgnoreRule } from "./ignore.js";
+import { adoptOverlay } from "./layers.js";
 import {
   isTemplateDefinition,
   templateDefinitionProblem,
@@ -226,6 +227,71 @@ export function directoryLock(nodes: ReadonlyMap<string, NodeDoc>, at: string): 
   for (let directory = at; ; directory = directory.includes("/") ? directory.slice(0, directory.lastIndexOf("/")) : "") {
     const lock = nodes.get(directory)?.lockExport;
     if (lock !== undefined) return { locked: lock, by: directory === "" ? NODE_DESCRIPTION : `${directory}/${NODE_DESCRIPTION}` };
+    if (directory === "") return { locked: false, by: null };
+  }
+}
+
+/**
+ * One layer of an espalier that extends another, by what it alone declares:
+ * layers do not merge `locked`, so each answers for its own modules and
+ * limits the layers above it. docs/LOCKS.MD "Across layers".
+ */
+export interface EspalierLayer {
+  /** Display label: the `extends` specifier for base layers, or `espalierRoot` for local. */
+  label: string;
+  /** The consuming repository's own layer, always the last. */
+  local: boolean;
+  /** This layer's own directory modules, before any merging. */
+  nodes: ReadonlyMap<string, NodeDoc>;
+  /** Every directory of this layer's rule tree, `""` included when it holds anything. */
+  directories: ReadonlySet<string>;
+  /** This layer's rule modules, each with its own `locked` export. */
+  rules: ReadonlyMap<string, boolean | undefined>;
+}
+
+/**
+ * What several layers say of one path: the lowest that locks it, else the
+ * lowest that says anything. Only the first layer that has the path and those
+ * above it are asked, since a layer beneath locks nothing it does not have.
+ * Null when no layer has it. docs/LOCKS.MD "Across layers".
+ */
+function joinLocks(layers: readonly EspalierLayer[], has: (layer: EspalierLayer) => boolean, lockOf: (layer: EspalierLayer) => Lock): Lock | null {
+  const lowest = layers.findIndex(has);
+  if (lowest === -1) return null;
+  const locks = layers.slice(lowest).map(lockOf);
+  return locks.find((lock) => lock.locked) ?? locks.find((lock) => lock.by !== null) ?? { locked: false, by: null };
+}
+
+/** The lock some of `layers` puts on a directory, and the layer it comes from; null when none locks it. */
+export function limitingLock(layers: readonly EspalierLayer[], at: string): (Lock & { layer: string }) | null {
+  for (const layer of layers) {
+    const lock = directoryLock(layer.nodes, at);
+    if (lock.locked) return { ...lock, layer: layer.label };
+  }
+  return null;
+}
+
+/** As `limitingLock`, for a module, which its layer may lock by itself. */
+function limitingModuleLock(layers: readonly EspalierLayer[], modulePath: string): (Lock & { layer: string }) | null {
+  for (const layer of layers) {
+    const lock = moduleLock(layer.nodes, modulePath, layer.rules.get(modulePath));
+    if (lock.locked) return { ...lock, layer: layer.label };
+  }
+  return null;
+}
+
+/**
+ * The lock of a directory of a compiled espalier: locked when a layer locks
+ * its path and that layer, or one beneath it, holds the directory. One no
+ * layer holds, which an instance inherits, is as the directory above it.
+ * docs/LOCKS.MD "Across layers".
+ */
+export function espalierLock(espalier: Pick<Espalier, "nodes" | "layers">, at: string): Lock {
+  const { layers } = espalier;
+  if (layers === undefined) return directoryLock(espalier.nodes, at);
+  for (let directory = at; ; directory = directoryOf(directory)) {
+    const lock = joinLocks(layers, (layer) => layer.directories.has(directory), (layer) => directoryLock(layer.nodes, directory));
+    if (lock !== null) return lock;
     if (directory === "") return { locked: false, by: null };
   }
 }
@@ -486,7 +552,15 @@ export interface NodeDoc {
   optional?: boolean;
   /** Every directory this pattern matches must be a declared instance. */
   abstract?: boolean;
-  /** The directory module's own `locked` export. docs/LOCKS.MD. */
+  /**
+   * The directory has no module: a file an overlay names inside it makes it
+   * an instance of a contract a base locks. docs/INSTANCES.MD "Under a base's lock".
+   */
+  implicit?: true;
+  /**
+   * The directory module's own `locked` export, the topmost layer's where
+   * several have one. `espalierLock` answers whether it is locked.
+   */
   lockExport?: boolean;
   /** The directory module's own `frozen` export: files beneath keep their content. */
   frozenExport?: boolean;
@@ -535,8 +609,8 @@ export interface Espalier {
    * a module also has a node of its own. docs/MATCHING.MD "Node kinds".
    */
   nodes: Map<string, NodeDoc>;
-  /** Merged directory modules from non-local base layers only (present when `extends` is set). */
-  baseNodes?: Map<string, NodeDoc>;
+  /** Each layer by itself, base to local (present when `extends` is set). */
+  layers?: EspalierLayer[];
   /** Every declared instance and named level of a recursive contract, by rule-tree path. */
   steps: Map<string, StepDirectory>;
 }
@@ -1126,6 +1200,13 @@ export interface CompileOptions {
    * docs/LOCKS.MD "Checking against a base revision".
    */
   predatesDeclaringModules?: boolean;
+  /**
+   * No layer's lock limits the ones above it, so every overlay module means
+   * what it says: a revision whose bases were upgraded since may declare what
+   * they lock now. Never for a working tree.
+   * docs/LOCKS.MD "Reading a revision after a base upgrade".
+   */
+  locksLimitNothing?: boolean;
 }
 
 interface ExplicitDirectoryExports {
@@ -1185,6 +1266,12 @@ function composeRuleGuidance(
   };
 }
 
+/** Whether two `instanceOf` values name one contract: `./` and a rule's `.mjs` are not part of its name. */
+function sameReference(left: string, right: string): boolean {
+  const plain = (reference: string): string => reference.replace(/^\.\//, "").replace(/\.mjs$/, "");
+  return plain(left) === plain(right);
+}
+
 function mergeDirectoryDocs(
   at: string,
   modulePath: string,
@@ -1194,28 +1281,31 @@ function mergeDirectoryDocs(
   priorNodes: ReadonlyMap<string, NodeDoc>,
   sourceEntry: LayerSource,
 ): NodeDoc {
-  const baseLock = directoryLock(priorNodes, at);
-  if (baseLock.locked && overDoc.lockExport === false) {
-    fail("layer_weakens_base", `${modulePath}: cannot unlock directory locked by ${baseLock.by ?? "base"}`);
-  }
   const baseFreeze = directoryFrozen(priorNodes, at);
   if (baseFreeze.locked && overDoc.frozenExport === false) {
-    fail("layer_weakens_base", `${modulePath}: cannot unfreeze directory frozen by ${baseFreeze.by ?? "base"}`);
+    fail("layer_weakens_base", `${modulePath}: cannot unfreeze directory frozen by ${baseFreeze.by ?? "base"}`, { module: modulePath, export: "frozen", by: baseFreeze.by });
   }
   const baseSeal = directorySealed(priorNodes, at);
   if (baseSeal.locked && overDoc.sealed === false) {
-    fail("layer_weakens_base", `${modulePath}: cannot unseal directory sealed by ${baseSeal.by ?? "base"}`);
+    fail("layer_weakens_base", `${modulePath}: cannot unseal directory sealed by ${baseSeal.by ?? "base"}`, { module: modulePath, export: "sealed", by: baseSeal.by });
   }
   if (baseDoc.abstract === true && explicit.abstract === false) {
     fail("layer_weakens_base", `${modulePath}: cannot remove \`abstract\` from a base directory module`);
   }
-  if (overDoc.instanceOf !== undefined && overDoc.instanceOf !== baseDoc.instanceOf) {
+  // The directory holding a `[name](0..)` contract is declared an instance by
+  // its own module, so an overlay may add that one; `checkAddedLevels` holds
+  // it to it once the tree is known. docs/INSTANCES.MD "Declaring the parent".
+  const declaresLevel = baseDoc.instanceOf === undefined && overDoc.instanceOf !== undefined
+    && isRecursiveReference(overDoc.instanceOf) && !overDoc.instanceOf.includes("/");
+  if (overDoc.instanceOf !== undefined && !declaresLevel
+    && (baseDoc.instanceOf === undefined || !sameReference(overDoc.instanceOf, baseDoc.instanceOf))) {
     fail("layer_weakens_base", `${modulePath}: cannot change \`instanceOf\` on a base directory module`);
   }
   if (baseDoc.instanceOf !== undefined && !baseDoc.optional && explicit.optional && overDoc.optional === true) {
     fail("layer_weakens_base", `${modulePath}: cannot make a required base directory instance optional`);
   }
 
+  const instanceOf = baseDoc.instanceOf ?? overDoc.instanceOf;
   const guidance = composeDirectoryGuidance(baseDoc, overDoc);
   const lockExport = overDoc.lockExport ?? baseDoc.lockExport;
   const frozenExport = overDoc.frozenExport ?? baseDoc.frozenExport;
@@ -1239,7 +1329,7 @@ function mergeDirectoryDocs(
     body: guidance.body,
     ...(guidance.render ? { render: guidance.render } : {}),
     source,
-    ...(baseDoc.instanceOf !== undefined ? { instanceOf: baseDoc.instanceOf } : {}),
+    ...(instanceOf !== undefined ? { instanceOf } : {}),
     ...(optional !== undefined ? { optional } : {}),
     ...(abstract ? { abstract: true } : {}),
     ...(lockExport !== undefined ? { lockExport } : {}),
@@ -1259,19 +1349,15 @@ function mergeRuleModules(
   priorNodes: ReadonlyMap<string, NodeDoc>,
   overSource: LayerSource,
 ): LoadedModule {
-  const dir = modulePath.includes("/") ? modulePath.slice(0, modulePath.lastIndexOf("/")) : "";
-  const baseLock = moduleLock(priorNodes, modulePath, baseMod.lockExport);
-  if (baseLock.locked && overRaw.locked === false) {
-    fail("layer_weakens_base", `${modulePath}: cannot unlock module locked by ${baseLock.by ?? "base"}`);
-  }
-  const baseFrozenEffective = baseMod.frozenExport !== undefined
-    ? baseMod.frozenExport
-    : directoryFrozen(priorNodes, dir).locked;
-  if (baseFrozenEffective && overRaw.frozen === false) {
-    fail("layer_weakens_base", `${modulePath}: cannot unfreeze module frozen by base`);
+  const dir = directoryOf(modulePath);
+  const baseFreeze = baseMod.frozenExport !== undefined
+    ? { locked: baseMod.frozenExport, by: modulePath }
+    : directoryFrozen(priorNodes, dir);
+  if (baseFreeze.locked && overRaw.frozen === false) {
+    fail("layer_weakens_base", `${modulePath}: cannot unfreeze module frozen by base`, { module: modulePath, export: "frozen", by: baseFreeze.by });
   }
   if (baseMod.sealed === true && overRaw.sealed === false) {
-    fail("layer_weakens_base", `${modulePath}: cannot unseal collection sealed by base`);
+    fail("layer_weakens_base", `${modulePath}: cannot unseal collection sealed by base`, { module: modulePath, export: "sealed", by: modulePath });
   }
   if (baseMod.abstract && overRaw.abstract === false) {
     fail("layer_weakens_base", `${modulePath}: cannot remove \`abstract\` from a base rule`);
@@ -1290,7 +1376,7 @@ function mergeRuleModules(
       fail("layer_weakens_base", `${modulePath}: cannot change \`aggregate\` on a base constraint`);
     }
   }
-  if (overRaw.instanceOf !== undefined && overRaw.instanceOf !== baseMod.instanceOf) {
+  if (overRaw.instanceOf !== undefined && (baseMod.instanceOf === undefined || !sameReference(overRaw.instanceOf as string, baseMod.instanceOf))) {
     fail("layer_weakens_base", `${modulePath}: cannot change \`instanceOf\` on a base module`);
   }
 
@@ -1421,67 +1507,69 @@ export async function compile(root: string, espalierRoot: string, skip: string[]
   }
   const mergedRuleEntries = new Map<string, RuleContribution[]>();
   const allEntries = new Set<string>();
-  const baseDirs = new Set<string>();
   const nodesAfterLayer: Map<string, NodeDoc>[] = [];
+  const views: (EspalierLayer & { nodes: Map<string, NodeDoc>; directories: Set<string>; rules: Map<string, boolean | undefined> })[] = [];
+  /** The layers whose locks limit what one adds. */
+  const limiting = (layerIndex: number): EspalierLayer[] => options.locksLimitNothing === true ? [] : views.slice(0, layerIndex);
+  // The contract each file an overlay names under a base's lock follows
+  // without saying so, by module path. docs/INSTANCES.MD "Under a base's lock".
+  const implicitRules = new Map<string, string>();
+  // Directories an overlay's module declares an instance where the base's
+  // module does not: only the one holding the contract may be.
+  const addedLevels = new Set<string>();
+  // What each module says of its files' content and collection, for the
+  // layers above it that would say otherwise.
+  const closures: Closure[] = [];
 
   for (let layerIndex = 0; layerIndex < layers.length; layerIndex += 1) {
     const layer = layers[layerIndex]!;
     const priorNodes = layerIndex === 0 ? new Map<string, NodeDoc>() : nodesAfterLayer[layerIndex - 1]!;
+    const beneath = limiting(layerIndex);
     const layerEntries = existsSync(layer.rulesDir)
       ? listEntries(layer.rulesDir, compileIgnore(layer.skip, "skip"))
       : [];
+    const added = layerEntries.filter((modulePath) => !allEntries.has(modulePath));
+    const prior = [...allEntries];
+    const view = { label: layer.label, local: layer.local, nodes: new Map<string, NodeDoc>(), directories: new Set<string>(), rules: new Map<string, boolean | undefined>() };
+    // `optional` on a directory module needs an `instanceOf`, which under a
+    // base's lock may be implicit, so it is judged once that is known.
+    const undecided: { at: string; modulePath: string }[] = [];
 
     // Directory modules first: a module's lock depends on the directories above it.
-    const seenDirsInLayer = new Set<string>();
     for (const modulePath of layerEntries) {
       allEntries.add(modulePath);
       const segments = modulePath.split("/");
       const leaf = segments[segments.length - 1]!;
       if (!isDescription(leaf)) continue;
       const at = segments.slice(0, -1).join("/");
-      if (seenDirsInLayer.has(at)) fail("malformed_node_description", `${at}: declare only one directory guidance source`);
-      seenDirsInLayer.add(at);
+      if (view.nodes.has(at)) fail("malformed_node_description", `${at}: declare only one directory guidance source`);
 
       const file = path.join(layer.rulesDir, modulePath);
       const sourceEntry: LayerSource = { layer: layer.label, file, local: layer.local };
       const baseDoc = priorNodes.get(at);
+      const lock = limitingLock(beneath, at);
       const read = leaf === LEGACY_NODE_DESCRIPTION
         ? readLegacyLayerDoc(file, modulePath)
-        : await readDirectoryLayerModule(file, modulePath, baseDoc?.instanceOf !== undefined);
+        : await readDirectoryLayerModule(file, modulePath, baseDoc?.instanceOf !== undefined || (baseDoc === undefined && lock !== null));
+      view.nodes.set(at, read.doc);
+      closures.push({ layerIndex, modulePath, directory: at, frozen: read.doc.frozenExport, sealed: read.doc.sealed });
+      if (lock !== null && read.doc.lockExport === false) {
+        fail("layer_weakens_base", `${modulePath}: cannot unlock a directory locked by ${lock.by} in ${lock.layer}; \`locked = false\` reads as unlocking the base, so remove it: a lock limits only the layers above its own`);
+      }
 
       if (baseDoc !== undefined) {
         nodes.set(at, mergeDirectoryDocs(at, modulePath, baseDoc, { ...read.doc, source: leaf }, read.explicit, priorNodes, sourceEntry));
+        if (baseDoc.instanceOf === undefined && read.doc.instanceOf !== undefined) addedLevels.add(at);
       } else {
-        if (layerIndex > 0) {
-          const baseLock = directoryLock(priorNodes, at);
-          if (baseLock.locked) {
-            if (!baseDirs.has(at)) {
-              fail("locked_base_directory", `${modulePath}: cannot add directory module inside locked base directory (locked by ${baseLock.by})`);
-            }
-            if (read.doc.lockExport === false) {
-              fail("layer_weakens_base", `${modulePath}: cannot unlock directory locked by ${baseLock.by}`);
-            }
-            if (read.doc.instanceOf !== undefined || read.doc.abstract === true) {
-              fail("locked_base_directory", `${modulePath}: cannot declare an instance or abstract contract inside locked base directory (locked by ${baseLock.by})`);
-            }
-          }
-          const baseFreeze = directoryFrozen(priorNodes, at);
-          if (baseFreeze.locked && read.doc.frozenExport === false) {
-            fail("layer_weakens_base", `${modulePath}: cannot unfreeze directory frozen by ${baseFreeze.by ?? "base"}`);
-          }
-          const baseSeal = directorySealed(priorNodes, at);
-          if (baseSeal.locked && read.doc.sealed === false) {
-            fail("layer_weakens_base", `${modulePath}: cannot unseal directory sealed by ${baseSeal.by ?? "base"}`);
-          }
-        }
         nodes.set(at, { ...read.doc, source: leaf, sources: [sourceEntry] });
+        if (read.explicit.optional && read.doc.instanceOf === undefined) undecided.push({ at, modulePath });
       }
     }
 
-    // Non-directory entries for this layer: check disjoint additions against prior base locks.
     for (const modulePath of layerEntries) {
       const segments = modulePath.split("/");
       const leaf = segments[segments.length - 1]!;
+      addAncestorDirs(view.directories, modulePath);
       if (isDescription(leaf)) continue;
       if (!leaf.endsWith(".mjs")) {
         fail(
@@ -1489,25 +1577,73 @@ export async function compile(root: string, espalierRoot: string, skip: string[]
           `${modulePath}: everything in the espalier is a rule module or an ${NODE_DESCRIPTION}`,
         );
       }
-      const existing = mergedRuleEntries.get(modulePath);
-      if (existing === undefined && layerIndex > 0) {
-        const dir = modulePath.includes("/") ? modulePath.slice(0, modulePath.lastIndexOf("/")) : "";
-        const baseLock = directoryLock(priorNodes, dir);
-        if (baseLock.locked) {
-          fail("locked_base_directory", `${modulePath}: cannot add module inside locked base directory (locked by ${baseLock.by})`);
-        }
-      }
       const contribution: RuleContribution = { layer, layerIndex, file: path.join(layer.rulesDir, modulePath) };
+      const existing = mergedRuleEntries.get(modulePath);
       if (existing === undefined) mergedRuleEntries.set(modulePath, [contribution]);
       else existing.push(contribution);
     }
 
-    for (const modulePath of layerEntries) addAncestorDirs(baseDirs, modulePath);
+    // What this layer adds where one beneath it locks: refused, or read as
+    // the member of a base's contract it is. docs/CONFIG.MD "Building on
+    // a locked base".
+    if (added.some((modulePath) => limitingLock(beneath, directoryOf(modulePath)) !== null)) {
+      const exportsOf = new Map<string, RuleModule>();
+      for (const modulePath of added) {
+        if (mergedRuleEntries.has(modulePath)) exportsOf.set(modulePath, await importRuleModule(path.join(layer.rulesDir, modulePath), modulePath, layer.root));
+      }
+      const found = adoptOverlay({
+        base: await baseTree(prior, priorNodes, layerIndex),
+        entries: prior, baseDocs: priorNodes, docs: nodes,
+        added, exportsOf, lock: (at) => limitingLock(beneath, at),
+      });
+      for (const [modulePath, contract] of found) implicitRules.set(modulePath, contract);
+    }
+    for (const { at, modulePath } of undecided) if (nodes.get(at)!.instanceOf === undefined) optionalWithoutInstance(modulePath);
+    views.push(view);
     nodesAfterLayer.push(new Map(nodes));
   }
 
+  /**
+   * The effective tree of the layers beneath one, which says what a path
+   * would be owned by without that layer. Only what decides ownership and
+   * composition is read from their rules.
+   */
+  async function baseTree(prior: readonly string[], docs: Map<string, NodeDoc>, below: number): Promise<TrieNode> {
+    const root = emptyNode("", parseSegment("", "the espalier root"));
+    for (const modulePath of [...prior].sort()) {
+      const contributions = mergedRuleEntries.get(modulePath)?.filter((entry) => entry.layerIndex < below);
+      if (contributions === undefined || quoteMask(modulePath).includes("[...")) continue;
+      const parts = declaration(modulePath).split("/");
+      const raw: RuleModule = {};
+      for (const { file, layer } of contributions) {
+        const { instanceOf, optional, minMatches } = await importRuleModule(file, modulePath, layer.root);
+        Object.assign(raw, instanceOf === undefined ? {} : { instanceOf }, optional === undefined ? {} : { optional }, minMatches === undefined ? {} : { minMatches });
+      }
+      const segments = parts.map((part, index) => index === parts.length - 1
+        ? parseStructuralLeaf(part, modulePath, { singleLists: raw.instanceOf !== undefined })
+        : parseSegment(part, modulePath));
+      const leaf = segments.at(-1)!;
+      // A declared group owns no file.
+      if (leaf.dynamic && raw.instanceOf !== undefined) continue;
+      const module: LoadedModule = {
+        description: null, guidance: "", abstract: false, referenceImplementation: null, aggregate: false, targets: null, template: null, groups: [],
+        locked: false, lockedBy: null,
+        optional: leaf.dynamic ? ((raw.minMatches as number | undefined) ?? 0) === 0 : raw.optional === true,
+        minMatches: raw.minMatches as number | undefined,
+        instanceOf: (raw.instanceOf as string | undefined) ?? implicitRules.get(modulePath),
+      };
+      insert(root, segments, { modulePath, segments, pattern: declaration(modulePath), module });
+    }
+    declareDescribedDirectories(root, docs, new Map(), options.predatesDeclaringModules === true);
+    const ways = planWayBacks(root, docs);
+    checkAddedLevels(root, docs, addedLevels);
+    const levels = planLevels(root, docs);
+    const { steps, independents } = planSteps(root, docs, [...prior], ways, levels);
+    materializeInstances(root, docs, steps, independents, levels, new Map());
+    return root;
+  }
+
   const entries = [...allEntries].sort();
-  const baseNodes = layers.length > 1 ? nodesAfterLayer[layers.length - 2] : undefined;
 
   // Each rule-tree directory by its canonical spelling, so one written twice,
   // `'src'/` beside `src/`, is caught. docs/MATCHING.MD "Literal names".
@@ -1518,7 +1654,7 @@ export async function compile(root: string, espalierRoot: string, skip: string[]
   // the moment it loads.
   const modules = new Map<string, ModuleRecord>();
   const settleLock = (module: LoadedModule, modulePath: string): LoadedModule => {
-    const lock = moduleLock(nodes, modulePath, module.lockExport);
+    const lock = joinLocks(views, (view) => view.rules.has(modulePath), (view) => moduleLock(view.nodes, modulePath, view.rules.get(modulePath)))!;
     module.locked = lock.locked;
     module.lockedBy = lock.by;
     const cut = modulePath.lastIndexOf("/");
@@ -1535,8 +1671,10 @@ export async function compile(root: string, espalierRoot: string, skip: string[]
     return module;
   };
   for (const [at, doc] of nodes) {
+    // A directory that is an instance without a module has no record to keep.
+    if (doc.implicit === true) continue;
     const modulePath = at === "" ? (doc.source ?? NODE_DESCRIPTION) : `${at}/${doc.source ?? NODE_DESCRIPTION}`;
-    const lock = directoryLock(nodes, at);
+    const lock = joinLocks(views, (view) => view.nodes.has(at), (view) => directoryLock(view.nodes, at))!;
     modules.set(modulePath, {
       path: modulePath,
       ...(doc.lockExport === undefined ? {} : { lockExport: doc.lockExport }),
@@ -1560,6 +1698,12 @@ export async function compile(root: string, espalierRoot: string, skip: string[]
     for (const contribution of contributions) {
       const imported = await importRuleModule(contribution.file, modulePath, contribution.layer.root);
       if (imported.literalName !== undefined) literalNameRemoved("module_invalid_export", modulePath, authored.at(-1)!, imported.literalName);
+      views[contribution.layerIndex]!.rules.set(modulePath, typeof imported.locked === "boolean" ? imported.locked : undefined);
+      if (imported.locked === false) {
+        const lock = limitingModuleLock(limiting(contribution.layerIndex), modulePath);
+        if (lock !== null) fail("layer_weakens_base", `${modulePath}: cannot unlock a module locked by ${lock.by} in ${lock.layer}; \`locked = false\` reads as unlocking the base, so remove it: a lock limits only the layers above its own`);
+      }
+      closures.push({ layerIndex: contribution.layerIndex, modulePath, directory: null, frozen: imported.frozen, sealed: imported.sealed, groupings: sealedGroupings(imported) });
       importedList.push({
         contribution,
         imported,
@@ -1662,13 +1806,7 @@ export async function compile(root: string, espalierRoot: string, skip: string[]
     const loadMerged = async (kind: ModuleKind): Promise<LoadedModule> => {
       const first = importedList[0]!;
       let current = await loadModule(first.contribution.file, modulePath, kind, first.contribution.layer.root, first.imported, first.source);
-      if (first.contribution.layerIndex > 0) {
-        const priorNodes = nodesAfterLayer[first.contribution.layerIndex - 1]!;
-        const dir = modulePath.includes("/") ? modulePath.slice(0, modulePath.lastIndexOf("/")) : "";
-        if (directoryFrozen(priorNodes, dir).locked && first.imported.frozen === false) {
-          fail("layer_weakens_base", `${modulePath}: cannot unfreeze module inside directory frozen by base`);
-        }
-      }
+      if (current.instanceOf === undefined && implicitRules.has(modulePath)) current.instanceOf = implicitRules.get(modulePath)!;
       for (let i = 1; i < importedList.length; i += 1) {
         const next = importedList[i]!;
         const over = await loadModule(next.contribution.file, modulePath, kind, next.contribution.layer.root, next.imported, next.source);
@@ -1752,16 +1890,18 @@ export async function compile(root: string, espalierRoot: string, skip: string[]
   const ways = planWayBacks(trie, nodes);
   checkRecursiveDirectories(trie, nodes, ways);
   checkDirectoryReferences(nodes, ways);
+  checkAddedLevels(trie, nodes, addedLevels);
   const levels = planLevels(trie, nodes);
   const { steps, independents } = planSteps(trie, nodes, entries, ways, levels);
   for (const [at, step] of steps) {
-    if (step.declared) modules.get(`${at}/${nodes.get(at)!.source ?? NODE_DESCRIPTION}`)!.contract = `${step.child ?? step.contract}/${NODE_DESCRIPTION}`;
+    if (step.declared && nodes.get(at)!.implicit !== true) modules.get(`${at}/${nodes.get(at)!.source ?? NODE_DESCRIPTION}`)!.contract = `${step.child ?? step.contract}/${NODE_DESCRIPTION}`;
   }
   for (const [at, contractAt] of levels) {
     modules.get(at === "" ? nodes.get(at)!.source ?? NODE_DESCRIPTION : `${at}/${nodes.get(at)!.source ?? NODE_DESCRIPTION}`)!.contract = `${contractAt}/${NODE_DESCRIPTION}`;
   }
   markAbstract(trie, nodes);
-  materializeInstances(trie, nodes, steps, independents, levels);
+  const refined = new Map<string, string>();
+  materializeInstances(trie, nodes, steps, independents, levels, refined);
   for (const { modulePath, grouping } of extensions) {
     if (grouping.extends !== null) continue;
     fail("module_invalid_export", `${modulePath}: \`groups.${grouping.name}\` has no \`by\`; only a rule restating an inherited one leaves it out, to add to the inherited grouping of that name`);
@@ -1770,12 +1910,26 @@ export async function compile(root: string, espalierRoot: string, skip: string[]
   // of a grouping it inherits. Instances share their contract's rule, so a
   // group declared beside the contract reaches every one of them.
   const declaredGroupings = new Set<Grouping[]>();
-  for (const entry of groupDeclarations) declaredGroupings.add(attachGroup(trie, entry, modules));
+  const groupChains = new Map<string, StructuralRule[]>();
+  for (const entry of groupDeclarations) {
+    const { groupings, chain } = attachGroup(trie, entry, modules);
+    declaredGroupings.add(groupings);
+    groupChains.set(entry.modulePath, chain);
+  }
   for (const groupings of declaredGroupings) checkGroupFreezes(groupings);
+  if (layers.length > 1) {
+    checkReopenings({
+      root: trie, nodes, steps, ways, refined, closures, groupChains,
+      below: (layerIndex) => nodesAfterLayer[layerIndex - 1]!,
+      limited: (layerIndex, at) => limitingLock(limiting(layerIndex), at) !== null,
+    });
+  }
   validateBindings(trie, new Set());
   for (const constraint of constraints) validateSegments(constraint.directory, new Set(), constraint.modulePath);
   checkSiblings(trie, "");
   if (options.predatesDeclaringModules !== true) checkInertDirectories(trie, nodes, ways, constraints);
+
+  const layered = layers.length > 1 ? { layers: views } : {};
 
   // Cloned inherited rules share their declaration's prose, not the context of
   // whichever concrete instance happens to be visited first.
@@ -1832,7 +1986,7 @@ export async function compile(root: string, espalierRoot: string, skip: string[]
       repository.push(child.name);
       node = child;
     }
-    const context: DirectoryGuidanceContext = { config, pattern: at, path: concrete ? repository.join("/") : null, captures, locked: directoryLock(nodes, at).locked };
+    const context: DirectoryGuidanceContext = { config, pattern: at, path: concrete ? repository.join("/") : null, captures, locked: espalierLock({ nodes, ...layered }, at).locked };
     for (const [field, renderer] of [["description", doc.renderDescription], ["guidance", doc.render]] as const) {
       if (!renderer) continue;
       let result: unknown;
@@ -1845,7 +1999,7 @@ export async function compile(root: string, espalierRoot: string, skip: string[]
       else doc.body = result.trim();
     }
   }
-  return { root: trie, constraints, nodes, ...(baseNodes === undefined ? {} : { baseNodes }), modules, steps };
+  return { root: trie, constraints, nodes, ...layered, modules, steps };
 }
 
 export interface DirectoryGuidanceContext {
@@ -1926,8 +2080,12 @@ function readLegacyLayerDoc(absolute: string, modulePath: string): { doc: NodeDo
   return { doc, explicit: { fold, optional: false, description, referenceImplementation: false } };
 }
 
+function optionalWithoutInstance(source: string): never {
+  return fail("malformed_node_description", `${source}: optional applies only to a named directory instance`);
+}
+
 async function readDirectoryLayerModule(
-  absolute: string, source: string, hasBaseInstanceOf = false,
+  absolute: string, source: string, mayBeInstance = false,
 ): Promise<{ doc: NodeDoc; explicit: ExplicitDirectoryExports }> {
   let module: Record<string, unknown>;
   try { module = await import(moduleUrl(absolute)); }
@@ -1947,9 +2105,7 @@ async function readDirectoryLayerModule(
       fail("malformed_node_description", `${source}: ${key} must be a boolean`);
     }
   }
-  if (module.optional !== undefined && module.instanceOf === undefined && !hasBaseInstanceOf) {
-    fail("malformed_node_description", `${source}: optional applies only to a named directory instance`);
-  }
+  if (module.optional !== undefined && module.instanceOf === undefined && !mayBeInstance) optionalWithoutInstance(source);
   for (const key of ["description", "guidance"] as const) {
     if (module[key] !== undefined && typeof module[key] !== "string" && typeof module[key] !== "function") {
       fail("malformed_node_description", `${source}: ${key} must be a string or function`);
@@ -2172,9 +2328,10 @@ const groupInstances = new WeakMap<LoadedModule, GroupInstance>();
  * Two groupings of one rule never share a capture set, so the captures
  * written as values choose exactly one. A declaration inside a named
  * instance of a grouping it inherits speaks only for that directory.
- * Returns the groupings of the rule that defines it.
+ * Returns the groupings of the rule that defines it, and the rules its files
+ * answer to, nearest first.
  */
-function attachGroup(root: TrieNode, entry: GroupDeclaration, modules: Map<string, ModuleRecord>): Grouping[] {
+function attachGroup(root: TrieNode, entry: GroupDeclaration, modules: Map<string, ModuleRecord>): { groupings: Grouping[]; chain: StructuralRule[] } {
   const { modulePath, module } = entry;
   let parent: TrieNode | undefined = root;
   for (const segment of entry.directory) parent = parent?.children.get(trieKey(segment));
@@ -2239,7 +2396,7 @@ function attachGroup(root: TrieNode, entry: GroupDeclaration, modules: Map<strin
   grouping.instances.push(instance);
   grouping.instances.sort((left, right) => left.pattern.localeCompare(right.pattern));
   modules.get(modulePath)!.contract = owner.modulePath;
-  return owner.module.groups;
+  return { groupings: owner.module.groups, chain };
 }
 
 const directoryOf = (modulePath: string): string => modulePath.includes("/") ? modulePath.slice(0, modulePath.lastIndexOf("/")) : "";
@@ -2929,6 +3086,209 @@ function planSteps(root: TrieNode, docs: Map<string, NodeDoc>, entries: string[]
   return { steps, independents };
 }
 
+/**
+ * An `instanceOf` an overlay adds to a base's directory module declares the
+ * directory holding a `[name](0..)` contract, and nothing else.
+ * docs/CONFIG.MD "Building on a locked base".
+ */
+function checkAddedLevels(root: TrieNode, docs: ReadonlyMap<string, NodeDoc>, added: ReadonlySet<string>): void {
+  for (const at of added) {
+    const doc = docs.get(at);
+    if (doc?.instanceOf === undefined || holdsContract(root, at, doc.instanceOf)) continue;
+    const module = at === "" ? doc.source ?? NODE_DESCRIPTION : `${at}/${doc.source ?? NODE_DESCRIPTION}`;
+    fail("layer_weakens_base", `${module}: cannot change \`instanceOf\` on a base directory module; an overlay may add one only to the directory holding a "[name](0..)" contract, naming that contract`);
+  }
+}
+
+/** Whether the directory at `at` holds a `[name](0..)` contract, and `reference` names it. */
+export function holdsContract(root: TrieNode, at: string, reference: string): boolean {
+  if (!isRecursiveReference(reference) || reference.includes("/")) return false;
+  let node: TrieNode | undefined = root;
+  for (const part of at.split("/").filter(Boolean)) node = node === undefined ? undefined : [...node.children.values()].find((child) => child.display === part && child.rule === null);
+  const contract = node === undefined ? undefined : zeroContract(node);
+  return contract !== undefined && canonicalName(parseSegment(reference, at)) === canonicalName(contract.segment);
+}
+
+/** One layer's module and what it says of `frozen` and `sealed`. */
+interface Closure {
+  layerIndex: number;
+  modulePath: string;
+  /** The directory a directory module speaks for; null for a rule module. */
+  directory: string | null;
+  frozen: unknown;
+  sealed: unknown;
+  /** The groupings a rule module seals. */
+  groupings?: string[];
+}
+
+/** The groupings a rule module exports as sealed; their shape is checked where it loads. */
+function sealedGroupings(module: RuleModule): string[] {
+  if (module.groups === null || typeof module.groups !== "object") return [];
+  return Object.entries(module.groups).filter(([, value]) => (value as { sealed?: unknown } | null)?.sealed === true).map(([name]) => name);
+}
+
+/**
+ * An overlay may not reopen what a base closes, where the base declares the
+ * path or locks the directory: `frozen = false` or `sealed = false` is
+ * refused when a base's statement, read without it, would close the files it
+ * speaks for. The statements are read in the order of docs/LOCKS.MD "Frozen
+ * files", through the contract, which is why this waits for instances to be
+ * filled in. docs/LOCKS.MD "What a base closes".
+ */
+function checkReopenings({ root, nodes, steps, ways, refined, closures, groupChains, below, limited }: {
+  root: TrieNode;
+  nodes: ReadonlyMap<string, NodeDoc>;
+  steps: ReadonlyMap<string, StepDirectory>;
+  ways: ReadonlySet<string>;
+  refined: ReadonlyMap<string, string>;
+  closures: readonly Closure[];
+  /** The rules a declared group's files answer to, nearest first, by declaration. */
+  groupChains: ReadonlyMap<string, StructuralRule[]>;
+  /** The directory modules of every layer beneath one, merged. */
+  below: (layerIndex: number) => ReadonlyMap<string, NodeDoc>;
+  /** Whether a layer beneath this one locks a directory. */
+  limited: (layerIndex: number, at: string) => boolean;
+}): void {
+  const reopening = closures.filter((entry) => entry.layerIndex > 0 && (entry.frozen === false || entry.sealed === false));
+  if (reopening.length === 0) return;
+  const declaredAt = new Map<string, Closure[]>();
+  for (const entry of closures) declaredAt.set(entry.modulePath, [...declaredAt.get(entry.modulePath) ?? [], entry]);
+  const rules = new Map<string, { node: TrieNode; at: string }>();
+  const collect = (node: TrieNode, at: string): void => {
+    for (const child of node.children.values()) {
+      const here = at === "" ? child.display : `${at}/${child.display}`;
+      if (child.rule !== null && !rules.has(child.rule.modulePath)) rules.set(child.rule.modulePath, { node: child, at: here });
+      collect(child, here);
+    }
+  };
+  collect(root, "");
+
+  for (const { layerIndex, modulePath, directory, ...own } of reopening) {
+    const at = directory ?? directoryOf(modulePath);
+    const base = declaredAt.get(modulePath)!.some((entry) => entry.layerIndex < layerIndex)
+      || (directory !== null && below(layerIndex).has(directory));
+    if (!base && !limited(layerIndex, at)) continue;
+    // The espalier's shape as it is, saying only what the layers beneath say.
+    const view = new Map([...nodes].map(([key, doc]) => {
+      const said = below(layerIndex).get(key);
+      return [key, { ...doc, frozenExport: said?.frozenExport, sealed: said?.sealed }];
+    }));
+
+    for (const key of ["frozen", "sealed"] as const) {
+      if (own[key] !== false) continue;
+      const pick = (doc: NodeDoc): boolean | undefined => key === "frozen" ? doc.frozenExport : doc.sealed;
+      /** What the layers beneath say in a rule module: the last to say anything. */
+      const said = (module: string): boolean | undefined => declaredAt.get(module)
+        ?.filter((entry) => entry.layerIndex < layerIndex && entry[key] !== undefined).at(-1)?.[key] as boolean | undefined;
+      const closed = (by: string): never => fail("layer_weakens_base", `${modulePath}: \`${key} = false\` cannot reopen what ${by} ${key === "frozen" ? "freezes" : "seals"} in a base layer; remove it, or reopen the files in the base`, { module: modulePath, export: key, by });
+
+      if (directory === null) {
+        const found = rules.get(modulePath);
+        const chain = groupChains.get(modulePath) ?? (found === undefined ? [] : [...(found.node.rule!.inherited ?? []), found.node.rule!].reverse());
+        const captures = found === undefined || found.node.segment.dynamic || found.node.segment.resolved || found.node.baseSegment === undefined
+          ? null : matchSegment(found.node.baseSegment, found.node.name, {});
+        const group = groupChains.has(modulePath)
+          ? chain.flatMap((rule) => rule.module.groups).flatMap((grouping) => grouping.instances).find((instance) => instance.modulePath === modulePath)?.captures ?? null
+          : null;
+        /** A declared group that holds every file this module speaks for. */
+        const holds = (instance: GroupInstance): boolean => {
+          if (instance.modulePath === modulePath || (instance.directory !== null && instance.directory !== at)) return false;
+          const bound = group ?? captures;
+          return bound !== null && Object.entries(instance.captures).every(([name, value]) => bound[name] === value);
+        };
+        let decided = false;
+        for (const rule of chain) {
+          for (const grouping of rule.module.groups) {
+            for (const instance of grouping.instances.filter(holds)) {
+              const value = said(instance.modulePath);
+              if (value === true) closed(instance.modulePath);
+              // A seal is each collection's own; a freeze is the first to speak.
+              if (value === false && key === "frozen") decided = true;
+            }
+            if (key === "sealed" && group !== null && [...grouping.by].sort().join() === Object.keys(group).sort().join()
+              && declaredAt.get(rule.modulePath)?.some((entry) => entry.layerIndex < layerIndex && entry.groupings?.includes(grouping.name))) {
+              closed(`${rule.modulePath} groups.${grouping.name}`);
+            }
+          }
+          const value = decided ? undefined : said(rule.modulePath);
+          if (value === true) closed(rule.modulePath);
+          if (value === false && key === "frozen") decided = true;
+          if (decided) break;
+        }
+        if (decided) continue;
+        const nearest = closedDirectory(view, at, pick, steps, refined, found === undefined ? undefined : refined.get(found.at));
+        if (nearest.locked) closed(nearest.by!);
+        continue;
+      }
+
+      const nearest = closedDirectory(view, at, pick, steps, refined);
+      if (nearest.locked) closed(nearest.by!);
+      // Beneath a recursive contract every real directory speaks before the
+      // contract's own directories, so this statement would reopen those too.
+      const contractAt = refined.get(at) ?? contractPlace(at, steps);
+      if (contractAt === null) continue;
+      const contract = contractRoot(contractAt);
+      const holder = directoryOf(contract);
+      const speaker = nearest.by === null ? "" : directoryOf(nearest.by);
+      // The base already reopened this directory, or one inside it, itself.
+      if (speaker !== "" && (holder === "" || speaker.startsWith(`${holder}/`)) && speaker !== contract && !speaker.startsWith(`${contract}/`)) continue;
+      const reached = [...ways].some((way) => way.startsWith(`${contractAt}/`)) ? contract : contractAt;
+      for (const [inner, doc] of view) if (inner.startsWith(`${reached}/`) && pick(doc) === true) closed(`${inner}/${doc.source ?? NODE_DESCRIPTION}`);
+    }
+  }
+}
+
+/** The recursive directory on an authored path. */
+function contractRoot(at: string): string {
+  const parts = at.split("/");
+  return parts.slice(0, parts.findIndex((part) => RECURSIVE_NAME.test(quoteMask(part))) + 1).join("/");
+}
+
+/** The contract's directory that a directory beneath a recursive contract is, as authored; null elsewhere. */
+function contractPlace(at: string, steps: ReadonlyMap<string, StepDirectory>): string | null {
+  const recursive = recursiveSpeakers(at, steps);
+  if (recursive === null) return null;
+  const contract = recursive.speakers.at(-1)!;
+  return recursive.speakers.find((speaker) => speaker === contract || speaker.startsWith(`${contract}/`))!;
+}
+
+/**
+ * `nearestStatement`, where a directory, or a file in it, may refine one of
+ * a contract's at depth zero: the refining directories speak first, then the
+ * contract's, its module last, then the directory that holds it.
+ * docs/LOCKS.MD "Beneath a recursive directory".
+ */
+function closedDirectory(
+  nodes: ReadonlyMap<string, NodeDoc>, at: string, statement: (doc: NodeDoc) => boolean | undefined,
+  steps: ReadonlyMap<string, StepDirectory>, refined: ReadonlyMap<string, string>, file?: string,
+): Lock {
+  const equivalent = file === undefined ? refined.get(at) : directoryOf(file);
+  if (equivalent === undefined) return nearestStatement(nodes, at, statement, steps);
+  const speakers: string[] = [];
+  let holder = at;
+  for (; refined.has(holder); holder = directoryOf(holder)) speakers.push(holder);
+  const parts = equivalent.split("/");
+  const contract = contractRoot(equivalent).split("/").length - 1;
+  for (let depth = parts.length; depth > contract; depth -= 1) {
+    const inner = parts.slice(0, depth).join("/");
+    speakers.push(inner);
+    // A named instance holding the contract speaks through its own contract.
+    for (let above = contract; above > 0; above -= 1) {
+      const instance = parts.slice(0, above).join("/");
+      const reference = nodes.get(instance)?.instanceOf;
+      if (reference === undefined || isRecursiveReference(reference)) continue;
+      speakers.push([path.posix.normalize(path.posix.join(instance, reference)), ...parts.slice(above, depth)].join("/"));
+      break;
+    }
+  }
+  for (const speaker of speakers) {
+    const doc = nodes.get(speaker);
+    const value = doc === undefined ? undefined : statement(doc);
+    if (value !== undefined) return { locked: value, by: `${speaker}/${doc!.source ?? NODE_DESCRIPTION}` };
+  }
+  return nearestStatement(nodes, holder, statement, steps);
+}
+
 /** An abstract directory module marks its dynamic node before instances are cloned from it. */
 function markAbstract(root: TrieNode, docs: Map<string, NodeDoc>): void {
   for (const [at, doc] of docs) {
@@ -2944,8 +3304,12 @@ function markAbstract(root: TrieNode, docs: Map<string, NodeDoc>): void {
   }
 }
 
-/** Compile named instances into one effective tree, keeping source rule identity. */
-function materializeInstances(root: TrieNode, docs: Map<string, NodeDoc>, steps: ReadonlyMap<string, StepDirectory>, independents: ReadonlySet<TrieNode>, levels: ReadonlyMap<string, string>): void {
+/**
+ * Compile named instances into one effective tree, keeping source rule
+ * identity. `refined` receives each path that refines one of a contract's at
+ * depth zero, with that one's.
+ */
+function materializeInstances(root: TrieNode, docs: Map<string, NodeDoc>, steps: ReadonlyMap<string, StepDirectory>, independents: ReadonlySet<TrieNode>, levels: ReadonlyMap<string, string>, refined: Map<string, string>): void {
   // A static directory's module has declared its directory already. An
   // instance's is placed here. A declaration at depth is a step, and a
   // declared parent of a `(0..)` contract its level of depth zero, which
@@ -3118,6 +3482,7 @@ function materializeInstances(root: TrieNode, docs: Map<string, NodeDoc>, steps:
       fail("invalid_instance", `${at}: ${contractAt} owns this name at depth zero, so it refines that and is not an instance of ${reference}`);
     }
     own.refines = base;
+    refined.set(at, contractAt);
     // A refined child that leads back leads back where it is refined.
     if (base.leadsBack !== undefined) {
       own.leadsBack = base.leadsBack;

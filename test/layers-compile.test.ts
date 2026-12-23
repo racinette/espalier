@@ -1,4 +1,5 @@
-// Layered rule tree compilation and monotonic merging. design/LAYERS.MD.
+// Layered rule tree compilation and monotonic merging. docs/CONFIG.MD
+// "Layer merging".
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -83,7 +84,9 @@ test("disjoint new module inside locked base directory is refused, while prose-o
 
     const repo = await open(undefined, path.join(dir, "app"));
     assert.equal(repo.espalier.nodes.get("src/app")?.body, "App-specific shell notes.");
-    assert.equal(repo.espalier.modules.get("src/app/ESPALIER.mjs")?.locked, true);
+    // The project's own module: the base's lock limits what it may add, and does not lock it.
+    assert.equal(repo.espalier.modules.get("src/app/ESPALIER.mjs")?.locked, false);
+    assert.equal(repo.espalier.modules.get("src/app/main.ts.mjs")?.locked, true);
 
     // Adding a brand-new directory module for a directory NOT in base under locked root is refused
     writeFiles(dir, {

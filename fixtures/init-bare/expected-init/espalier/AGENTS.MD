@@ -27,6 +27,13 @@ frozen: never edit, rename or delete it; add a new file where the contract
 admits one. A collection under a 📪, until a 📬, is sealed: never add a file to
 it or remove one from it without authorization.
 
+Where `extends` names a base, its rules cannot be edited here. In a directory
+the base locks, a module you add for a name one of its contracts admits is an
+instance of that contract, with or without `instanceOf`, and needs no
+authorization unless the project locks the directory itself. A new pattern, a
+new constraint, or a name no contract admits is refused: report it, since it
+belongs in the base.
+
 In unlocked modules, a change that follows directly from the task, such as the
 declaration a new member needs, is part of the task: make it and report it.
 When the design is open, explain the gap, present reasonable options and their

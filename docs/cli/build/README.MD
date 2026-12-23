@@ -285,7 +285,7 @@ document uses, its headings' included:
 
 | Mark | Means |
 |---|---|
-| 🔒 🔓 | a lock begins, or ends: changing what a locked module declares needs explicit authorization; see [LOCKS.MD](../../LOCKS.MD) |
+| 🔒 🔓 | a lock begins, or ends: changing what a locked module declares needs explicit authorization, and a locked rule of an extended base cannot be edited at all; see [LOCKS.MD](../../LOCKS.MD) |
 | ❄️ ☀️ | a freeze begins, or ends: an existing frozen file keeps its content and is never removed; see [LOCKS.MD](../../LOCKS.MD#frozen-files) |
 | 📪 📬 | a seal begins, or ends: no file joins or leaves a sealed collection; see [LOCKS.MD](../../LOCKS.MD#sealed-collections) |
 | 📋 | an abstract contract: every match must be declared in the espalier, and an undeclared one is reported |
@@ -355,6 +355,12 @@ a declared group or grouping against its rule, since groups have no row in
 the map: a group that freezes itself carries ❄️, one that thaws itself ☀️,
 and a sealed grouping 📪. Only a directory can reopen a seal, so 📬 marks
 directories; a rule or group seal is always marked 📪.
+
+In an espalier that [extends](../../CONFIG.MD#extends) a base, a node is locked
+as [LOCKS.MD](../../LOCKS.MD#across-layers) says for layers, so in a directory
+the base locks an instance the project declares carries 🔓. The legend then
+says of 🔒 that a locked rule of an extended base cannot be edited here, and
+that changing what the project itself locks needs explicit authorization.
 
 ### Suffixes
 
@@ -1038,6 +1044,20 @@ declares needs explicit authorization naming it, however obvious, and the
 agent reports the path and role the work needs and pauses that part of the
 work. Changing a `locked` export always needs authorization. The paragraph
 points to `espalier help locks` rather than restating what each lock covers.
+
+When the espalier extends a base that has locks, this paragraph comes first:
+
+```markdown
+Rules that come from an extended base cannot be edited here. In a directory
+the base locks, you may add guidance or checks to its rules and declare
+instances of its contracts; a new pattern, a new constraint, or a rule for a
+path the base does not accept is refused. When the work needs one, report the
+path and role it needs, since the change belongs in the base.
+```
+
+The paragraph on authorization then appears only where the project has locks
+of its own, after a sentence naming the modules that set them, since a mark
+does not say whose lock it is.
 
 Set `build.espalierGuidance: false` to omit the canned operational and
 architecture sections, including the nested governance boundary. The setting does not

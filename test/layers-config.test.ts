@@ -1,4 +1,4 @@
-// Layered rule tree configuration (`extends`). design/LAYERS.MD.
+// Layered rule tree configuration (`extends`). docs/CONFIG.MD "`extends`".
 
 import { test } from "node:test";
 import assert from "node:assert/strict";

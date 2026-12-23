@@ -5,8 +5,9 @@ export const guidance = `Turns the rule tree into the trie, constraints and dire
 command reads, and refuses anything ambiguous before a repository file is
 walked. \`docs/MATCHING.MD\` "Node kinds", "Classification" and "Ambiguity is
 rejected" say what it accepts; \`docs/INSTANCES.MD\` says what instances and
-declared groups compose into. Its passes are ordered. Every \`ESPALIER.mjs\` is
-read before any rule module. Quoted text in a name is literal, so every reading
+declared groups compose into. Its passes are ordered. Every \`ESPALIER.mjs\` of
+a layer is read before any rule module of it, and what an overlay adds under a
+base's lock passes \`layers.ts\` before the next layer is read. Quoted text in a name is literal, so every reading
 of a name as text goes through the parser's quote mask. Groups attach before
 instances are cloned, so an inherited contract carries them, and sibling
 ambiguity is checked only on the materialized tree. Function-valued
