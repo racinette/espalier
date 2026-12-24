@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -231,5 +231,35 @@ test("a directory git would not keep adds nothing to the generated documents", (
     assert.match(built(), /`\.claude\/`/);
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a commit hook in a linked worktree finds what needs approval in a nested project", () => {
+  const base = mkdtempSync(path.join(os.tmpdir(), "espalier-worktree-hook-"));
+  try {
+    const [root, worktree] = [path.join(base, "main"), path.join(base, "linked")];
+    write(root, "sub/espalier.config.yaml", config);
+    write(root, "sub/.espalierignore", ".git\n");
+    write(root, "sub/espalier/a.txt.mjs", 'export const description = "a"; export const needsApproval = { files: true };\n');
+    write(root, "sub/a.txt", "1\n");
+    git(root, "init", "-b", "main");
+    git(root, "add", ".");
+    git(root, "commit", "-m", "baseline");
+    git(root, "worktree", "add", "-b", "linked", worktree);
+    // Git runs it with GIT_DIR in a linked worktree, and without it in the main one.
+    write(root, ".git/hooks/pre-commit", `#!/bin/sh\ncd sub && "${process.execPath}" "${cli}" lint --base HEAD --format jsonl\n`);
+    chmodSync(path.join(root, ".git/hooks/pre-commit"), 0o755);
+    for (const cwd of [root, worktree]) {
+      write(cwd, "sub/a.txt", "2\n");
+      const refused = spawnSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-am", "edit"], { cwd, encoding: "utf8" });
+      assert.notEqual(refused.status, 0, cwd);
+      assert.match(refused.stdout + refused.stderr, /"file_changed"/, cwd);
+    }
+    // A repository named together with its worktree is the caller's own choice, and is kept.
+    const named = spawnSync(process.execPath, [cli, "lint", "--base", "HEAD", "--format", "jsonl"], { cwd: path.join(worktree, "sub"), encoding: "utf8",
+      env: { ...process.env, GIT_DIR: path.join(root, ".git"), GIT_WORK_TREE: worktree } });
+    assert.match(named.stdout, /"file_changed"/);
+  } finally {
+    rmSync(base, { recursive: true, force: true });
   }
 });

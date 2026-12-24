@@ -160,6 +160,8 @@ of a row and a section for each.
   of plain data.
 - A layer is checked by its rules alone: `espalier lint espalier
   espalier.config.yaml`, with `--base main` for what changed.
+- `lint --base` in a commit hook works in a linked worktree. For a project in a folder of
+  the repository it found nothing to compare with there, and reported nothing.
 - `guard --open` takes a file that does not exist yet, and a guard with nothing to
   write says so.
 - An ignored directory that holds nothing git would keep adds no row to the generated

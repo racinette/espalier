@@ -6,6 +6,8 @@
 // reference state, and git is where the project keeps it.
 
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { realpathSync } from "node:fs";
+import path from "node:path";
 import { fail } from "./errors.js";
 
 /** One tracked entry at a revision: a blob, an executable blob, or a symlink. */
@@ -14,11 +16,27 @@ export interface TreeEntry {
   object: string;
 }
 
+/**
+ * The environment to run git in. In a linked worktree git runs a hook with `GIT_DIR` and no
+ * `GIT_WORK_TREE`, and with that pair takes whatever directory it is run in for the top of the
+ * worktree. A project in a folder of the repository would then be looked for at the top of the
+ * revision, not be there, and seem to need no approval. Where the repository found from `root` is
+ * the one `GIT_DIR` names, git is left to find it, and its top with it.
+ */
+function environment(root: string): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: "0" };
+  if (env.GIT_DIR === undefined || env.GIT_WORK_TREE !== undefined) return env;
+  const { GIT_DIR: named, ...without } = env;
+  const found = spawnSync("git", ["-C", root, "rev-parse", "--absolute-git-dir"], { encoding: "utf8", env: without });
+  if (found.status !== 0) return env;
+  try { return realpathSync(found.stdout.trim()) === realpathSync(path.resolve(named!)) ? without : env; } catch { return env; }
+}
+
 function git(root: string, args: string[], input?: string | Buffer): Buffer {
   const result = spawnSync("git", ["-C", root, ...args], {
     input,
     maxBuffer: 1024 * 1024 * 1024,
-    env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+    env: environment(root),
   });
   if (result.error) {
     fail("base_unreadable", `git could not be run to read the base: ${result.error.message}`, { args });
@@ -31,7 +49,7 @@ function git(root: string, args: string[], input?: string | Buffer): Buffer {
 
 /** The commit a revision names, or a failure naming the revision. */
 export function resolveRevision(root: string, revision: string): string {
-  const spawned = spawnSync("git", ["-C", root, "rev-parse", "--verify", "--quiet", `${revision}^{commit}`], { encoding: "utf8" });
+  const spawned = spawnSync("git", ["-C", root, "rev-parse", "--verify", "--quiet", `${revision}^{commit}`], { encoding: "utf8", env: environment(root) });
   if (spawned.error) fail("base_unreadable", `git could not be run to read the base: ${spawned.error.message}`, { revision });
   if (spawned.status !== 0) {
     fail("base_unreadable", `${revision} is not a commit in the git repository at ${root}`, { revision });
@@ -41,13 +59,13 @@ export function resolveRevision(root: string, revision: string): string {
 
 /** The commit two others last had in common, or null when the clone holds none. */
 export function mergeBase(root: string, one: string, other: string): string | null {
-  const spawned = spawnSync("git", ["-C", root, "merge-base", one, other], { encoding: "utf8" });
+  const spawned = spawnSync("git", ["-C", root, "merge-base", one, other], { encoding: "utf8", env: environment(root) });
   return spawned.status === 0 ? spawned.stdout.trim() : null;
 }
 
 /** Whether a commit is in the history of another, itself included. */
 export function contains(root: string, commit: string, ancestor: string): boolean {
-  return spawnSync("git", ["-C", root, "merge-base", "--is-ancestor", ancestor, commit]).status === 0;
+  return spawnSync("git", ["-C", root, "merge-base", "--is-ancestor", ancestor, commit], { env: environment(root) }).status === 0;
 }
 
 /** Whether a clone lacks part of its history, and so may lack what it does not find. */
@@ -64,7 +82,7 @@ export function nearestTag(root: string, pattern: string): string | null {
 
 /** The one pattern the version tags of a repository follow, such as `v*`; null where none or several do. */
 export function tagPattern(root: string): string | null {
-  const spawned = spawnSync("git", ["-C", root, "tag", "--list"], { encoding: "utf8" });
+  const spawned = spawnSync("git", ["-C", root, "tag", "--list"], { encoding: "utf8", env: environment(root) });
   if (spawned.status !== 0) return null;
   const prefixes = new Set(spawned.stdout.split("\n").flatMap((tag) => /^(.*?)\d+(?:\.\d+)+/.exec(tag)?.[1] ?? []));
   return prefixes.size === 1 ? `${[...prefixes][0]!}*` : null;
@@ -126,7 +144,7 @@ export class ObjectReader {
 
   read(object: string): Promise<string> {
     if (this.process === null) {
-      this.process = spawn("git", ["-C", this.root, "cat-file", "--batch"], { env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
+      this.process = spawn("git", ["-C", this.root, "cat-file", "--batch"], { env: environment(this.root) });
       const stop = (reason: string): void => { for (const { reject } of this.waiting.splice(0)) reject(new Error(reason)); };
       this.process.on("error", (cause) => stop(cause.message));
       this.process.on("close", () => stop("git ended before it answered"));
