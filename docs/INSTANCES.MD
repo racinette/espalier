@@ -64,7 +64,8 @@ inherited file required. It cannot make a required file optional or remove a
 check. It may declare files of its own for paths the contract is silent on, such
 as `packages/api/src/[file].ts` where the contract fixes only
 `packages/[package]/package.json`. Such a module is a new rule, so it needs
-approval where the contract is [locked](LOCKS.MD#what-locked-means), and it may
+approval in a [locked](LOCKS.MD#what-locked-means) place, belongs in a
+[layer](CONFIG.MD#building-on-a-base) where the contract is a base's, and may
 not take a name from one of the contract's.
 
 A directory needs no module of its own to be an instance: `app/about/page.tsx.mjs`
@@ -86,8 +87,8 @@ export const instanceOf = null;
 export const guidance = "Checks the coverage report, so it runs after the others.";
 ```
 
-It is then a rule of its own: nothing of the pattern applies to it, its
-[`protection`](LOCKS.MD) included. `instanceOf = null` where no pattern admits
+It is then a rule of its own: nothing of the pattern applies to it.
+`instanceOf = null` where no pattern admits
 the name is `invalid_instance`, so a stale one does not linger. A directory is an
 exception as a whole, by its `ESPALIER.mjs`. Under a
 [base](CONFIG.MD#building-on-a-base) no exception to the base's rules is
@@ -392,9 +393,8 @@ declare it with `export const instanceOf = "[segment](0..)";` in `espalier/app/E
 `espalier create` refuses the parent, and a file the contract owns in it, as
 `invalid_create_target`, naming the same.
 
-`protection` keeps its order in a declared parent: for the files the
-contract owns there the contract's directory module speaks before the
-parent's, and it never reaches the parent's own; see
+The parent's `protection` covers the files the contract owns there and its own
+alike, as that of any directory does; see
 [LOCKS.MD](LOCKS.MD#beneath-a-recursive-directory).
 
 In generated guidance the parent's document opens by naming it a declared
@@ -521,7 +521,6 @@ inherits:
 ```js
 // espalier/features/[feature]/steps/[num=0000]_[t=a+].sql.mjs
 export const groups = { step: { by: ["num"], guidance: "A step migrates one thing." } };
-export const protection = "frozen";
 ```
 
 ```js
@@ -532,12 +531,11 @@ export const description = "the checkout";
 ```js
 // espalier/features/checkout/steps/0001_[t=a+].sql.mjs
 export const instanceOf = "[num=0000]_[t=a+].sql.mjs";
-export const protection = "open";
-export const guidance = "Checkout's first step is being rewritten.";
+export const protection = "frozen";
+export const guidance = "Checkout's first step has run in production.";
 ```
 
-Checkout's step `0001` is open; `orders`' step `0001` stays frozen with the
-rest. The declaration does everything one beside the rule does, for the
+Checkout's step `0001` is frozen; `orders`' step `0001` may still change. The declaration does everything one beside the rule does, for the
 instance's files only: it is required in that one directory, and generated
 guidance states it in the instance's own document. The directory must be a
 named instance, not a pattern.
@@ -546,9 +544,9 @@ The contract and an instance may both declare one group, such as a step
 `0009` every feature reserves. The instance's declaration adds to the
 contract's, as a declared file adds to its contract: both checks run, each
 guidance is stated in its own document, and the group is required once when
-either requires it. The instance's is the more specific statement, so it
-decides `protection`, and `explain` names it as the file's declared
-group.
+either requires it. The instance's decides `protection` for its files, since a
+contract's declaration stands beneath a pattern and speaks for no one group's, and
+`explain` names it as the file's declared group.
 
 ### Adding to an inherited grouping
 

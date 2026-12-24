@@ -19,6 +19,8 @@ Colors come from the palette.
 
 ### Together, by `theme` — a theme the product ships
 
+Append-only: add a new group; do not edit, rename or delete a file of one that is on the main branch, or add a file to it.
+
 Every theme styles the same parts.
 
 ## Other repository paths

@@ -49,11 +49,12 @@ aggregate form.
 | `instanceOf` | no | the contract a declaration follows, where the name does not say it; `null` makes a name that a sibling pattern admits a rule of its own; see [INSTANCES.MD](INSTANCES.MD#members-and-exceptions) |
 | `minMatches` | no | minimum membership of a dynamic collection |
 | `abstract` | no | on a dynamic leaf, every match must be a declared instance |
-| `protection` | no | `"open"`, `"locked"` or `"frozen"`: whether this rule, and the files it owns, may change without approval; a constraint takes no `"frozen"`; see [LOCKS.MD](LOCKS.MD) |
+| `appendOnly` | no | on a dynamic leaf, new files may come and merged ones do not change |
+| `protection` | no | `"open"`, `"locked"` or `"frozen"`: whether this rule, and the file it owns, may change without approval in this repository; a dynamic leaf and a constraint take no `"frozen"`; see [LOCKS.MD](LOCKS.MD) |
 | `aggregate` | no | run a constraint once over its complete match set |
 | `targets` | no | positive globs selecting files for an extensionless constraint; required when the filename has no extension selector |
 | `template` | no | a schema and renderer from which `espalier create` can create this kind of file |
-| `groups` | no | named groupings of a dynamic rule's files by shared captures, each with its `by` and optional `description`, `guidance`, `lint` and `abstract` |
+| `groups` | no | named groupings of a dynamic rule's files by shared captures, each with its `by` and optional `description`, `guidance`, `lint`, `abstract` and `appendOnly` |
 
 ### `description`
 
@@ -122,7 +123,7 @@ export function guidance({ protection }) {
   authored path, including a named file's inherited capture. Unbound dynamic
   and recursive placeholders are absent.
 - `protection` is the setting that applies to the declaring module, its own or
-  one it follows: `"open"`, `"locked"` or `"frozen"`. See
+  that of a directory above it, in the repository that renders the guidance: `"open"`, `"locked"` or `"frozen"`. See
   [LOCKS.MD](LOCKS.MD#which-setting-applies). Reading `locked`, which it
   replaced, in any spelling is an error that names `protection`, since
   `undefined` there would turn the text around. The name cannot be enumerated,
@@ -383,6 +384,20 @@ Removed. A name whose brackets or braces are text quotes them instead:
 directory module, and `espalier migrate` makes the rename. See
 [Literal names](MATCHING.MD#literal-names).
 
+### `appendOnly`
+
+```js
+// espalier/migrations/[number=0000]_[name].sql.mjs
+export const appendOnly = true;
+```
+
+The files of the pattern do not change once they are on the main branch, and new ones
+may come. A boolean, valid on a dynamic leaf, on a dynamic directory's
+`ESPALIER.mjs`, where a member is the directory with all it holds, and in a
+[grouping](#groups), where it is a group. A static name, a recursive directory and a
+declared member refuse it. [`lint --base`](LOCKS.MD#append-only-collections) checks
+it, and needs [`lint.main`](CONFIG.MD#lintmain).
+
 ### `abstract`
 
 ```js
@@ -528,6 +543,7 @@ Each key is the grouping's name, an identifier that appears in guidance, in
 | `guidance` | optional: the Markdown obligation the group as a whole must satisfy |
 | `lint` | runs once per group with that group's members |
 | `abstract` | when `true`, every group must be declared; see below |
+| `appendOnly` | when `true`, new groups may come, and one that is merged takes no change and no new file; see [LOCKS.MD](LOCKS.MD#append-only-collections) |
 
 `by` may be empty, which groups every file the rule owns in one directory.
 It may not name every capture, since each group would then hold one file,
@@ -595,7 +611,8 @@ See [Node kinds](MATCHING.MD#node-kinds). Its exports are:
 | `optional` | `false` | permit a named directory instance to be absent; valid only with `instanceOf` |
 | `literalName` | — | removed: a directory whose brackets are its name is quoted, as `'[slug]'/`; see [Literal names](MATCHING.MD#literal-names) |
 | `abstract` | `false` | on a dynamic directory, every matching directory must be a declared instance, and on a recursive directory every occupied one, under `[name](0..)` the directory holding it among them; inside a recursive directory, accepted only on a dynamic child that leads back to it; see [INSTANCES.MD](INSTANCES.MD) |
-| `protection` | inherited | `"open"`, `"locked"` or `"frozen"`, for this directory and, until a deeper module says otherwise, everything declared beneath it; `"frozen"` also fixes its files and admits none; in a base, it [limits what an overlay may add](CONFIG.MD#building-on-a-base); see [LOCKS.MD](LOCKS.MD) |
+| `appendOnly` | `false` | on a dynamic directory that is not recursive, new directories may come, and in one that is merged no file changes, joins or goes; see [`appendOnly`](#appendonly) |
+| `protection` | that of the directory above | `"open"`, `"locked"` or `"frozen"`, for this directory and, until a deeper module says otherwise, everything declared beneath it; `"frozen"` also fixes its files and admits none, and is refused on a dynamic directory and beneath one; in a base, it guards the base's own source; see [LOCKS.MD](LOCKS.MD) |
 | `referenceImplementation` | absent | on a placeholder directory, one repository directory it matches, and on a recursive directory one instance of it; see [`referenceImplementation`](#referenceimplementation) |
 
 The directory module of a [way back](MATCHING.MD#leading-back-to-the-contract),

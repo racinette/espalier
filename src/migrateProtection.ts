@@ -13,14 +13,16 @@ import os from "node:os";
 import path from "node:path";
 import { parse, tokenizer } from "acorn";
 import { declaration, listEntries, NODE_DESCRIPTION, reimportModules, sourceCode, type Espalier } from "./compile.js";
-import { loadConfig, type Config } from "./config.js";
+import { CONFIG_FILENAME, isRelativeExtends, loadConfig, type Config } from "./config.js";
 import { fail, OperationalError } from "./errors.js";
+import { defaultBranch } from "./git.js";
 import { guardedModules, topLevelNames } from "./guardMarks.js";
 import { compileIgnore } from "./ignore.js";
 import { packagesAbove } from "./locks.js";
+import { hasAppendOnly } from "./match.js";
 import { quoteMask } from "./pattern.js";
 import type { Refusal } from "./layers.js";
-import { directoryModule, directorySpeakers, settle, type Protection } from "./protection.js";
+import { directoryModule, directoryOf, isWildcard, moduleAbove, ruleSetting, thingSetting, type Protection } from "./protection.js";
 import { compileConfig } from "./repository.js";
 import type { Translation } from "./upgrade.js";
 
@@ -50,6 +52,8 @@ export interface ProtectionPlan {
   mapped: boolean;
   /** Whether something beside its modules shows that it was written before `protection`. */
   predates: boolean;
+  /** Whether this is a base that only the projects that extend it can check, so nothing is said about a project. */
+  unbuilt: boolean;
   /** Whether rule-tree entries wait for a review, so none is imported. */
   unreviewed: boolean;
 }
@@ -106,8 +110,6 @@ export function quoteOf(sources: Iterable<string>, otherwise: Quote = '"'): Quot
   }
   return single === double ? otherwise : single > double ? "'" : '"';
 }
-
-const directoryOf = (at: string): string => at.includes("/") ? at.slice(0, at.lastIndexOf("/")) : "";
 
 /**
  * Whether the compiler could find anything here to rewrite: an old export, or
@@ -224,7 +226,7 @@ async function planWith(plan: ProtectionPlan, findings: Findings): Promise<void>
         ...read, root: copy.root,
         layers: read.layers.map((layer) => layer.local ? { ...layer, root: copy.root, rulesDir: rules } : layer),
       };
-      espalier = await compileConfig(config, { predatesDeclaringModules: true, locksLimitNothing: true, upgrading: { unmarked: "old" } });
+      espalier = await compileConfig(config, { predatesDeclaringModules: true, topmost: "revision", upgrading: { unmarked: "old" } });
     } catch (cause) {
       if (!(cause instanceof OperationalError)) throw cause;
       // Which names are exceptions cannot be told, and the next run may no
@@ -263,8 +265,9 @@ async function planWith(plan: ProtectionPlan, findings: Findings): Promise<void>
     for (const translation of upgrade.translations) {
       if (translation.layer !== local) continue;
       rewriteOf(translation.module).translation = translation;
-      for (const message of explain(translation, espalier)) report(translation.module, message);
+      for (const message of explain(translation)) report(translation.module, message);
     }
+    if (local > 0 && !plan.unbuilt) idleOpens(espalier, findings);
 
     // Silent names were rules of their own where the espalier is known to be
     // old. Nothing records when a module was written, so where that is not
@@ -303,7 +306,10 @@ async function planWith(plan: ProtectionPlan, findings: Findings): Promise<void>
     if (following.length > 0) {
       findings.todo(`${some(following)} ${following.length === 1 ? "follows the pattern beside it and does not say so" : "follow the pattern beside them and do not say so"}, which is right for a member written since \`protection\`. One that was a rule of its own before it needs instanceOf = null`);
     }
-    const dead = compareLocks(espalier, plan, findings, (index) => shown(config.layers[index]!));
+    if (!plan.mapped && !plan.unbuilt) {
+      lostFreezes(espalier, plan, findings);
+      lostLocks(espalier, plan, findings);
+    }
     reviewLocked(sources, espalier, beneath, findings);
     let left = false;
     const project = quoteOf(sources.values());
@@ -324,117 +330,87 @@ async function planWith(plan: ProtectionPlan, findings: Findings): Promise<void>
     // An export left to a person, and a base this preview reads as upgraded,
     // still hold the old exports.
     const refused: Refusal[] = [];
+    let grows = upgrade.translations.some(({ appendOnly }) => appendOnly);
     try {
       reimportModules();
-      await compileConfig(config, { survey: { refused }, ...(left || outdated.length > 0 ? { upgrading: { unmarked: "current" } } : {}) });
+      const compiled = await compileConfig(config, { survey: { refused }, ...(left || outdated.length > 0 ? { upgrading: { unmarked: "current" } } : {}) });
+      if (!left) grows = hasAppendOnly(compiled);
     } catch (cause) {
       if (!(cause instanceof OperationalError)) throw cause;
       if (!left) findings.todo(`the espalier does not compile yet: ${cause.message}`);
     }
-    const locks = new Map<string, string[]>();
-    for (const { module, message, lock } of refused) {
-      if (lock === undefined) { findings.todo(`lint and build refuse this espalier: ${message}`); continue; }
-      const key = `${lock.by} in ${lock.layer}`;
-      locks.set(key, [...(locks.get(key) ?? []), module]);
-    }
-    for (const [lock, modules] of locks) {
-      const opened = dead.filter((at) => at === "" || modules.some((module) => module.startsWith(`${at}/`))).map((at) => directoryModule(at));
-      findings.todo(`lint and build refuse these, which are rules of their own where ${lock} locks. ${opened.length === 0 ? "They belong in that base, or the base opens the place" : `That base opens the place with protection = "open" in its own ${some(opened)}`}; until then, remove them or extend a base that does not lock it:${listed(modules)}`);
-    }
+    for (const { code, message } of refused) if (code !== "outside_base") findings.todo(`lint and build refuse this espalier: ${message}`);
+    const outside = refused.filter(({ code }) => code === "outside_base").map(({ module }) => module);
+    if (outside.length > 0 && !plan.unbuilt) findings.todo(layerFor(outside, extended!, plan));
+    if (grows && config.lint.main === null && !plan.unbuilt) findings.todo(mainFor(plan));
   } finally {
     copy.dispose();
     reimportModules();
   }
 }
 
+/** The layer that takes the rules a project may not add to its base. */
+function layerFor(outside: readonly string[], extended: string, { espalierRoot, configPath, root }: ProtectionPlan): string {
+  const from = isRelativeExtends(extended) ? path.posix.join("..", extended) : extended;
+  const file = path.relative(root, configPath).split(path.sep).join("/");
+  return `lint and build refuse ${outside.length === 1 ? "a rule" : "rules"} of this project's own that ${extended} has no place for, since a base is the shape of the projects that extend it. If other projects extend this espalier, it is a layer itself and this is right: check it by its rules, with espalier lint ${espalierRoot} ${file}. Otherwise move ${outside.length === 1 ? "it" : "them"} into a layer:\n  1. write layer/${CONFIG_FILENAME} with the line \`extends: ${JSON.stringify(from)}\`;\n  2. move the modules below to the same paths under layer/espalier/, and mend their relative imports;\n  3. say \`extends: ./layer/${CONFIG_FILENAME}\` in ${file}.${listed(outside)}`;
+}
+
 /**
- * Says where a lock covers something else than it did, which no one module
- * shows: a base's lock no longer speaks for what the project writes, each
- * layer's lock holds whatever a layer beneath opened, and a member answers to
- * its pattern before the directory it stands in. Returns the directories a
- * base opened to no effect.
+ * Says that an append-only collection needs the main branch named, and which
+ * one looks right. It is reported and not written: only `lint --base` reads it,
+ * which stops until it is there, and a wrong branch would pass quietly.
  */
-function compareLocks(espalier: Espalier, plan: ProtectionPlan, findings: Findings, shown: (layer: number) => string): string[] {
-  const { layers, modules } = espalier;
-  const upgrade = espalier.upgrade!;
+function mainFor({ root, configPath }: ProtectionPlan): string {
+  const branch = defaultBranch(root);
+  return `an append-only collection is compared with the main branch, so lint --base stops until ${path.relative(root, configPath).split(path.sep).join("/")} names it as lint.main. ${branch === null
+    ? "No remote here says which that is; write the revision changes are merged into, such as origin/main, or main where there is no remote:"
+    : `The default branch of origin here is ${branch}; if changes are merged there, add:`}\n  lint:\n    main: ${branch ?? "<revision>"}\nCI needs the history up to where a branch left it, such as fetch-depth: 0. Lint without --base, and build, do not need it, and neither does a base that is checked by its rules alone`;
+}
+
+/** Names what only a base's freeze held here: it holds the base's own files now. */
+function lostFreezes(espalier: Espalier, plan: ProtectionPlan, findings: Findings): void {
+  const { layers } = espalier;
+  const frozen = new Set(layers.slice(0, -1).flatMap((layer) => [...layer.protection].filter(([, protection]) => protection === "frozen").map(([module]) => module)));
+  const lost = [...frozen].filter((module) => !isWildcard(module) && thingSetting(espalier, module).protection !== "frozen").sort();
+  if (lost.length === 0) return;
+  const place = (module: string): string => module.endsWith(NODE_DESCRIPTION) ? `${directoryOf(module) || "."}/` : declaration(module);
+  findings.todo(`a base froze ${some(lost.map(place))} in this project, and a base's freeze holds its own files alone now, so nothing holds ${lost.length === 1 ? "it" : "them"} here. To keep holding one that this project finished, add protection = "frozen" to its module here:${listed(lost.map((module) => `${plan.espalierRoot}/${module}`))}`);
+}
+
+/** Names the thaws that opened something in a base, which nothing here has to open now. */
+function idleOpens(espalier: Espalier, findings: Findings): void {
+  const local = espalier.layers.length - 1;
+  for (const { module, layer, replaced, protection } of espalier.upgrade!.translations) {
+    if (layer !== local || protection !== "open" || (replaced.locked !== false && replaced.frozen !== false)) continue;
+    const above = moduleAbove(module);
+    if (above !== null && ruleSetting(espalier, above).protection !== "open") continue;
+    findings.on(module, `protection = "open" does nothing here now: a base's locks and freezes stop at the base, and nothing of this project's own above it is closed. Delete the line, unless you lock something above it`);
+  }
+}
+
+/**
+ * Says what only a base's lock covered here, which no one module shows: it
+ * guards the base's own source now, and nothing in a project that extends it.
+ */
+function lostLocks(espalier: Espalier, plan: ProtectionPlan, findings: Findings): void {
+  const { layers } = espalier;
   const local = layers.length - 1;
-  const speakersOf = (module: string): readonly string[] => modules.get(module)?.speakers ?? directorySpeakers(espalier, directoryOf(module));
-  const own = (module: string, layer = local) => settle([layers[layer]!], speakersOf(module));
-  const was = (module: string) => upgrade.wasLocked(layers, module);
+  if (local === 0) return;
+  const was = (module: string) => espalier.upgrade!.wasLocked(layers, module);
   const directories = [...new Set(["", ...layers.flatMap((layer) => [...layer.directories])])].sort();
   const topmost = (places: readonly string[]): string[] => places.filter((at) => !places.some((above) => above !== at && (above === "" || at.startsWith(`${above}/`))));
-  /** The directories of `modules` that `holds` for as a whole, and the modules in none. */
-  const places = (found: readonly string[], holds: (module: string) => boolean): string[] => {
-    const whole = topmost(directories.filter((at) => at !== "" && layers[local]!.directories.has(at) && holds(directoryModule(at))));
-    const within = (module: string): string | undefined => whole.find((at) => module.startsWith(`${at}/`));
-    return [...new Set(found.map((module) => { const at = within(module); return at === undefined ? module : `${at}/`; }))].sort();
-  };
-  /** Whether a statement is the module's own or stands on the path above it, where the old order looked too. */
-  const onPath = (module: string, by: string): boolean => by === module || (by.endsWith(NODE_DESCRIPTION) && (by === NODE_DESCRIPTION || module.startsWith(`${directoryOf(by)}/`)));
-
-  // Members, by the pattern whose setting reaches them now.
-  const reached = (locked: boolean) => (module: string): boolean => {
-    const now = own(module);
-    const before = was(module);
-    if (now.by === null || onPath(module, now.by) || (now.protection !== "open") !== locked) return false;
-    return locked ? !before.locked : before.locked && before.layer === local;
-  };
-  const translated = new Set(upgrade.translations.filter(({ layer, effects }) => layer === local && effects.length > 0).map(({ module }) => module));
-  for (const locked of [true, false]) {
-    const byPattern = new Map<string, string[]>();
-    for (const module of [...layers[local]!.modules].sort()) {
-      if (translated.has(module) || !reached(locked)(module)) continue;
-      const { by } = own(module);
-      byPattern.set(by!, [...(byPattern.get(by!) ?? []), module]);
-    }
-    for (const [by, found] of byPattern) {
-      const names = some(places(found, (module) => reached(locked)(module) && own(module).by === by));
-      findings.changed(locked
-        ? `stricter: ${names} ${found.length === 1 ? "was" : "were"} free to change and now ${found.length === 1 ? "asks" : "ask"} approval, since a member answers to its pattern first and ${by} says "${own(found[0]!).protection}". To leave one open, say protection = "open" in its own module`
-        : `looser: ${names} asked approval and no longer ${found.length === 1 ? "does" : "do"}, since a member answers to its pattern first and ${by} says "open". To lock one, say protection = "locked" in its own module`);
-    }
-  }
-  if (local === 0) return [];
-
-  // What a base opened, and a layer above it locks.
-  const dead: string[] = [];
-  const closed = new Map<string, { opened: string[]; layer: number; by: number }>();
-  for (const module of [...modules.keys()].sort()) {
-    const before = was(module);
-    if (before.by !== module || before.locked || before.layer === local) continue;
-    for (let by = local; by > before.layer; by -= 1) {
-      if (own(module, by).protection === "open") continue;
-      const key = `${before.layer} ${by}`;
-      const found = closed.get(key) ?? { opened: [], layer: before.layer, by };
-      closed.set(key, found);
-      found.opened.push(module);
-      if (by < local && module.endsWith(NODE_DESCRIPTION)) dead.push(directoryOf(module));
-      break;
-    }
-  }
-  for (const { opened, layer, by } of plan.mapped ? [] : closed.values()) {
-    const names = opened.join(", ");
-    findings.todo(by === local
-      ? `${names} in ${shown(layer)} ${opened.length === 1 ? "opens a place" : "open places"} that a lock here covers now, since each layer's setting holds by itself. To keep ${opened.length === 1 ? "it" : "them"} open here and for projects that extend this, say protection = "open" in the same ${opened.length === 1 ? "module" : "modules"} here`
-      : `${names} in ${shown(layer)} no longer ${opened.length === 1 ? "opens a place" : "open places"} for this project, since ${shown(by)} locks above ${opened.length === 1 ? "it" : "them"} and each layer's setting holds by itself. To open ${opened.length === 1 ? "it" : "them"}, ${shown(by)} says protection = "open" in the same ${opened.length === 1 ? "module" : "modules"}`);
-  }
-
-  // What only a base's lock covered here.
-  const covered = (module: string): boolean => { const before = was(module); return before.locked && before.layer < local && own(module).protection === "open"; };
-  if (plan.mapped) return dead;
+  const covered = (module: string): boolean => { const before = was(module); return before.locked && before.layer < local && ruleSetting(espalier, module).protection === "open"; };
   const lost = topmost(directories.filter((at) => covered(directoryModule(at))));
   const alone = [...layers[local]!.modules].filter((module) => covered(module) && !lost.some((at) => at === "" || module.startsWith(`${at}/`))).sort();
-  if (lost.length === 0 && alone.length === 0) return dead;
-  const why = "a base's lock asked approval for what this project adds and for its notes on the base's rules, and now speaks for the base alone";
+  if (lost.length === 0 && alone.length === 0) return;
+  const why = "a base's lock asked approval for this project's notes on the base's rules, and now speaks for the base alone";
   if (lost[0] === "") {
-    // A place a base locks now cannot be opened here, whatever opened it before.
-    const free = (at: string): boolean => settle(layers.slice(0, local), speakersOf(directoryModule(at))).protection === "open";
-    const open = topmost(directories.filter((at) => at !== "" && !was(directoryModule(at)).locked && own(directoryModule(at)).by === null && free(at)));
+    const open = topmost(directories.filter((at) => at !== "" && !was(directoryModule(at)).locked && ruleSetting(espalier, directoryModule(at)).by === null));
     findings.todo(`${why}. To keep asking for approval, add this to ${plan.espalierRoot}/${NODE_DESCRIPTION}:\n  export const protection = "locked";${open.length === 0 ? "" : `\nThat covers ${some(open.map((at) => `${at}/`))} too, which stood open. Adding members there is free either way; to keep changing the rules and notes that are there free as well, say protection = "open" in ${open.map((at) => `${plan.espalierRoot}/${directoryModule(at)}`).join(", ")}`}`);
   } else {
     findings.todo(`${why}. To keep asking for approval, add protection = "locked" to:${listed([...lost.map(directoryModule), ...alone].map((module) => `${plan.espalierRoot}/${module}`))}`);
   }
-  return dead;
 }
 
 /**
@@ -481,26 +457,30 @@ function readsLocked(source: string): boolean {
 }
 
 /** What a translation changes, or leaves to a person, and what to do about it. */
-function explain({ replaced, protection, effects, module, layer }: Translation, espalier: Espalier): string[] {
+function explain({ replaced, protection, effects, module }: Translation): string[] {
   const group = !module.endsWith(NODE_DESCRIPTION);
   return effects.map((effect) => {
     switch (effect) {
       case "closed":
         return protection === "frozen"
-          ? `stricter: ${group ? "this group" : "this directory"} was frozen and not sealed, so files could join it, and "frozen" admits none. If new files should still come, say "locked" here and "frozen" on the ${group ? "pattern" : "patterns inside it, or on each finished file"}`
+          ? `stricter: ${group ? "this group" : "this directory"} was frozen and not sealed, so files could join it, and "frozen" admits none. If new files should still come, say "locked" here and ${group ? "`appendOnly` on the pattern" : "`appendOnly` on the patterns inside it, or \"frozen\" on each finished file"}`
+          : replaced.frozen === true ? "stricter: this pattern was frozen and not sealed, so files could join a directory it matches, and `appendOnly` lets none join one that exists. If new files should still come, say `appendOnly` on the patterns inside it instead"
           : "stricter: `sealed = false` let files join beneath a freeze, and a freeze now admits none; it is removed. If new files should come here, say protection = \"locked\", which lets the files there change too, and \"frozen\" on each finished one";
       case "admits":
-        return "looser: this pattern was sealed, so no file could join it, and a frozen pattern admits new files. To refuse them, say protection = \"frozen\" in the directory that holds it, or name each file in place of the pattern";
+        return "looser: this pattern was sealed, so no file could join it, and an append-only one admits new files. To refuse them, say protection = \"frozen\" in the directory that holds it, or name each file in place of the pattern";
+      case "held":
+        return "stricter: `frozen = false` let this member change while its pattern was frozen, and `appendOnly` holds every member alike, with no way out for one; the line is removed. A change to it now needs approval";
       case "decide": {
+        const thing = replaced.sealed === true && !isWildcard(group ? module : directoryOf(module));
         const where = replaced.sealed === true ? "`sealed`" : `\`sealed\` in groups.${replaced.groupings.filter((grouping) => grouping.sealed).map((grouping) => grouping.name).join(" and groups.")}`;
-        return `decide: ${where} is left as it is and has no translation. Files that do not change either take protection = "frozen", on this module${replaced.sealed === true ? "" : " or on each declared group"}; files that change in a set that does not are named one by one in place of a pattern. Then delete ${where}`;
+        return `decide: ${where} is left as it is and has no translation: it let no member join and let the members change, and \`appendOnly\` is the other way round. ${thing
+          ? `If the files do not change either, say protection = "frozen" here; if they do, name each one in place of a pattern`
+          : `If new members may come and the old ones are finished, say \`appendOnly\` ${replaced.sealed === true ? "here" : "on the grouping"}; if none may come, name each one in place of the pattern`}. Then delete ${where}`;
       }
       case "follows":
         return "stricter: `locked = false` under a freeze left this rule free to change, and a freeze now fixes the rules too; \"open\" would open the files as well, so it is removed and the rule asks approval";
-      case "base": {
-        const { by, protection: given } = settle(espalier.layers.slice(0, layer), espalier.modules.get(module)!.speakers);
-        return `stricter: \`${replaced.frozen === false ? "frozen" : "locked"} = false\` is removed, since ${by} says "${given}" for this in a base and nothing here loosens it; an edit to a file it freezes is approved as a finding`;
-      }
+      case "each":
+        return "decide: this froze a file or a group that every member of a pattern directory has, and \"frozen\" is for one thing, so the line is removed and nothing holds it now. To hold each merged member with everything in it, say `appendOnly = true` in the ESPALIER.mjs of the pattern directory; to hold this in one member, say \"frozen\" in that member's own module";
     }
   });
 }
@@ -551,15 +531,16 @@ export function rewriteModule(source: string, { translation, exception }: Rewrit
     const drop = new Set<string>((["locked", "frozen", "sealed"] as Key[]).filter((key) => replaced[key] !== undefined
       && !(key === "sealed" && replaced.sealed === true && effects.includes("decide"))));
     if (replaced.sealed === true && effects.includes("decide")) unfinished = true;
-    const stated = names.has("protection") ? null : translation.protection;
-    let pending: Protection | null = exportsName(program.body, "protection") ? null : translation.protection;
+    const said = ([["protection", translation.protection === null ? null : quoted(translation.protection)], ["appendOnly", translation.appendOnly ? "true" : null]] as const)
+      .flatMap(([name, value]) => value === null || exportsName(program.body, name) ? [] : [{ name, value }]);
+    let pending = said;
     let after: number | null = null;
     const seen = new Set<string>();
     /** The new export where a statement stood, or nothing there once it is written. */
     const inPlaceOf = (statement: Node): { start: number; end: number; text: string } => {
-      if (pending === null) return wholeStatement(source, statement);
-      const text = exporting("protection", quoted(pending));
-      pending = null;
+      if (pending.length === 0) return wholeStatement(source, statement);
+      const text = pending.map(({ name, value }) => exporting(name, value)).join(eol);
+      pending = [];
       return { start: statement.start, end: statement.end, text };
     };
 
@@ -595,10 +576,10 @@ export function rewriteModule(source: string, { translation, exception }: Rewrit
           after = statement.end;
           continue;
         }
-        const carried = stated !== null && pending !== null ? taken[0]! : null;
+        const carried = pending.length > 0 && !pending.some(({ name }) => names.has(name)) ? taken[0]! : null;
         if (carried !== null) {
-          edits.push({ start: carried.start, end: carried.end, text: `protection = ${quoted(pending!)}` });
-          pending = null;
+          edits.push({ start: carried.start, end: carried.end, text: pending.map(({ name, value }) => `${name} = ${value}`).join(", ") });
+          pending = [];
         }
         const gone = taken.filter((declarator) => declarator !== carried);
         if (gone.length === declarators.length) {
@@ -622,8 +603,8 @@ export function rewriteModule(source: string, { translation, exception }: Rewrit
     if (starred.length > 0) {
       leave(`decide: \`${starred.join("` and `")}\` comes through \`export *\` from another module; remove it there`);
     }
-    if (pending !== null) {
-      const line = exporting("protection", quoted(pending));
+    if (pending.length > 0) {
+      const line = pending.map(({ name, value }) => exporting(name, value)).join(eol);
       if (after !== null) edits.push({ start: after, end: after, text: `${eol}${line}` });
       else edits.push({ start: source.length, end: source.length, text: `${source === "" || source.endsWith("\n") ? "" : eol}${line}${eol}` });
     }

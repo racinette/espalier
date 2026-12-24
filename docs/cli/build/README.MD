@@ -288,7 +288,7 @@ document uses, its headings' included:
 
 | Mark | Means |
 |---|---|
-| ❄️ ☀️ | a freeze begins, or ends: a frozen file does not change once merged; see [LOCKS.MD](../../LOCKS.MD#frozen-files) |
+| ❄️ ☀️ | a freeze begins, or ends: a frozen file does not change without approval; see [LOCKS.MD](../../LOCKS.MD#frozen-files) |
 | 📋 | an abstract contract: every match must be declared in the espalier, and an undeclared one is reported |
 | 🔁 | a [recursive directory](../../MATCHING.MD#recursive-directories), which reaches any depth |
 | 🔙 | a [way back](../../MATCHING.MD#leading-back-to-the-contract), `{name}+` or `{name}(0..)`: the directory holding it leads back to the recursive directory it names |
@@ -365,7 +365,7 @@ Where the project has [no place for the map](#the-rules-map), the line names
 
 ### Suffixes
 
-Six annotations need words, and stay in parentheses after the description,
+Seven annotations need words, and stay in parentheses after the description,
 comma-joined inside one pair in the order below: `(literal
 name, instance of [route]/, optional)`.
 
@@ -404,6 +404,13 @@ an instance, so neither is tagged unless it is declared optional; the 🔁 legen
 and the section's "Required when …" sentence say where they apply. Whenever the
 map tags something `optional`, the legend says once that a named file or
 directory must exist unless it is tagged `(optional)`.
+
+**`append-only`** marks a [pattern whose merged members do not
+change](../../LOCKS.MD#append-only-collections): `(append-only)` on
+`[number=0000]_[name].sql`. The legend says what is allowed: add a new match, and do
+not edit, rename or delete one that is on the main branch, or add a file to it. A
+grouping has no row, so its section says it. In the document of a directory that is
+a member, a line under the map says that nothing in it changes once it is merged.
 
 **`N frozen members declared`** on a file contract counts its [declared
 members](#counted-members) that have no row of their own.
@@ -620,7 +627,7 @@ Steps are numbered from 01 with no gaps.
 A grouping with an empty `by` is headed "Together, all files in a directory".
 A rule whose own body is empty still gets its section when it declares a
 grouping, since the sub-section needs a parent. A grouping with no
-description, guidance or declared groups, that is not abstract,
+description, guidance or declared groups, that is neither abstract nor append-only,
 has nothing to say and no sub-section. A contract's instances come before its
 groupings, so the sentence introducing them sits under the rule's heading and
 not under a grouping's.
@@ -1059,11 +1066,12 @@ Where something is protected, further paragraphs follow those on open rules, eac
 only where it applies. When the espalier extends a base:
 
 ```markdown
-Rules that come from an extended base cannot be changed here. You may add
-guidance or checks to them and declare members of the base's patterns. Where
-the base is locked, a new pattern, a new constraint or a path it does not
-accept is refused. When the work needs one, report the path and the role: the
-change belongs in the base.
+This project extends a base, which is its shape: nothing outside it can exist
+here. Declare members of the base's patterns, and add guidance or checks to its
+rules. A new pattern, a new constraint or a path the base has no place for is
+refused, and belongs in the base or in a layer that extends it and that this
+project extends. When the work needs one, report the path and the role.
+Changing `extends` or `root` needs explicit approval.
 ```
 
 When a module of the project itself is locked or frozen:
@@ -1084,15 +1092,22 @@ work in a catch-all or widen an open pattern to avoid asking.
 `espalier help locks` has the details.
 ```
 
-When any layer freezes files:
+When a module of the project itself freezes files:
 
 ```markdown
 Files marked ❄️ in **Project layout** or in a heading are frozen, and so is
 everything under the mark until a ☀️, and the members it counts as frozen.
-Once merged, never edit, rename or delete one, even to fix it: add a new file
-where a pattern admits one, such as the next migration. A frozen directory or
-declared group takes no new file either; report the path the work needs and
+Never edit, rename or delete one, even to fix it. A frozen directory or
+declared group takes no new file either. Report the path the work needs and
 wait for approval.
+```
+
+When a collection is append-only, in the project or in a base it extends:
+
+```markdown
+A collection marked append-only grows: add a new member, such as the next
+migration. Never edit, rename or delete one that is on the main branch, or add
+a file to it, even to fix it: add a new one that corrects it.
 ```
 
 Set `build.espalierGuidance: false` to omit the canned operational and

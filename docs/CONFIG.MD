@@ -161,7 +161,7 @@ When [`extends`](#extends) is set, an absent local `root` directory is treated a
 
 ## `extends`
 
-Extends another espalier configuration and overlays the local rule tree on top, so shared architectures can be distributed as packages or sibling workspace directories while each consuming project keeps only its own member declarations, refinements and generated documentation.
+Makes another espalier the shape of this one: every path the project may hold, and what each looks like. A shared architecture is distributed as a package or a sibling workspace directory, and each project keeps only its own member declarations, additions to the rules, and generated documentation. [Building on a base](#building-on-a-base) says what a project may add, and where the rest goes.
 
 ```yaml
 name: my-app
@@ -177,7 +177,7 @@ extends: "@scope/react-framework/espalier"
 
 - `name` and `.espalierignore` are local-only and never inherited.
 - `root` and `skip` apply per layer when walking each layer's rule tree; omitting `skip` locally inherits the base's `skip`.
-- `ignoreFiles`, `build.*` and `lint.*` inherit from the base when omitted locally and are overridable locally. `ignoreFiles` always resolve against the consuming repository's root.
+- `ignoreFiles`, `build.*` and `lint.*` inherit from the base when omitted locally and are overridable locally, except [`lint.main`](#lintmain), which each project names itself. `ignoreFiles` always resolve against the consuming repository's root.
 - `addons` compose in order (`base0 → … → local`), each path resolved relative to its own layer's config directory. Duplicate keys returned by `setup` across layers fail with `addons_key_conflict`, and initialized addons dispose in reverse order.
 - Nested espaliers remain independent: a parent's `extends` does not reach its children.
 
@@ -185,47 +185,90 @@ extends: "@scope/react-framework/espalier"
 
 Layers merge into one virtual rule tree while each module keeps its physical location on disk for ESM imports. Cross-layer `instanceOf` resolves against the merged tree.
 
-- **Matching virtual paths** merge monotonically on top of the base module, whatever it is set to: `guidance` appends, `lint` runs for every contributing layer, and enforcement flags (`abstract`, `optional`, `minMatches`, `targets`, `aggregate`, `instanceOf`, `groups`) can only tighten (weakening fails with `layer_weakens_base`). Presentation and scaffolding exports (`description`, `template`, `fold`, `referenceImplementation`) inherit when omitted and override when explicitly exported.
-- **`protection` does not merge.** Each layer answers by its own nearest statement, and the strictest answer holds. One that is looser than a base gives is `layer_weakens_base`. See [LOCKS.MD](LOCKS.MD#with-extends).
+- **Matching virtual paths** merge monotonically on top of the base module: `guidance` appends, `lint` runs for every contributing layer, and enforcement flags (`abstract`, `appendOnly`, `optional`, `minMatches`, `targets`, `aggregate`, `instanceOf`, `groups`) can only tighten (weakening fails with `layer_weakens_base`). Presentation and scaffolding exports (`description`, `template`, `fold`, `referenceImplementation`) inherit when omitted and override when explicitly exported.
+- **`protection` does not travel.** It covers the repository it is written in, so only the project's own counts in the project. See [LOCKS.MD](LOCKS.MD#with-extends).
 - **New virtual paths** are limited to what [Building on a base](#building-on-a-base) lists.
 
-Generated documents from `espalier build` mark base-supplied directories as read-only using the `extends` label instead of linking into `node_modules/`. `espalier explain` names the layers each rule and directory module comes from. `espalier guard` writes marks strictly into the local espalier root, and cannot open what [a base froze](LOCKS.MD#with-extends).
+Generated documents from `espalier build` mark base-supplied directories as read-only using the `extends` label instead of linking into `node_modules/`. `espalier explain` names the layers each rule and directory module comes from. `espalier guard` writes marks strictly into the local espalier root.
 
 ### Building on a base
 
-A base is a set of rules a project refines and never replaces. A name one of its contracts admits follows that contract, and a rule that a project should be free to leave out is left out of the base. [`protection`](LOCKS.MD) in the base decides how much the project may add beside its rules. None of this asks for approval of the project's own modules: the compiler enforces it, so no revision is needed to check it.
+The espalier a command runs on is the **project**. Every espalier beneath it, reached
+through `extends`, is a **layer**:
 
-A module at a path the base declares merges with it. At a new path, an overlay may always add one of these:
+```text
+service base → http → postgres → the team's own layer with src/jobs/ → the project
+└───────────────────────────── layers ─────────────────────────────┘
+```
+
+A project fills its shape in, and nothing outside the shape exists in it:
+
+| A project may | A project may not |
+|---|---|
+| create the files the tree admits | hold a path the tree does not admit |
+| declare members of its patterns, and describe them | add a pattern, a constraint, or a name no pattern admits |
+| add guidance and checks to a rule of the base | edit, replace or loosen one, or make an exception to it |
+
+So the tree answers for every path, and an agent never has to guess which part of a project its template describes. The compiler enforces this: no lock is involved, no approval, and no revision to compare with. What a project adds outside the shape is `outside_base`, and what loosens or replaces a rule of the base is `layer_weakens_base`.
+
+A module at a path the base declares merges with it. At a new path, a project may add one of these:
 
 | Added module | Why it bypasses nothing |
 |---|---|
 | an [instance](INSTANCES.MD) of a base's contract | the contract still owns the path, and its checks run |
 | a module inside a directory instance, for a path the contract declares | it adds to the contract's rule |
+| a constraint inside one declared directory instance | it is a statement about that member |
 | a group declaration | it owns no file |
 | the module of a [named level](INSTANCES.MD#directories-on-the-way), or of a directory on the way to a declaration | the contract still owns the directory |
 | a directory module for a directory the base has without one | the directory already exists; `abstract = true` there only tightens |
 
-Where the base is open, it may also add rules of its own where the base is silent: a name no contract admits, a pattern that shares no name with one of the base's, a constraint, and, inside an instance, a module for a path the contract does not declare. Where the base is `"locked"` or `"frozen"`, each of those is `locked_base_directory`, because it would accept a path the base does not or add a rule to every member. A constraint inside one declared directory instance is a statement about that member, and is accepted.
-
-An exception to a base's rule, `instanceOf = null` at a name one of its patterns admits, and a pattern that overlaps one of the base's, even a broader one, are refused whatever the base is set to: `locked_base_directory` in a protected place, `layer_weakens_base` in an open one.
+A **layer** may also add to the shape where the layers beneath it are silent: a name no contract admits, a pattern that shares no name with one of theirs, a constraint, and, inside an instance, a module for a path the contract does not declare. It no more replaces a rule beneath it than a project does. An exception to such a rule, `instanceOf = null` at a name one of its patterns admits, and a pattern that overlaps one, even a broader one, are `layer_weakens_base`.
 
 A module answers to every layer beneath its own, so one that any of them refuses is refused. The directory holding a `[segment](0..)` contract is [declared an instance](INSTANCES.MD#declaring-the-parent) by its own module, so an overlay may add that `instanceOf` where the base has none. Any other `instanceOf` added to or changed on a base's directory or rule is `layer_weakens_base`.
 
-**Lock the last layer.** An open base is there to be built on, and a locked one to be used. A package that offers both keeps its composable layers open and locks the layer a project extends:
+**What the shape leaves out.** A rule that a project should be free to leave out is left out of the base, or is `optional`. A base cannot stop a project from declaring members of an abstract contract, so one that ships a fixed list writes each member as a named rule, with no pattern beside them. [`.espalierignore`](#espalierignore) is outside the shape: Espalier does not look at what a project lists there, so a project can keep a scratch directory its base never admitted, and the committed file shows it to whoever reviews.
+
+**A new version of a base may hold more.** A contract it adds makes names the project already declares follow it, and a path it drops is refused in the project. What does not fit then fails to compile or to lint, which is how the project learns of the new rule. The change that upgrades the base and mends the project can still be [checked against the revision before it](LOCKS.MD#reading-a-revision). Changing `extends` itself, to leave a base or name another, is [always reported](LOCKS.MD#in-a-project-with-a-base) by `lint --base`.
+
+### A layer beside a project
+
+A project that needs a path its base does not have writes a layer. Where several projects need it, the layer is a package of its own. Where one does, it can live in the project's repository. Here a project on `@acme/service` adds `scripts/`:
 
 ```text
-base (open) → postgres-base (open) → postgres (locked) → a project
+espalier.config.yaml
+layer/
+├─ espalier.config.yaml
+└─ espalier/
+   ├─ ESPALIER.mjs
+   └─ scripts/
+      └─ [name].ts.mjs
+scripts/
+└─ seed.ts
+src/…
 ```
 
-A project that needs more architecture, such as a test file in every endpoint or a check across all of `src/`, writes a layer of its own on `postgres-base` and locks that. The project itself fills the architecture in: it adds members, describes them, and may hold them to more. No layer has powers another lacks; only the settings beneath it differ.
+```yaml
+# layer/espalier.config.yaml
+extends: "@acme/service/espalier"
+```
 
-**A new version of a base may hold more.** A contract it adds makes names the project already declares follow it, and a directory it locks refuses rules the project added there. What does not fit then fails to compile, which is how the project learns of the new rule. The change that upgrades the base and mends the overlay can still be [checked against the revision before it](LOCKS.MD#reading-a-revision).
+```js
+// layer/espalier/ESPALIER.mjs: adding architecture asks for approval
+export const protection = "locked";
 
-Three things a base's lock does not do:
+// layer/espalier/scripts/[name].ts.mjs
+export const guidance = "One task, run by hand with `node scripts/<name>.ts`.";
+```
 
-- **It does not follow a copied template.** Rules copied into a project are the project's own, and a lock there asks approval for changing them.
-- **It does not close a member list.** A base cannot stop a project from declaring members of an abstract contract. One that ships a fixed list writes each member as a named rule, with no pattern beside them.
-- **It does not reach `.espalierignore`.** A project can still put a path outside its espalier, whatever a base locks.
+```yaml
+# espalier.config.yaml
+name: shop
+extends: ./layer/espalier.config.yaml
+```
+
+The project has no rules of its own yet, so it has no `espalier/` folder. Its generated documents describe `scripts/` with the rest of the shape.
+
+The layer has its own configuration, so it is a nested espalier: the project's tree does not have to admit `layer/`. The project's `lint` checks it by its rules alone beside the project, and with `--base` by its own protection, so with the lock above a new pattern in it asks for approval. `build` writes no documents there. A command run inside `layer/` takes it for a project; to check it by itself, name its rules and its configuration, as [A change to a base](LOCKS.MD#a-change-to-a-base) shows.
 
 ## `.espalierignore`
 
@@ -465,6 +508,34 @@ A value that is not a non-empty string fails with `config_invalid_value`. From
 an [`extends`](#config-inheritance) base it is inherited with the rest of
 `lint` and resolved against that layer's configuration file. Like `lint.jobs`,
 it is not inherited by a nested project.
+
+## `lint.main`
+
+The revision that stands for the main branch, which [append-only
+collections](LOCKS.MD#append-only-collections) are compared with:
+
+```yaml
+lint:
+  main: origin/main
+```
+
+A member of such a collection is old, and holds still, once it is in the commit
+where `HEAD` left this revision. Only `lint --base` reads the key. It is needed where
+the espalier, or a base it extends, has an append-only collection, and without it
+that run stops with `main_unavailable`. A base's own value is not inherited, since a
+branch name belongs to one repository, and a parent's does not reach a nested project.
+A repository without a remote names the branch itself, `main`. A value that is not a
+non-empty string fails with `config_invalid_value`.
+
+A clone in CI has to reach that commit. A shallow one, as `actions/checkout` makes
+by default, does not:
+
+```yaml
+- uses: actions/checkout@v4
+  with:
+    fetch-depth: 0
+- run: npx espalier lint --base origin/main
+```
 
 ## `addons`
 

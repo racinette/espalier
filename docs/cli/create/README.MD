@@ -118,7 +118,7 @@ does not admit the file is refused too, naming the declaration to widen.
 ## Frozen directories and groups
 
 A file joining a [frozen](../../LOCKS.MD#frozen-files) directory or declared
-group that has files already is written, and `create` warns once for each module
+group is written, and `create` warns once for each module
 that refuses some, after the files are written and after a preview:
 
 ```text
@@ -131,8 +131,10 @@ written   vendor/patch.ts
 
 It is a warning, and `create` exits `0`, because whether the file may join is a
 question about a revision, and `create` has none: a freeze the same change adds
-admits the files created with it. A frozen pattern takes new files, so creating
-the next migration warns of nothing.
+admits the files created with it. An
+[append-only](../../LOCKS.MD#append-only-collections) collection takes new members, so
+creating the next migration warns of nothing. Whether a group or a directory of one
+is on the main branch already is for `lint --base` to say.
 
 ## Beneath a recursive directory
 

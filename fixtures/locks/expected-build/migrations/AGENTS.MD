@@ -7,7 +7,7 @@
     migrations/
     └─ [num=0000][ord=00]_[table=a+].sql 0+  a migration step
 
-❄️ marks files that do not change once merged, and everything under it: add a new file where a pattern admits one; a frozen directory or declared group admits none (`espalier help locks`). A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
+❄️ marks frozen files, and everything under it: they do not change without approval, and a frozen directory or declared group takes no new file (`espalier help locks`). A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
 
 In `[num=0000]`, the text after `=` is a mask: each character matches one character of the name. `0` matches a digit and `a` a lowercase letter. `+` repeats the element before it one or more times. `espalier help matching` has the full grammar.
 

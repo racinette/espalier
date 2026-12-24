@@ -312,7 +312,7 @@ async function planOne(options: MigrateOptions, into: Reporter): Promise<{ root:
   const warn = (message: string): void => reporter.warning(within === "" ? message : `${within}/${message}`);
   await planProtection({
     root, espalierRoot, skip, configPath, configText: wanted, changes, warn, unreviewed, dryRun: options.dryRun,
-    predates: dated || guidePredatesMap(guide), mapped: guideHasMap(guide),
+    predates: dated || guidePredatesMap(guide), mapped: guideHasMap(guide), unbuilt: isUnbuiltBase(configPath, root),
   });
   reviewGuidanceMode(path.join(root, espalierRoot), espalierRoot, skip, reporter);
   for (const change of changes) {

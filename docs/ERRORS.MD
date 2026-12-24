@@ -14,8 +14,8 @@ Seven codes are **issues** rather than failures and are not listed here:
 `outside_declared_group`. They come from matching, exit `1`, and are documented in [MATCHING.MD](MATCHING.MD#built-in-issues) and [cli/lint/README.MD](cli/lint/README.MD#built-in-issues).
 Five more come from checking a change against a base revision and are documented
 in [LOCKS.MD](LOCKS.MD#checking-against-a-base-revision): `locked_module_changed`,
-`locked_directory_changed`, `locked_config_changed`, `untraceable_import` and
-`frozen_file_changed`.
+`locked_directory_changed`, `locked_config_changed`, `untraceable_import`,
+`frozen_file_changed` and `append_only_changed`.
 One more, `guard_in_place`, is a warning that a module still carries a guard,
 documented in [cli/guard/README.MD](cli/guard/README.MD#one-guard-at-a-time).
 Three more are about markers that ignore a warning at the site, documented in
@@ -80,8 +80,8 @@ repository linting begins.
 | `ambiguous_siblings` | overlapping siblings in one tier without a provably strictly narrower winner; names one file both match when it can, in its message and as `detail.name` beside `detail.left` and `detail.right`; also a dynamic child directory of a recursive directory, or of a child that leads back to one, that one more step could match, when it is not strictly narrower, and in the directory holding a `[name](0..)` contract, a dynamic leaf or directory of its own and one of the contract's that overlap the same way, or are equivalent; see [The parent as a level](MATCHING.MD#the-parent-as-a-level) |
 | `inconsistent_capture_names` | one dynamic directory described under two names |
 | `duplicate_structural_rule` | two modules governing the same path, such as `'main'.ts.mjs` beside `main.ts.mjs`, or one directory written two ways, such as `'src'/` beside `src/`, by rule modules or directory modules |
-| `locked_base_directory` | in a directory an extended base sets to `"locked"` or `"frozen"`, an overlay adds a name none of the base's contracts admits, a new pattern, a new constraint, an exception, or a module for a path an instance's contract is silent on; `detail.lockedBy` and `detail.layer` name the setting. See [Building on a base](CONFIG.MD#building-on-a-base) |
-| `layer_weakens_base` | an overlay module attempts to weaken a requirement, minimum, `abstract`, `instanceOf`, `targets`, `aggregate` or grouping from an extended base layer; sets a looser `protection` than its bases give; or, whatever the base's setting, makes an exception to one of its rules or adds a pattern that overlaps one. See [Building on a base](CONFIG.MD#building-on-a-base) |
+| `outside_base` | a project that extends a base adds a name none of the base's contracts admits, a new pattern or a new constraint; `detail.module` names the module. A layer may add it: write [one](CONFIG.MD#a-layer-beside-a-project) and extend that. The espalier a command runs on is read as a project, and as a layer only by `espalier lint <root> <config>`, which checks its rules alone. See [Building on a base](CONFIG.MD#building-on-a-base) |
+| `layer_weakens_base` | a module of a project or a layer weakens what a base beneath it says: a requirement, a minimum, `abstract`, `appendOnly`, `instanceOf`, `targets`, `aggregate` or a grouping; or makes an exception to one of its rules, or adds a pattern that overlaps one. See [Building on a base](CONFIG.MD#building-on-a-base) |
 
 ## Rule modules
 
@@ -93,7 +93,7 @@ See [TYPES.MD](TYPES.MD).
 | `module_invalid_export` | an export of the wrong type or on the wrong rule kind, a grouping without `by` outside a restated rule, or one adding to an inherited grouping with a `description` or a `false` flag, `targets` together with a constraint filename extension, a `lint` that is not a function, a `literalName` export, whose message names the quoted name to rename the module to, or a `rule` export, which `espalier migrate` renames to `guidance` when it is a direct declaration and refuses when destructured or re-exported; also a grouping by a recursive directory's array capture, or `abstract` on a rule module inside a recursive directory, which is not supported yet |
 | `invalid_reference_implementation` | a `referenceImplementation` that is absent, is not a governed file, or is not actually owned or covered by its rule; on a directory module, one that is absent, is not a directory, is not governed, or is not a directory its placeholder directory matches, and for a recursive directory not an instance of it, whether the contract does not reach it, it is a path directory, or it lies inside another instance |
 | `invalid_instance` | a specialization has a missing, incompatible, or cyclic base, introduces an unsupported child, or weakens inherited requirements; or a group declaration names no sibling rule with groupings, changes more than its captures and its other placeholders, writes in a value its placeholder does not admit, writes another placeholder other than as the rule does, bare, or as a list of names the rule admits, binds captures no grouping groups by, or declares a group of an inherited grouping away from its rule other than in one named instance; or a restated rule replaces an inherited grouping or adds to one it does not inherit; or a [declaration at depth](INSTANCES.MD#declaring-an-instance-at-depth) that names its recursive directory by a path or names another, a placeholder on the way to it, a name on the way the contract would not own, a directory on the way that also holds a structural rule module of its own, a declaration beneath one of the contract's own directories other than a child that leads back, or, not supported yet, one inside a named instance; or a child that leads back, named at its real path, whose `instanceOf` names anything but the child's own segment, that holds a structural rule module of its own without declaring it, or, not supported yet, a static one with something beneath it inside a declared instance, or a step beneath a directory refining or restating one; or a directory module inside a recursive directory for a directory it declares nothing in; or, in the [parent of a `[name](0..)` contract](MATCHING.MD#the-parent-as-a-level), a module refining one of the contract's leaves that makes a required one optional, a directory refining one of the contract's that declares what the contract's does not, or a declaration beneath such a directory; or a [declaration of the parent](INSTANCES.MD#declaring-the-parent) by a directory holding a `[name]+` contract, naming another segment than the contract the directory holds, behind a placeholder, or, not supported yet, inside a named instance |
-| `conflicting_protection` | two declared groups of different groupings could share a file and state a different `protection`. See [LOCKS.MD](LOCKS.MD#frozen-files) |
+| `conflicting_protection` | two declared groups of different groupings could share a file and state a different `protection`. See [LOCKS.MD](LOCKS.MD#which-setting-applies) |
 
 ## Configuration against the espalier
 
@@ -152,7 +152,7 @@ See [CONFIG.MD](CONFIG.MD#addons).
 | `base_not_migrated` | `migrate` found a base with exports `protection` replaced; `detail.bases` lists the configuration of each, in the order to upgrade them. See [cli/migrate](cli/migrate/README.MD#protection) |
 | `guard_unknown_target` | a `guard` target the espalier admits as no file, directory, group or pattern, one outside the repository or inside the espalier root, or, beneath a [recursive directory](LOCKS.MD#beneath-a-recursive-directory), a file or a directory inside an instance that is not declared |
 | `guard_ambiguous_target` | a `guard` target names a group of more than one rule |
-| `guard_invalid_target` | `--open` named what an extended base [froze](LOCKS.MD#with-extends); `detail.by` names the module that froze it |
+| `guard_invalid_target` | `--close` or `--open` named a pattern, which is not one thing; the message names the directory that holds it |
 | `guard_conflict` | one `guard` target was both closed and opened |
 | `guard_unsupported_export` | a module exports `protection` by destructuring, which `guard` cannot set |
 | `guard_unsupported_module` | a module `guard` would change does not parse, or could not be changed in a way that restores exactly |
@@ -166,6 +166,7 @@ See [CONFIG.MD](CONFIG.MD#addons).
 | `create_write_failed` | the rendered file or staged directory could not be written to its requested path |
 | `invalid_check_options` | programmatic check was passed the unsupported cache option |
 | `base_unreadable` | `lint --base` could not read the base revision: git is missing or fails, the revision is not a commit, or its configuration or a module there fails to load; `detail.cause` names the underlying code when there is one. See [LOCKS.MD](LOCKS.MD#checking-against-a-base-revision) |
+| `main_unavailable` | `lint --base` has an append-only collection to compare with the main branch, and cannot: `lint.main` is missing, names no commit, or names one with no commit in common with `HEAD`, as in a shallow clone, where the message names the fetch depth; `detail.main` is the revision named. See [LOCKS.MD](LOCKS.MD#what-counts-as-old) |
 | `invalid_bases` | the module `lint.bases` names, read at the `--base` revision, could not be imported, has no default export that is a function, threw or rejected, or returned something other than a non-empty array of non-empty strings; `detail.module` and `detail.revision` name it. See [LOCKS.MD](LOCKS.MD#choosing-the-bases) |
 
 ## Rule-module parse locations

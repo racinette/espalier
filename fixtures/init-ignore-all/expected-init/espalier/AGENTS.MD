@@ -22,10 +22,11 @@ another copy of this page.
 
 ## Agree on the architecture
 
-`protection` says what is finished: `"open"`, nothing; `"locked"`, the rules;
-`"frozen"`, the rules and their files. The map in this file shows which rules may
-change, and `espalier explain <path>` answers for one. In a locked place these
-are free, and you need not ask:
+`protection` says what does not change in this repository without approval:
+`"open"`, nothing; `"locked"`, the rules; `"frozen"`, a rule and its file, or all
+that is in one directory or group. The map in this file shows which rules may
+change, and `espalier explain <path>` answers for one. In a locked place these are
+free, and you need not ask:
 
 - adding a member of a pattern, with its first note;
 - declaring a group, or describing a directory that has no module yet;
@@ -39,12 +40,19 @@ These need explicit approval that names the change, however obvious it is:
 - adding an exception, `instanceOf = null`, or a looser `protection`.
 
 Report the path and role the work needs and pause that part of the work. Do not
-hide the gap in a catch-all. A frozen file never changes once it is merged: add a
-new one where a pattern admits it. `espalier help locks` has the details.
+hide the gap in a catch-all. A frozen file does not change, and a frozen directory
+or group takes no new one. `espalier help locks` has the details.
 
-Where `extends` names a base, its rules have no file here and cannot be edited.
-You may add guidance and checks to them, and declare members. What they do not
-admit where the base is locked belongs in the base: report what the work needs.
+A collection that grows and whose old members stay as they are, such as migrations,
+says `appendOnly = true` on its pattern, or `appendOnly: true` on its grouping.
+`"frozen"` on a pattern is refused.
+
+Where `extends` names a base, the base is the shape of the project, and nothing
+outside it can exist here. Its rules have no file here. You may add guidance and
+checks to them, and declare members of their patterns. A new pattern, constraint or
+path belongs in the base or in a layer: an espalier that extends the base and that
+this project extends. Report what the work needs. `espalier help config` shows how to
+write a layer.
 
 In open rules, a change that follows directly from the task is part of the task:
 make it and report it. When the design is open, explain the gap, present

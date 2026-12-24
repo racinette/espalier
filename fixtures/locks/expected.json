@@ -44,7 +44,7 @@
       "exit": 0,
       "object": {
         "rules": [
-          { "path": "clients/stripe.ts", "rule": "clients/stripe.ts.mjs", "protection": "locked" },
+          { "path": "clients/stripe.ts", "rule": "clients/stripe.ts.mjs" },
           { "path": "clients/[provider].ts", "protection": "locked", "abstract": true }
         ]
       }
@@ -76,7 +76,7 @@
     },
     "locales/en.json": {
       "exit": 0,
-      "object": { "rule": "locales/[lang=a+].json.mjs", "files": { "protection": "frozen", "protectedBy": "locales/[lang=a+].json.mjs" } }
+      "object": { "rule": "locales/[lang=a+].json.mjs", "appendOnly": [{ "unit": "file", "by": "locales/[lang=a+].json.mjs" }] }
     }
   }
 }

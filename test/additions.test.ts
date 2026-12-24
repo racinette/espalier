@@ -112,37 +112,48 @@ test("a note taken away, replaced or renamed is a change to a locked module, wha
   });
 });
 
-test("an added module does not change what an existing one protects", async () => {
-  // The lock is the pattern's own, in an open directory: nothing takes a name from it.
-  const patterns: Files = {
-    "src/[name].ts.mjs": says("locked"), "src/features/[feature]/ESPALIER.mjs": says("locked"), "src/features/[feature]/index.ts.mjs": NOTE,
-    "src/features/billing/ESPALIER.mjs": says("open"), "src/features/billing/index.ts": "",
+test("a locked contract in an open directory: its rule asks, a member's note is free, and leaving it asks", async () => {
+  const tree: Files = {
+    "src/ESPALIER.mjs": says("open"),
+    "src/[name].ts.mjs": says("locked"),
+    "src/features/[feature]/ESPALIER.mjs": says("locked"), "src/features/[feature]/index.ts.mjs": NOTE,
+    "src/features/billing/ESPALIER.mjs": NOTE, "src/features/billing/index.ts": "",
   };
-  await changes(patterns, {
-    "a rule beside it": [{ "src/notes.md.mjs": NOTE, "src/notes.md": "" }, {}],
-    "a member": [{ "src/a.ts.mjs": NOTE, "src/a.ts": "", "src/features/pay/ESPALIER.mjs": NOTE, "src/features/pay/index.ts": "" }, {}],
+  await changes(tree, {
+    "the contract": [{ "src/features/[feature]/ESPALIER.mjs": says("locked", NOTE) }, { "src/features/[feature]/ESPALIER.mjs": /^locked_module_changed/ }],
+    // Its lock covers the rules inside it.
+    "a rule of the contract": [{ "src/features/[feature]/index.ts.mjs": "" }, { "src/features/[feature]/index.ts.mjs": /^locked_module_changed/ }],
+    "a rule added to the contract": [{ "src/features/[feature]/notes.md.mjs": "export const optional = true;\n" }, { "src/features/[feature]/notes.md.mjs": /^locked_directory_changed/ }],
+    "a member's note, edited": [{ "src/features/billing/ESPALIER.mjs": 'export const description = "y";\n' }, {}],
+    "a member's note, removed": [{ "src/features/billing/ESPALIER.mjs": null }, {}],
+    "a member that opens itself": [{ "src/a.ts.mjs": says("open"), "src/a.ts": "", "src/features/billing/ESPALIER.mjs": says("open") }, {}],
+    "a new member": [{ "src/a.ts.mjs": NOTE, "src/a.ts": "", "src/features/pay/ESPALIER.mjs": NOTE, "src/features/pay/index.ts": "" }, {}],
+    "a rule of one member's own": [{ "src/features/billing/[any].md.mjs": NOTE }, {}],
+    "a rule beside them": [{ "src/notes.md.mjs": NOTE, "src/notes.md": "" }, {}],
     "an exception": [{ "src/a.ts.mjs": NULL, "src/a.ts": "", "src/features/odd/ESPALIER.mjs": NULL }, {
       "src/a.ts.mjs": /an exception to the pattern that admits it, and src\/\[name\]\.ts\.mjs is locked$/,
       "src/features/odd/ESPALIER.mjs": /src\/features\/\[feature\]\/ESPALIER\.mjs is locked$/,
     }],
+    "a member that leaves": [{ "src/features/billing/ESPALIER.mjs": NULL }, { "src/features/billing/ESPALIER.mjs": /an exception to the pattern that admits it, and src\/features\/\[feature\]\/ESPALIER\.mjs is locked$/ }],
     "a narrower pattern": [{ "src/[name@Pascal].ts.mjs": NOTE }, { "src/[name@Pascal].ts.mjs": /shares names with \[name\]\.ts, and src\/\[name\]\.ts\.mjs is locked$/ }],
-    "a rule its member has no contract for": [{ "src/features/pay/index.ts": "", "src/features/pay/[any].md.mjs": NOTE }, { "src/features/pay/[any].md.mjs": /in a place locked by src\/features\/\[feature\]\/ESPALIER\.mjs, and it is a new pattern/ }],
-    "a member that opens itself": [{ "src/a.ts.mjs": says("open"), "src/a.ts": "" }, { "src/a.ts.mjs": /looser than the "locked"/ }],
-    "an open member that leaves": [{ "src/features/billing/ESPALIER.mjs": says("open", NULL) }, {
-      "src/features/billing/ESPALIER.mjs": /^locked_module_changed: .*an exception to the pattern that admits it, and src\/features\/\[feature\]\/ESPALIER\.mjs is locked$/,
-    }],
   });
-  // A group's setting reaches files a pattern's freeze has fixed.
-  const migrations: Files = {
-    "db/[number=00]_[name].sql.mjs": says("frozen", 'export const groups = { step: { by: ["number"] } };\n'), "db/01_a.sql": "1",
+});
+
+test("nothing joins a frozen directory or group: no file, no member and no note, though it was empty", async () => {
+  const tree: Files = {
+    "gen/ESPALIER.mjs": says("frozen"), "gen/[name].ts.mjs": "", "gen/[part]/index.ts.mjs": "",
+    "db/[number=00]_[name].sql.mjs": 'export const groups = { step: { by: ["number"] } };\n',
+    "db/01_[name].sql.mjs": says("frozen", 'export const instanceOf = "[number=00]_[name].sql.mjs";\nexport const optional = true;\n'),
+    "features/[feature]/index.ts.mjs": "", "features/billing/ESPALIER.mjs": says("frozen"), "features/billing/index.ts": "1",
   };
-  const group = 'export const instanceOf = "[number=00]_[name].sql.mjs";\n';
-  await changes(migrations, {
-    "a frozen group": [{ "db/01_[name].sql.mjs": says("frozen", group) }, {}],
-    "a group with a note": [{ "db/01_[name].sql.mjs": group }, {}],
-    "a looser group, and an edit it would let through": [{ "db/01_[name].sql.mjs": says("locked", group), "db/01_a.sql": "2" }, {
-      "db/01_[name].sql.mjs": /its protection = "locked" is looser than the "frozen" it would follow/, "db/01_a.sql": /^frozen_file_changed/,
-    }],
-    "a looser note for one file": [{ "db/01_a.sql.mjs": says("open") }, { "db/01_a.sql.mjs": /looser than the "frozen"/ }],
+  await changes(tree, {
+    "a file": [{ "gen/a.ts": "" }, { "gen/a.ts": /^frozen_file_changed/ }],
+    "a member": [{ "gen/a/index.ts": "" }, { "gen/a/index.ts": /^frozen_file_changed/ }],
+    "a first note": [{ "gen/a.ts.mjs": 'export const optional = true;\n' }, { "gen/a.ts.mjs": /^locked_directory_changed: .*nothing joins/ }],
+    "a file in a group": [{ "db/01_a.sql": "" }, { "db/01_a.sql": /^frozen_file_changed/ }],
+    "a file in another group": [{ "db/02_a.sql": "" }, {}],
+    "an edit to a frozen member": [{ "features/billing/index.ts": "2" }, { "features/billing/index.ts": /^frozen_file_changed/ }],
+    "a member beside it": [{ "features/pay/index.ts": "" }, {}],
+    "a freeze and an edit in one change": [{ "db/ESPALIER.mjs": says("frozen"), "db/03_a.sql": "" }, {}],
   });
 });

@@ -67,7 +67,7 @@ test("the map lists where the answer changes, and what leads there", () => {
     "espalier/src/features/checkout/ESPALIER.mjs": LOCKED,
     "espalier/src/index.ts.mjs": OPEN,
     "espalier/src/other.ts.mjs": NOTE,
-    "espalier/migrations/[n=00].sql.mjs": FROZEN,
+    "espalier/migrations/[n=00].sql.mjs": "export const appendOnly = true;\n",
   }, (at) => {
     assert.equal(at.map(), [
       "espalier/           locked",
@@ -79,21 +79,26 @@ test("the map lists where the answer changes, and what leads there", () => {
   });
 });
 
-test("a base's places are the base's, whatever the project says beside them", () => {
+test("under a base the map shows the project's own protection, and says the base is its shape", () => {
   project({
     "espalier.config.yaml": `extends: ../base\n${CONFIG}`,
     "../base/espalier.config.yaml": CONFIG,
     "../base/espalier/lib/[name].ts.mjs": NOTE,
-    "../base/espalier/db/[n=00].sql.mjs": FROZEN,
+    "../base/espalier/db/[n=00].sql.mjs": LOCKED,
+    "../base/espalier/own/[name].ts.mjs": NOTE,
     "espalier/db/ESPALIER.mjs": LOCKED,
     "espalier/own/a.ts.mjs": NOTE,
   }, (at) => {
     const map = at.map();
-    assert.match(map, /^espalier\/ +base; the project's own rules are open$/m);
-    assert.doesNotMatch(map, /lib\//);
-    assert.match(map, /─ db\/ +base; the project's own rules are locked$/m);
-    assert.match(map, /─ own\/ +open$/m);
-    assert.match(at.read(GUIDE), /A base's rules come from `\.\.\/base`/);
+    assert.equal(map, "espalier/  open\n└─ db/     locked");
+    const shape = /This project's shape comes from `\.\.\/base`.*\n?.*You\s+may\s+declare\s+members.*it belongs in a\s+layer/s;
+    assert.match(at.read(GUIDE), shape);
+    // A base's own protection is not the project's, so with none of its own there is nothing to draw.
+    at.write({ "espalier/db/ESPALIER.mjs": NOTE });
+    at.map();
+    assert.doesNotMatch(at.read(GUIDE).split("<!-- end of the rules map")[0]!, /```/);
+    assert.match(at.read(GUIDE), /Every rule this project wrote is open\./);
+    assert.match(at.read(GUIDE), shape);
     assert.match(at.read("AGENTS.MD"), /read which rules may change in \[`espalier\/AGENTS\.MD`\]\(espalier\/AGENTS\.MD\)/);
   });
 });
@@ -118,7 +123,7 @@ test("declaring an ordinary member leaves the guide as it is, and one that answe
     project({ ...files, ...members("a") }, (made) => {
       made.map();
       const guide = made.read(GUIDE);
-      assert.match(guide, /A member follows its pattern/);
+      if (files !== base) assert.match(guide, /Anything that is not listed follows the folder above it\./);
       for (const name of ["b", "c", "d", "e"]) {
         made.write(members(name));
         made.map();

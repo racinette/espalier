@@ -19,7 +19,7 @@ G01 root directory guidance.
     │
     └─ main.ts                the entry point
 
-❄️ marks files that do not change once merged, and everything under it: add a new file where a pattern admits one; a frozen directory or declared group admits none (`espalier help locks`). A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
+❄️ marks frozen files, and everything under it: they do not change without approval, and a frozen directory or declared group takes no new file (`espalier help locks`). A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
 
 `[g@kebab]` accepts a kebab-case name: lowercase words of letters and digits joined by dashes, starting with a letter. `espalier help matching` has the full grammar.
 
@@ -149,9 +149,8 @@ work in a catch-all or widen an open pattern to avoid asking.
 
 Files marked ❄️ in **Project layout** or in a heading are frozen, and so is
 everything under the mark until a ☀️, and the members it counts as frozen.
-Once merged, never edit, rename or delete one, even to fix it: add a new file
-where a pattern admits one, such as the next migration. A frozen directory or
-declared group takes no new file either; report the path the work needs and
+Never edit, rename or delete one, even to fix it. A frozen directory or
+declared group takes no new file either. Report the path the work needs and
 wait for approval.
 
 Use `espalier build --force` only to restore a generated file whose provenance

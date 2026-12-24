@@ -134,15 +134,17 @@ Run `build` afterwards to update generated output.
 
 ### `protection`
 
-`locked`, `frozen` and `sealed` became
-[`protection`](../../LOCKS.MD), and a name beside a pattern that
-admits it now follows that pattern unless it says it is an exception.
+`locked`, `frozen` and `sealed` became [`protection`](../../LOCKS.MD) and
+[`appendOnly`](../../LOCKS.MD#append-only-collections), and a name beside a pattern
+that admits it now follows that pattern unless it says it is an exception.
 
 | Module says | Becomes |
 |---|---|
 | `locked = true` | `protection = "locked"`, or `"frozen"` where a freeze covers it |
 | `locked = false` | `protection = "open"` |
-| `frozen = true`, with or without `sealed` or `locked` | `protection = "frozen"` |
+| `frozen = true` on a file, a directory or a declared group, with or without `sealed` or `locked` | `protection = "frozen"` |
+| `frozen = true` on a pattern or a pattern directory | `appendOnly = true`, with `protection` beside it where `locked` is there |
+| `frozen = false` on a member of such a pattern | nothing: `appendOnly` holds every member |
 | `frozen = false` | `"locked"` where a lock covers the module, otherwise `"open"` |
 | nothing, at a static name beside a pattern that admits it | the same, with `instanceOf = null`; a directory held only by its rules gets an `ESPALIER.mjs` that says so |
 
@@ -171,30 +173,44 @@ modules or more is one warning with a list. A warning says what to do when:
   `"frozen"` admits none;
 - `locked = false` stood under a freeze, which now fixes the rule too. The
   export is removed;
-- `frozen = false` or `locked = false` stood under a base's own setting, which
-  nothing in a project loosens now. The export is removed;
-- a file pattern was both frozen and sealed. A frozen pattern admits new files;
-- `sealed` stands without `frozen`, or on a grouping. It has no translation and
-  is left, and lint refuses it until a person decides;
+- `frozen = false` stood on a member of a frozen pattern. Every member of an
+  append-only one is held, so the export is removed;
+- a file pattern was both frozen and sealed. An append-only one admits new files;
+- a pattern directory was frozen and not sealed. Files could join a directory it
+  matches, and an append-only one takes none;
+- a freeze stood on one file or group beneath a pattern directory, which exists once
+  for each member, so there is no one thing to freeze;
+- `sealed` stands without `frozen`, or on a grouping. It let no member join and let
+  the members change, and `appendOnly` is the other way round, so it has no
+  translation. It is left, and lint refuses it until a person decides;
+- an append-only collection needs [`lint.main`](../../CONFIG.MD#lintmain) and the
+  configuration has none. The warning names the default branch of `origin` where the
+  clone knows it, and `migrate` does not write it: a wrong branch would pass
+  quietly, while a missing one stops `lint --base` with a message that names the key.
+  `lint` without `--base`, and `build`, work without it;
 - a name had a rule of its own in place of a base's rule, which it now follows;
 - the export is destructured, or comes through `export *`;
-- a member was free to change, or was locked, by the directory it stands in, and
-  its pattern says otherwise. A member answers to its pattern first now. These
-  are grouped by pattern;
-- a base opened a place with `locked = false`, and a layer above it locks around
-  that place. Each layer's setting holds by itself now, so the place is closed
-  until the layer that locks says `"open"` there too. It is reported where that
-  layer is migrated, and in the project that extends it;
-- a module of the project is a rule of its own where a base locks, so lint and
-  build refuse it. Each one is listed, with the base's lock;
-- a base's lock alone asked approval for what the project adds, and for its notes
-  on the base's rules. A base's lock speaks for the base only, so the project's
-  own `espalier/ESPALIER.mjs` says `protection = "locked"` to keep asking. The
-  line is reported and not written, since it is the project's decision. Places
-  that stood open and that no base locks now are named with it: `"open"` there
-  keeps the rules and notes in them free to change, and can be left out, since
-  adding a member is free either way. This is
-  said until a build writes the rules map;
+
+and in a project that extends a base:
+
+- rules of its own have no place in the base's [shape](../../CONFIG.MD#building-on-a-base),
+  so lint and build refuse them. The warning lists them and says how to write the
+  [layer](../../CONFIG.MD#a-layer-beside-a-project) that takes them;
+- a base's lock alone asked approval for the project's notes on the base's rules. A lock covers
+  the repository it is written in, so the project's own `espalier/ESPALIER.mjs` says
+  `protection = "locked"` to keep asking. The line is reported and not written, since
+  it is the project's decision. Places that stood open are named with it: `"open"`
+  there keeps the rules and notes in them free to change, and can be left out, since
+  adding a member is free either way;
+- a base froze files in the project. A freeze is the repository's own too, so each
+  place is named, with the module that says `"frozen"` to keep holding it;
+- a thaw of the project's opened something in a base. Nothing of the project's own is
+  closed there, so `"open"` does nothing.
+
+The lock and the freezes a base gave are mentioned until a build writes the rules map.
+A base whose ignore file only its projects have is told none of what concerns a
+project. One more warning is about code:
+
 - `guidance` or `description` is a function that reads `locked` from its context.
   Rendering it fails now, in lint and build, as [TYPES.MD](../../TYPES.MD)
   describes. A read is found by running the function on the old espalier, and in

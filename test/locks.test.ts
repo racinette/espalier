@@ -56,24 +56,20 @@ const CLIENTS = {
   "clients/stripe.ts": "",
 };
 
-test("a locked contract covers its members' notes, and an open one leaves them", async () => {
+test("a locked contract asks about its own rule, and leaves its members' notes free", async () => {
   const note = (guidance: string) => `export const description = "stripe"; export const guidance = "${guidance}";\n`;
   assert.deepEqual(await compare(CLIENTS, (put) => {
     put("espalier/clients/stripe.ts.mjs", note("Intents only."));
-  }), ["locked_module_changed espalier/clients/stripe.ts.mjs"]);
-  // In an open directory a member may be declared, and says what it likes.
-  assert.deepEqual(await compare(CLIENTS, (put) => {
     put("espalier/clients/adyen.ts.mjs", note("Sessions."));
     put("clients/adyen.ts", "");
   }), []);
   assert.deepEqual(await compare(CLIENTS, (put) => {
     put("espalier/clients/[provider].ts.mjs", `${RULE}export const abstract = true; export const protection = "locked"; // edited\n`);
   }), ["locked_module_changed espalier/clients/[provider].ts.mjs"]);
-  // A member that opens itself is its own to edit.
-  const opened = { ...CLIENTS, "espalier/clients/stripe.ts.mjs": `${note("Intents.")}export const protection = "open";\n` };
-  assert.deepEqual(await compare(opened, (put) => {
-    put("espalier/clients/stripe.ts.mjs", `${note("Intents only.")}export const protection = "open";\n`);
-  }), []);
+  // The directory's lock covers the note that is there.
+  assert.deepEqual(await compare({ ...CLIENTS, "espalier/clients/ESPALIER.mjs": 'export const protection = "locked";\n' }, (put) => {
+    put("espalier/clients/stripe.ts.mjs", note("Intents only."));
+  }), ["locked_module_changed espalier/clients/stripe.ts.mjs"]);
 });
 
 const CORE = {
@@ -296,24 +292,6 @@ test("a frozen group keeps its files and admits none; other groups stay open", a
   }), ["frozen_file_changed migrations/000101_users.sql", "frozen_file_changed migrations/000102_users.sql"]);
 });
 
-test("a frozen file whose rule admits others is told to add one; a named file is not", async () => {
-  const base = {
-    "espalier/ESPALIER.mjs": 'export const protection = "frozen";\n',
-    "espalier/main.ts.mjs": RULE,
-    "espalier/migrations/[n=0000].sql.mjs": RULE,
-    "main.ts": "a\n",
-    "migrations/0001.sql": "a\n",
-  };
-  const said = await compare(base, (put) => {
-    put("main.ts", "b\n");
-    put("migrations/0001.sql", "b\n");
-  }, undefined, (issue) => `${issue.path}: ${issue.message.slice(issue.message.indexOf("; ") + 2)}`);
-  assert.deepEqual(said, [
-    "main.ts: changing it needs explicit authorization",
-    "migrations/0001.sql: add a new file instead where the contract admits one",
-  ]);
-});
-
 test("a frozen directory keeps every file beneath it, and adding, deleting or renaming one is a change", async () => {
   const vendor = {
     "espalier/vendor/ESPALIER.mjs": 'export const protection = "frozen";\n',
@@ -326,78 +304,41 @@ test("a frozen directory keeps every file beneath it, and adding, deleting or re
     put("vendor/c.js", "b\n");
     remove("vendor/b.js");
   }), ["frozen_file_changed vendor/a.js", "frozen_file_changed vendor/b.js", "frozen_file_changed vendor/c.js"]);
-  // "open" reopens a rule inside a frozen directory.
-  assert.deepEqual(await compare({ ...vendor, "espalier/vendor/[file].js.mjs": `${RULE}export const protection = "open";\n` }, (put) => {
+  // A file's own module reopens it, and a pattern's is about the pattern's rule.
+  const open = 'export const protection = "open";\n';
+  assert.deepEqual(await compare({ ...vendor, "espalier/vendor/a.js.mjs": open, "espalier/vendor/[file].js.mjs": RULE + open }, (put) => {
     put("vendor/a.js", "changed\n");
-  }), []);
+    put("vendor/b.js", "changed\n");
+  }), ["frozen_file_changed vendor/b.js"]);
 });
 
-test("an instance's own setting comes before its contract's", async () => {
-  const base = {
-    "espalier/clients/[provider].ts.mjs": `${RULE}export const protection = "frozen";\n`,
-    "espalier/clients/stripe.ts.mjs": 'export const instanceOf = "[provider].ts.mjs"; export const description = "stripe"; export const guidance = ""; export const protection = "open";\n',
-    "clients/stripe.ts": "a\n",
-    "clients/adyen.ts": "a\n",
-  };
-  assert.deepEqual(await compare(base, (put) => {
-    put("clients/stripe.ts", "b\n");
-    put("clients/adyen.ts", "b\n");
-  }), ["frozen_file_changed clients/adyen.ts"]);
-});
-
-test("a declared directory stays frozen by its contract, unless it reopens itself", async () => {
-  const commands = {
-    "espalier/docs/[command]/ESPALIER.mjs": 'export const description = "a command"; export const protection = "frozen";\n',
-    "espalier/docs/[command]/[page].md.mjs": RULE,
-    "espalier/docs/build/ESPALIER.mjs": 'export const instanceOf = "../[command]"; export const description = "build";\n',
-    "docs/build/a.md": "a\n",
-  };
-  assert.deepEqual(await compare(commands, (put) => {
-    put("docs/build/a.md", "b\n");
-    put("docs/build/b.md", "b\n");
-  }), ["frozen_file_changed docs/build/a.md", "frozen_file_changed docs/build/b.md"]);
-  const reopened = { ...commands, "espalier/docs/build/ESPALIER.mjs": 'export const instanceOf = "../[command]"; export const description = "build"; export const protection = "open";\n' };
-  assert.deepEqual(await compare(reopened, (put) => {
-    put("docs/build/a.md", "b\n");
-  }), []);
-});
-
-test("a freeze on a pattern holds for each thing it matches, and new things may come", async () => {
+test("each member of a pattern is frozen by a module of its own, and new ones may come", async () => {
   const releases = {
-    "espalier/locales/[lang=a+].json.mjs": `${RULE}export const protection = "frozen";\n`,
-    "espalier/releases/v[release=0+]/ESPALIER.mjs": 'export const protection = "frozen";\n',
     "espalier/releases/v[release=0+]/[page].md.mjs": RULE,
-    "locales/en.json": "{}\n",
+    "espalier/releases/v1/ESPALIER.mjs": 'export const protection = "frozen";\n',
     "releases/v1/notes.md": "one\n",
+    "releases/v2/notes.md": "two\n",
   };
   assert.deepEqual(await compare(releases, (put) => {
-    put("locales/de.json", "{}\n");
-    put("releases/v2/notes.md", "two\n");
-    put("releases/v2/more.md", "two\n");
+    put("releases/v2/notes.md", "2\n");
+    put("releases/v3/notes.md", "three\n");
   }), []);
   assert.deepEqual(await compare(releases, (put) => {
-    put("locales/en.json", "{ }\n");
+    put("releases/v1/notes.md", "1\n");
     put("releases/v1/more.md", "one\n");
-  }), ["frozen_file_changed locales/en.json", "frozen_file_changed releases/v1/more.md"]);
+  }), ["frozen_file_changed releases/v1/more.md", "frozen_file_changed releases/v1/notes.md"]);
 });
 
-test("a frozen pattern admits a new file unless the next statement freezes something that had files", async () => {
-  const inside = (setting: string, more: Record<string, string> = {}) => ({
+test("nothing joins a frozen directory, however many files it had, and an open one ends the question", async () => {
+  const inside = (setting: string) => ({
+    "espalier/ESPALIER.mjs": 'export const protection = "frozen";\n',
     "espalier/sql/ESPALIER.mjs": `export const protection = "${setting}";\n`,
-    "espalier/sql/[n=0000].sql.mjs": `${RULE}export const protection = "frozen";\n`,
-    "sql/0001.sql": "a\n",
-    ...more,
+    "espalier/sql/[n=0000].sql.mjs": RULE,
   });
-  const add = (put: (name: string, contents: string) => void): void => put("sql/0002.sql", "b\n");
+  const add = (put: (name: string, contents: string) => void): void => put("sql/0001.sql", "a\n");
   assert.deepEqual(await compare(inside("open"), add), []);
   assert.deepEqual(await compare(inside("locked"), add), []);
-  assert.deepEqual(await compare(inside("frozen"), add), ["frozen_file_changed sql/0002.sql"]);
-  // "open" on the directory ends the question before a frozen one above it is asked.
-  const above = { "espalier/ESPALIER.mjs": 'export const protection = "frozen";\n' };
-  assert.deepEqual(await compare(inside("open", above), add), []);
-  // A frozen directory with no files at the base passes the question on, here to nothing.
-  const { "sql/0001.sql": _file, ...empty } = inside("frozen");
-  assert.deepEqual(await compare(empty, add), []);
+  assert.deepEqual(await compare(inside("frozen"), add), ["frozen_file_changed sql/0001.sql"]);
 });
 
 test("a finding on a file that joined says so, and names the module that froze it", async () => {
@@ -415,7 +356,7 @@ test("an open directory leaves the freezes above it, and a freeze below it count
     "espalier/[module].ts.mjs": RULE,
     "espalier/components/[component]/[part].tsx.mjs": RULE,
     "espalier/components/Checkout/ESPALIER.mjs": 'export const protection = "locked";\n',
-    "espalier/components/[component]/assets/ESPALIER.mjs": 'export const protection = "frozen";\n',
+    "espalier/components/Checkout/assets/ESPALIER.mjs": 'export const protection = "frozen";\n',
     "espalier/components/[component]/assets/[file].svg.mjs": RULE,
     "main.ts": "",
     "components/Button/index.tsx": "",
@@ -457,14 +398,14 @@ const FEATURES = (rule: string, more: Record<string, string> = {}): Record<strin
 });
 const STEP = (name: string, exports = ""): string => `export const instanceOf = "[num=0000]_[t=a+].sql.mjs"; export const description = "${name}";${exports}\n`;
 
-test("an instance's own declaration of a group answers before the contract's", async () => {
+test("a declared group in one instance is frozen by its own module, and another instance's is not", async () => {
   const base = FEATURES(`${RULE}export const groups = { step: { by: ["num"] } };\n`, {
-    "espalier/features/[feature]/steps/0001_[t=a+].sql.mjs": STEP("first", ' export const protection = "frozen";'),
-    "espalier/features/checkout/steps/0001_[t=a+].sql.mjs": STEP("checkout's first", ' export const protection = "open";'),
+    "espalier/features/orders/steps/0001_[t=a+].sql.mjs": STEP("the first", ' export const protection = "frozen";'),
   });
   assert.deepEqual(await compare(base, (put) => {
     put("features/checkout/steps/0001_a.sql", "b\n");
     put("features/orders/steps/0001_a.sql", "b\n");
+    put("features/orders/steps/0002_a.sql", "b\n");
   }), ["frozen_file_changed features/orders/steps/0001_a.sql"]);
 });
 
@@ -574,7 +515,8 @@ function history(script: string, steps: Array<(put: (name: string, contents: str
   put("espalier.config.yaml", "root: espalier\nignoreFiles: []\nskip: []\nlint:\n  bases: tools/bases.mjs\n");
   put(".espalierignore", ".git\ntools\n");
   put("tools/bases.mjs", script);
-  put("espalier/migrations/[num=0000]_[name=a+].sql.mjs", `${RULE}export const protection = "frozen";\n`);
+  put("espalier/migrations/[num=0000]_[name=a+].sql.mjs", RULE);
+  put("espalier/migrations/0001_users.sql.mjs", `${RULE}export const protection = "frozen";\n`);
   put("migrations/0001_users.sql", "a\n");
   git(root, "init", "-q");
   commit("release");
@@ -592,13 +534,13 @@ export default ({ base, root }) => [base, execFileSync("git", ["describe", "--ta
 `;
 
 test("lint.bases checks against every revision its module returns, so an unfreeze and an edit in two changes are caught", async () => {
-  const unfreeze = (put: (name: string, contents: string) => void) => put("espalier/migrations/[num=0000]_[name=a+].sql.mjs", RULE);
+  const unfreeze = (put: (name: string, contents: string) => void) => put("espalier/migrations/0001_users.sql.mjs", RULE);
   const edit = (put: (name: string, contents: string) => void) => put("migrations/0001_users.sql", "b\n");
   const root = history(LAST_TAG, [unfreeze, edit]);
   try {
     const issues = await check({ cwd: root, jobs: 1, base: "HEAD~1" });
     assert.deepEqual(issues.map((issue) => [issue.code, issue.path, issue.metadata["base"]]), [
-      ["locked_module_changed", "espalier/migrations/[num=0000]_[name=a+].sql.mjs", "v1"],
+      ["locked_module_changed", "espalier/migrations/0001_users.sql.mjs", "v1"],
       ["frozen_file_changed", "migrations/0001_users.sql", "v1"],
     ]);
   } finally {
@@ -615,7 +557,7 @@ test("lint.bases checks against every revision its module returns, so an unfreez
 
 test("the lint.bases module is the base's copy, so a change cannot choose what it is judged against", async () => {
   const root = history(LAST_TAG, [
-    (put) => put("espalier/migrations/[num=0000]_[name=a+].sql.mjs", RULE),
+    (put) => put("espalier/migrations/0001_users.sql.mjs", RULE),
   ]);
   try {
     // The working tree weakens the module and edits the migration together.

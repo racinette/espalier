@@ -454,14 +454,19 @@ Any module may say it, and a directory module says it for everything beneath.
 `"open"`, the default, takes the changes a task implies, and proposals for open
 designs. `"locked"` means the rules are settled: changing one, or adding a rule
 that escapes them, needs approval, while writing code and adding members of a
-pattern do not. `"frozen"` fixes the files as well once they are merged, such as
-applied migrations, while a frozen pattern still takes new ones.
+pattern do not. `"frozen"` fixes the files of one directory, file or group as well.
+A collection that grows, such as migrations, says `appendOnly = true` on its
+pattern: new members may come, and merged ones do not change.
+
+Protection stays in the repository that wrote it. What an extended base gives a
+project is its shape: every path it may hold. A project fills the shape in, and a
+[layer](docs/CONFIG.MD#a-layer-beside-a-project) adds to it.
 
 `espalier lint --base origin/main` reports every change that needs approval, so
 a project can require it, and a module the project writes can add revisions to
 check against, such as its last release. `espalier build` writes a map of which
 rules may change into `espalier/AGENTS.MD`, where an agent about to change one
-reads first. See [locked and frozen rules](docs/LOCKS.MD).
+reads first. See [protection](docs/LOCKS.MD).
 
 The same setting can fence one piece of work. `espalier guard --close .
 --open src/components/Checkout/` freezes everything but the checkout component

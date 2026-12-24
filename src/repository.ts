@@ -60,8 +60,13 @@ export interface Repository {
    * origin, `"child"`, `"worktree"`, or `"espalier"` for tool machinery.
    */
   ungoverned(filePath: string, asDirectory?: boolean): string | null;
-  /** The missing ignore files for which the project's files were left unread. */
-  unread: string[];
+  /**
+   * The children that are layers of this espalier: bases it extends that extend
+   * another. Each is checked by its rules alone. docs/LOCKS.MD "With `extends`".
+   */
+  layers: string[];
+  /** Whether only the rules were asked about, so no file of the project was read. */
+  rulesOnly: boolean;
 }
 
 interface ReferenceRule {
@@ -392,22 +397,21 @@ export async function compileConfig(config: Config, options: CompileOptions = {}
 
 /**
  * Opens a project. With `rulesOnly`, only the espalier itself is asked about,
- * and where an ignore file is missing the project's files are left unread
- * rather than taken without it: a base has rules and no such project.
+ * and no file of the project is read: a base has rules, and the project its
+ * ignore files describe is another one.
  * docs/LOCKS.MD "A change to a base".
  */
 export async function openConfig(config: Config, options: CompileOptions = {}, rulesOnly = false): Promise<Repository> {
   const espalier = await compileConfig(config, options);
 
-  const unread = rulesOnly ? missingIgnoreFiles(config) : [];
-  const { visibilityRules, ignoreRules, loadIgnore, loadVisibility } = walkRules(unread.length === 0 ? config : { ...config, ignoreFiles: [] });
+  const { visibilityRules, ignoreRules, loadIgnore, loadVisibility } = walkRules(rulesOnly ? { ...config, ignoreFiles: [] } : config);
 
   const espalierPrefix = `${config.espalierRoot}/`;
   const configRelative = path.relative(config.root, config.configPath).split(path.sep).join("/");
 
   const observedIgnoreRules = new Set<IgnoreRule>();
   const worktrees = new Set<string>();
-  const candidates = unread.length > 0 ? [] : collectCandidates(
+  const candidates = rulesOnly ? [] : collectCandidates(
     config.root,
     ignoreRules,
     config.espalierRoot,
@@ -479,7 +483,7 @@ export async function openConfig(config: Config, options: CompileOptions = {}, r
   for (const candidate of candidates) {
     if (ungoverned(candidate) === null) visible.push(candidate);
   }
-  if (unread.length === 0) validateReferenceImplementations(config.root, espalier, new Set(visible), ungoverned);
+  if (!rulesOnly) validateReferenceImplementations(config.root, espalier, new Set(visible), ungoverned);
 
   // A rule for espalier's own machinery declares a path no run governs, so it
   // could never be checked: required, it would always be missing; optional,
@@ -523,9 +527,10 @@ export async function openConfig(config: Config, options: CompileOptions = {}, r
     visibilityRules,
     activeIgnoreRules: ignoreRules.filter((rule) => observedIgnoreRules.has(rule)),
     children,
+    layers: children.filter((child) => config.layers.some((layer, index) => index > 0 && !layer.local && path.resolve(config.root, child) === path.dirname(layer.configPath))),
     resolve: lookup,
     ungoverned,
-    unread,
+    rulesOnly,
   };
 }
 

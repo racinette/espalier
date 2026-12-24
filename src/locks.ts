@@ -16,12 +16,12 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSy
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import type { Espalier } from "./compile.js";
+import { type Espalier } from "./compile.js";
 import { CONFIG_FILENAME, isRelativeExtends, loadConfig, type Config } from "./config.js";
-import { hashFiles, ignoredEntries, listTree, readObjects, repoLocation, resolveRevision, type TreeEntry } from "./git.js";
-import { additions, fileSetting, isOwnership } from "./match.js";
+import { hashFiles, ignoredEntries, listTree, mergeBase, readObjects, repoLocation, resolveRevision, type TreeEntry } from "./git.js";
+import { fileSetting, hasAppendOnly, memberships, type Membership } from "./match.js";
 import { classifier } from "./layers.js";
-import { directorySpeakers, settle, stricter, type Setting } from "./protection.js";
+import { describesDirectory, directoryModule, directoryOf, moduleAbove, ruleSetting, statements, stricter, type Setting } from "./protection.js";
 import { openConfig, type Repository } from "./repository.js";
 import { fail, OperationalError } from "./errors.js";
 import { init, parse } from "es-module-lexer";
@@ -52,9 +52,8 @@ export interface ImportViolation {
 }
 
 /**
- * A configuration change that could weaken or bypass locks in force at the base
- * (editing `extends`, `addons` or `root` in `espalier.config.yaml`, or
- * `lint.bases` or the module it names).
+ * A configuration change that leaves the shape of the project's base, or
+ * could weaken or bypass locks in force at the base revision.
  */
 export interface ConfigViolation {
   /** Repository-relative path of the config file. */
@@ -223,12 +222,12 @@ export async function loadBase(root: string, revision: string, rulesOnly = false
     try {
       // A base may predate a removed key, a directory module declaring its
       // directory, or `protection`, and is read as it was written. Its
-      // packages are the ones installed now, and an upgraded base may lock
-      // what the project declared then, so no lock limits the layers above.
+      // packages are the ones installed now, and an upgraded base may refuse
+      // what the project declared then, so nothing limits what it may add.
       // docs/LOCKS.MD "Reading a revision".
       const config = loadConfig(undefined, mirror, { ignoreRemoved: true });
       const read = (unmarked: "old" | "current"): Promise<Repository> =>
-        openConfig(config, { predatesDeclaringModules: true, locksLimitNothing: true, upgrading: { unmarked } }, rulesOnly);
+        openConfig(config, { predatesDeclaringModules: true, topmost: "revision", upgrading: { unmarked } }, rulesOnly);
       try {
         repository = await read("current");
       } catch (cause) {
@@ -258,51 +257,83 @@ export async function loadBase(root: string, revision: string, rulesOnly = false
 export interface FrozenViolation {
   path: string;
   /** The module whose freeze decided it. */
-  frozenBy: string | null;
+  frozenBy: string;
   deleted: boolean;
-  /** It joined a frozen directory or declared group that had files at the base. */
+  /** It joined something frozen. */
   added: boolean;
-  /** Its rule is a pattern, so a new file can take its place; a named file has no such sibling. */
-  appendable: boolean;
+}
+
+/** Those of some files tracked at the base that the working tree changed or removed. */
+function changedSince(base: Base, files: readonly string[], root: string): Map<string, { deleted: boolean }> {
+  const exists = (file: string): boolean => { try { lstatSync(path.join(root, file)); return true; } catch { return false; } };
+  const present = new Set(files.filter(exists));
+  const isLink = (file: string): boolean => base.tree.get(file)!.mode === "120000";
+  const hashes = hashFiles(root, [...present].filter((file) => !isLink(file)));
+  const linked = readObjects(root, [...present].filter(isLink).map((file) => base.tree.get(file)!.object));
+  const differs = (file: string): boolean => {
+    const was = base.tree.get(file)!.object;
+    if (!isLink(file)) return hashes.get(file) !== was;
+    try { return readlinkSync(path.join(root, file)) !== linked.get(was)!.toString("utf8"); } catch { return true; /* no longer a link */ }
+  };
+  return new Map(files.filter((file) => !present.has(file) || differs(file)).map((file) => [file, { deleted: !present.has(file) }]));
 }
 
 /**
  * Every file frozen at the base whose content differs in the working tree, or
- * which is gone, and every new file that joins something frozen there. A
- * pattern's freeze fixes each file it matches, so a new one may come.
+ * which is gone, and every new one that joins something frozen there.
  * docs/LOCKS.MD "Frozen files".
  */
 export function frozenViolations(base: Base, head: Pick<Repository, "visible">, root: string): FrozenViolation[] {
-  const frozen: Array<{ path: string; by: string | null; appendable: boolean }> = [];
-  for (const file of base.repository.visible) {
-    const owner = base.repository.resolve(file);
-    const freeze = fileSetting(base.repository.espalier, file, owner);
-    if (freeze.protection === "frozen" && base.tree.has(file)) frozen.push({ path: file, by: freeze.by, appendable: isOwnership(owner) && owner.rule.segments?.at(-1)?.dynamic === true });
+  const { espalier } = base.repository;
+  const freeze = (file: string): string | null => ((setting) => setting.protection === "frozen" ? setting.by : null)(fileSetting(espalier, file, base.repository.resolve(file)));
+  const frozen = new Map(base.repository.visible.filter((file) => base.tree.has(file)).flatMap((file) => ((by) => by === null ? [] : [[file, by] as const])(freeze(file))));
+  return [
+    ...[...changedSince(base, [...frozen.keys()], root)].map(([file, { deleted }]) => ({ path: file, frozenBy: frozen.get(file)!, deleted, added: false })),
+    ...head.visible.filter((file) => !base.tree.has(file)).flatMap((file) => ((by) => by === null ? [] : [{ path: file, frozenBy: by, deleted: false, added: true }])(freeze(file))),
+  ];
+}
+
+/** A file of an old member of an append-only collection that changed, went away, or joined it. */
+export interface AppendOnlyViolation extends Membership {
+  path: string;
+  deleted: boolean;
+  added: boolean;
+}
+
+/**
+ * The commit append-only collections are compared with: where HEAD left the
+ * main branch, not its tip, which may have members this branch has not seen.
+ * There is no other revision to fall back to, since each gives a different
+ * answer. docs/LOCKS.MD "What counts as old".
+ */
+export function mainRevision(root: string, main: string | null): string {
+  const stop = (problem: string): never => fail("main_unavailable", `an append-only collection is compared with the main branch, and ${problem}`, { main });
+  if (main === null) return stop("espalier.config.yaml does not name it; add the revision that stands for it, such as `main: origin/main` under `lint`");
+  let commit: string;
+  try { commit = resolveRevision(root, main); } catch (cause) {
+    if (!(cause instanceof OperationalError)) throw cause;
+    return stop(`lint.main names ${main}, which is not a commit here; fetch it, in CI by checking out the full history (\`fetch-depth: 0\`), or correct the key`);
   }
-  const exists = (file: string): boolean => { try { lstatSync(path.join(root, file)); return true; } catch { return false; } };
-  const present = new Set(frozen.filter((entry) => exists(entry.path)).map((entry) => entry.path));
-  const isLink = (file: string): boolean => base.tree.get(file)!.mode === "120000";
-  const hashes = hashFiles(root, [...present].filter((file) => !isLink(file)));
-  const linked = readObjects(root, [...present].filter(isLink).map((file) => base.tree.get(file)!.object));
-  const violations: FrozenViolation[] = [];
-  for (const entry of frozen) {
-    const was = base.tree.get(entry.path)!;
-    let changed: boolean;
-    if (!present.has(entry.path)) changed = true;
-    else if (isLink(entry.path)) {
-      let target: string | null = null;
-      try { target = readlinkSync(path.join(root, entry.path)); } catch { /* no longer a link */ }
-      changed = target !== linked.get(was.object)!.toString("utf8");
-    } else changed = hashes.get(entry.path) !== was.object;
-    if (changed) violations.push({ path: entry.path, frozenBy: entry.by, deleted: !present.has(entry.path), added: false, appendable: entry.appendable });
-  }
-  const refuses = additions(base.repository.espalier, base.repository.visible.filter((file) => base.tree.has(file)));
-  for (const file of head.visible) {
-    if (base.tree.has(file)) continue;
-    const by = refuses(file);
-    if (by !== null) violations.push({ path: file, frozenBy: by, deleted: false, added: true, appendable: false });
-  }
-  return violations;
+  return mergeBase(root, commit)
+    ?? stop(`HEAD and ${main}, which lint.main names, have no commit in common here; if this clone is shallow, fetch the full history (\`fetch-depth: 0\` in CI, or git fetch --unshallow)`);
+}
+
+/**
+ * Every change to a member of an append-only collection that was on the main
+ * branch already, by the rules there. The widest member that is old decides what
+ * a file is reported as, since nothing smaller in it can be added. docs/LOCKS.MD "Append-only collections".
+ */
+export function appendOnlyViolations(main: Base, head: Pick<Repository, "visible">, root: string): AppendOnlyViolation[] {
+  const { espalier, visible } = main.repository;
+  const old = new Map(visible.filter((file) => main.tree.has(file)).map((file) => [file, memberships(espalier, file)] as const).filter(([, held]) => held.length > 0));
+  const members = new Set([...old.values()].flatMap((held) => held.map(({ member }) => member)));
+  return [
+    ...[...changedSince(main, [...old.keys()], root)].map(([file, { deleted }]) => ({ ...old.get(file)!.at(-1)!, path: file, deleted, added: false })),
+    ...head.visible.filter((file) => !main.tree.has(file)).flatMap((file) => {
+      const joined = memberships(espalier, file).findLast(({ member }) => members.has(member));
+      return joined === undefined ? [] : [{ ...joined, path: file, deleted: false, added: true }];
+    }),
+  ];
 }
 
 /**
@@ -393,8 +424,6 @@ function differs(before: Closure, after: Closure): string[] {
 /** "locked by src/core/ESPALIER.mjs", or "locked" when the module locks itself. */
 const lockedBy = (module: string, by: string | null): string => by === null || by === module ? "locked" : `locked by ${by}`;
 
-const isRule = (module: string): boolean => !/(^|\/)ESPALIER\.(mjs|MD)$/.test(module);
-const directoryOf = (module: string): string => module.includes("/") ? module.slice(0, module.lastIndexOf("/")) : "";
 
 /** Whether a loaded configuration sets `lint` itself, rather than taking a base's or the defaults. */
 const writesLint = ({ configPath }: Config): boolean =>
@@ -406,24 +435,20 @@ interface Own {
   modules: Map<string, string>;
   /** Its own setting for a module's path, whether or not it has the module. */
   setting(module: string): Setting;
-  /** Its own setting for the directory a module is in. */
-  directory(module: string): Setting;
   /** A module's file and what it imports, the project's addons included. */
   closure(module: string): Closure;
 }
 
 function ownOf({ config, espalier }: Side): Own {
-  const own = [espalier.layers.at(-1)!];
-  const directory = (module: string): Setting => settle(own, directorySpeakers(espalier, directoryOf(module)));
   const modules = new Map([...espalier.modules.values()].flatMap((record) =>
     (record.sources ?? []).filter((source) => source.local).map(({ file }): [string, string] => [record.path, file])));
   return {
-    modules, directory,
-    setting: (module) => ((record) => record === undefined ? directory(module) : settle(own, record.speakers))(espalier.modules.get(module)),
+    modules,
+    setting: (module) => ruleSetting(espalier, module),
     // Every rule receives the addons.
     closure: (module) => closure(config.root, [
       modules.get(module)!,
-      ...(isRule(module) && config.addons !== null ? [path.resolve(config.root, config.addons)] : []),
+      ...(!describesDirectory(module) && config.addons !== null ? [path.resolve(config.root, config.addons)] : []),
     ]),
   };
 }
@@ -439,18 +464,18 @@ export async function lockViolations(base: Side, head: Side): Promise<Array<Lock
   const before = ownOf(base);
   const after = ownOf(head);
 
-  // If the base revision had any locked module, guard `extends`, `root`,
-  // `addons` and `lint.bases` in `espalier.config.yaml` so a PR cannot drop or
-  // repoint layers, or change what later changes are checked against.
-  const baseLockHolders = [...new Set(
-    [...base.espalier.modules.values()]
-      .filter((entry) => entry.protection !== "open")
-      .map((entry) => entry.protectedBy ?? entry.path),
-  )].sort();
-  if (baseLockHolders.length > 0) {
-    const changedKeys: string[] = [];
-    if (base.config.extends !== head.config.extends) changedKeys.push("extends");
-    if (base.config.espalierRoot !== head.config.espalierRoot) changedKeys.push("root");
+  // `extends` and `root` hold a project to its base's shape, so where the
+  // revision extends a base a change to either is always reported. The other
+  // keys, and `extends` where there was none, are guarded while something is
+  // locked, so a change cannot alter what later ones are checked against. An
+  // append-only collection needs `lint.main` too. docs/LOCKS.MD "In a project
+  // with a base".
+  const baseLockHolders = [...statements(base.espalier)].filter(([, protection]) => protection !== "open").map(([module]) => module).sort();
+  const repointed = base.config.lint.main !== null && base.config.lint.main !== head.config.lint.main;
+  const shape = [...(base.config.extends !== head.config.extends ? ["extends"] : []), ...(base.config.espalierRoot !== head.config.espalierRoot ? ["root"] : [])];
+  const leaves = base.config.extends !== null && shape.length > 0;
+  if (baseLockHolders.length > 0 || leaves || (repointed && hasAppendOnly(base.espalier))) {
+    const changedKeys: string[] = [...(repointed ? ["lint.main"] : []), ...shape];
     if (base.config.addons !== head.config.addons) changedKeys.push("addons");
     // The bases module decides what later changes are judged against, so
     // under locks it is guarded like the keys above, its imports included.
@@ -470,30 +495,28 @@ export async function lockViolations(base: Side, head: Side): Promise<Array<Lock
         configFile,
         code: "locked_config_changed",
         lockedBy: baseLockHolders,
-        message: `${configFile} changes ${changedKeys.map((k) => `\`${k}\``).join(", ")} while the espalier has locks in force`,
+        message: `${configFile} changes ${changedKeys.map((k) => `\`${k}\``).join(", ")}${leaves
+          ? `, and so leaves the shape of its base, ${base.config.extends}; that needs approval whatever is locked`
+          : ` while the espalier has ${baseLockHolders.length > 0 ? "locks" : "append-only collections"} in force`}`,
       });
     }
   }
 
   // What is added is asked of the espalier at the base, by the classifier
-  // that limits an overlay under a base's lock, so the two cannot disagree.
+  // that says what a project may add to its bases, so the two cannot disagree.
   // docs/LOCKS.MD "Checking against a base revision".
-  const { root, nodes, steps, modules: known, layers } = base.espalier;
+  const { root, nodes, steps, modules: known } = base.espalier;
   const classify = classifier({ root, nodes, steps, entries: [...known.keys()] }, {
     docs: head.espalier.nodes,
     exported: new Map([...head.espalier.modules.values()].flatMap(({ path: module, exported }) => exported === undefined ? [] : [[module, exported] as const])),
   });
-  /** The base's setting for a module as this change places it, the module's own left out. */
-  const inherited = (module: string): Setting =>
-    settle([layers.at(-1)!], head.espalier.modules.get(module)!.speakers.filter((speaker) => speaker !== module));
-  /** The setting of a rule an added one takes names from. */
-  const ruleSetting = (rule: string): Setting =>
-    isRule(rule) ? before.setting(rule) : settle([layers.at(-1)!], directorySpeakers(base.espalier, directoryOf(rule)));
+  /** The base's setting for the directory a module is in. */
+  const inherited = (module: string): Setting => ((above) => above === null ? { protection: "open" as const, by: null } : before.setting(above))(moduleAbove(module));
   /** What a new module, or one that newly says it is an exception, takes from a locked rule; null when nothing. */
   const escapes = (module: string): { reason: string; by: Setting; rule: string } | null => {
     const addition = classify(module);
     if (addition.kind !== "against") return null;
-    const by = ruleSetting(addition.rule);
+    const by = before.setting(addition.rule);
     return by.protection === "open" ? null : { reason: addition.reason, by, rule: addition.rule };
   };
   const loosened = new Set<string>();
@@ -519,7 +542,7 @@ export async function lockViolations(base: Side, head: Side): Promise<Array<Lock
           : !existsSync(path.join(head.config.root, file))));
         for (const file of touched) importers.set(file, [...(importers.get(file) ?? []), { module, lockedBy: lock.by }]);
       } else if (head.espalier.modules.get(module)!.exported === null && known.get(module)?.exported !== null
-        || !isRule(module) && nodes.get(directoryOf(module))?.exception !== true && head.espalier.nodes.get(directoryOf(module))?.exception === true) {
+        || describesDirectory(module) && nodes.get(directoryOf(module))?.exception !== true && head.espalier.nodes.get(directoryOf(module))?.exception === true) {
         // An open member of a locked pattern may change, and not leave it.
         const escape = escapes(module);
         if (escape !== null) {
@@ -540,11 +563,13 @@ export async function lockViolations(base: Side, head: Side): Promise<Array<Lock
     } else {
       const lock = inherited(module);
       const addition = classify(module);
-      const says = head.espalier.layers.at(-1)!.protection.get(module);
+      const says = statements(head.espalier).get(module);
       const added = (why: string): string => `${module} is added in a place ${lockedBy("", lock.by)}, and ${why}`;
       const escape = escapes(module);
       if (addition.kind !== "free" && lock.protection !== "open") {
         violations.push({ module, code: "locked_directory_changed", lockedBy: lock.by, message: added(addition.reason) });
+      } else if (lock.protection === "frozen") {
+        violations.push({ module, code: "locked_directory_changed", lockedBy: lock.by, message: `${module} is added, and nothing joins what ${lock.by} freezes` });
       } else if (escape !== null) {
         violations.push({ module, code: "locked_directory_changed", lockedBy: escape.by.by, message: `${module} is added: ${escape.reason}, and ${escape.rule} is ${lockedBy(escape.rule, escape.by.by)}` });
       } else if (says !== undefined && stricter(lock.protection, says)) {

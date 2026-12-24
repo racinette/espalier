@@ -18,8 +18,9 @@ The contract is the advice. This page is the route to it.
 It opens with what an espalier is and how to agree on architectural changes,
 including placement and enforcement boundaries. It lists what is free in a
 locked place and what needs approval, and says that an open rule takes changes
-the task implies and proposals for open designs, and that frozen files stay as
-they are. See [LOCKS.MD](LOCKS.MD). It then introduces the three
+the task implies and proposals for open designs, that frozen files and the old
+members of append-only collections stay as they are, and what a project on a base
+may add. See [LOCKS.MD](LOCKS.MD). It then introduces the three
 kinds of rule: structural, per-file, and aggregate. How each kind is written in
 the tree comes after that. Four plain questions check that the sentence was
 filed under the right kind.

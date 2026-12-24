@@ -7,14 +7,14 @@ needs, by writing [`protection`](../../LOCKS.MD) into the espalier.
 ```bash
 espalier guard --close . \
   --open src/components/Checkout/ \
-  --open src/router.ts --open 'migrations/0003[ord=00]_users.sql' \
-  --open migrations/
+  --open src/router.ts --open migrations/
 ```
 
-The work may now build the checkout component, wire it into the router, edit
-one migration set and add migrations. Everything else is frozen: no existing
-file changes, no file appears or disappears elsewhere, and the rules need
-authorization to change.
+The work may now build the checkout component, wire it into the router and add
+migrations. Everything else is frozen: no existing file changes, no file appears or
+disappears elsewhere, and the rules need authorization to change. Where migrations
+are [append-only](../../LOCKS.MD#append-only-collections), the merged ones stay
+fixed inside the opening.
 
 ## Usage
 
@@ -49,9 +49,12 @@ Guard writes to the one module that speaks for exactly that set:
 | a file with a fixed name | `src/router.ts` | its rule module |
 | a file a pattern admits | `src/routes/orders.ts` | a new file declaration |
 | a group | `migrations/0003[ord=00]_users.sql` | its group declaration, new if need be |
-| a pattern | `src/routes/[route].ts` | the rule module, for every file it admits |
-| a pattern directory | `src/components/[component]/` | the contract's `ESPALIER.mjs`, for every directory it admits |
 | a directory a recursive directory reaches | `routes/markets/btc/` | a directory module at its own path, new if need be, without `instanceOf` |
+
+`--lock` also takes a pattern, `src/routes/[route].ts`, or a pattern directory,
+`src/components/[component]/`, and fixes its rule. `--close` and `--open` refuse one
+as `guard_invalid_target`, since a pattern is not one thing whose files could be
+[frozen](../../LOCKS.MD#frozen-files); the message names the directory that holds it.
 
 A repository path whose name holds brackets, such as `app/[slug]/`, names the
 module the rule tree declares it at, `app/'[slug]'/ESPALIER.mjs`, and a
@@ -70,8 +73,8 @@ as `routes/[segment]+/`, a directory the contract reaches is guarded through a
 directory module at its own path, written without `instanceOf`, with each
 bracketed name on the way in quotes. Nothing is written for the directories on
 the way, so opening `routes/markets/btc/` does not make `markets/` a required
-endpoint, and the module declares no instance. Such a module speaks before the
-contract's for the files beneath it; see
+endpoint, and the module declares no instance. Such a module speaks for the files
+beneath it; see
 [LOCKS.MD](../../LOCKS.MD#beneath-a-recursive-directory). A file there is
 guarded only in a [declared instance](../../INSTANCES.MD#declaring-an-instance-at-depth),
 where its module restates the contract's file; a file, or a directory inside
@@ -86,8 +89,8 @@ its real path without `instanceOf`, and so is a level beneath it, such as
 `app/dashboard/@a/x/`; the module speaks for every file beneath that real
 directory. Another directory inside the slot, such as `app/dashboard/@a/_lib/`
 under `_[private]/`, lies inside the slot's undeclared level and is refused.
-The contract's rules and directory module are named as the rule tree writes
-them, such as `routes/[segment]+/route.ts`.
+With `--lock`, the contract's rules and directory module are named as the rule tree
+writes them, such as `routes/[segment]+/route.ts`.
 
 A target under a directory the espalier admits only through a contract, such
 as `src/features/checkout/api.ts` under `src/features/[feature]/`, needs that
@@ -101,11 +104,11 @@ only that directory's files. See
 [INSTANCES.MD](../../INSTANCES.MD#in-a-named-instance).
 
 `--close` writes `protection = "frozen"`, and `--lock` and `--open` write
-`"locked"`. `--open` takes a file, a directory, a pattern or a group, and a
+`"locked"`. `--open` takes a file, a directory or a group, and a
 file that does not exist yet, so a guard can admit one new file without opening
-its directory. Opening a directory leaves the `"frozen"` a pattern in it says
+its directory. Opening a directory leaves the `appendOnly` of a pattern in it
 standing: `--open migrations/` lets new migrations come and keeps old ones
-fixed. Opening a pattern or a directory lets files join it as well as change,
+fixed. Opening a directory lets files join it as well as change,
 so a work that must not add files opens the files by name.
 
 A declared directory or file is required by default, so a component the guard
@@ -114,19 +117,15 @@ guard doubles as the list of what the work must deliver.
 
 ## What it writes
 
-Closing a directory or a pattern covers everything beneath it, its members
-included, so a module there that says something looser has that export taken
+Closing a directory covers everything beneath it, so a module there that says something looser has that export taken
 away; otherwise the closed set would not be closed. An equal or stricter one
 stays, so locking what a freeze already covers writes nothing, and a guard with
 nothing to write says so.
 
 In a project that [extends](../../CONFIG.MD#extends) a base, guard writes only
-to the project's own rule tree, and a looser setting in a base needs nothing:
-each layer answers for itself, so the project's own holds there already.
-`--open` on what the base freezes is refused as `guard_invalid_target`, naming
-the target and the module that freezes it, because that is the base's to
-decide. The guard holds no module of the base itself, whose changes [are not
-the project's to report](../../LOCKS.MD#with-extends).
+to the project's own rule tree, whose settings are the only ones that count there.
+The guard holds no module of the base itself, whose changes [are not
+the project's to report](../../LOCKS.MD#in-a-project-with-a-base).
 
 A guard never deletes what an author wrote. A statement it changes is commented
 out line by line and its replacement is fenced:
@@ -151,8 +150,7 @@ is written, and one that would not come back byte for byte is refused as
 Everything is planned and checked before the first write. The written espalier
 is then compiled, and a guard that would leave it unable to compile is taken
 back and reported as `guard_invalid`. `--dry-run` stops before writing, so it
-plans and checks the targets but does not compile the result, nor learn what
-an extended base keeps closed. Guard never
+plans and checks the targets but does not compile the result. Guard never
 touches git.
 
 ## One guard at a time

@@ -87,8 +87,9 @@ place is a list that stops matching the modules.
     ├─ linter.ts             contextual typing helpers for rule linters
     │                        (instance of [module].ts)
     │
-    ├─ locks.ts              checking a change against a base revision's locks
-    │                        and frozen files (instance of [module].ts)
+    ├─ locks.ts              checking a change against the locks, frozen files
+    │                        and append-only collections of a base revision
+    │                        (instance of [module].ts)
     │
     ├─ match.ts              ownership, requiredness, and the deepest recognized
     │                        node (instance of [module].ts)
@@ -235,8 +236,9 @@ command reads, and refuses anything ambiguous before a repository file is
 walked. `docs/MATCHING.MD` "Node kinds", "Classification" and "Ambiguity is
 rejected" say what it accepts; `docs/INSTANCES.MD` says what instances and
 declared groups compose into. Its passes are ordered. Every `ESPALIER.mjs` of
-a layer is read before any rule module of it, and what an overlay adds under a
-base's lock passes `layers.ts` before the next layer is read. Quoted text in a name is literal, so every reading
+a layer is read before any rule module of it, and what an overlay adds passes
+`layers.ts` before the next layer is read. Whether the topmost espalier is a
+project or a layer is its caller's to say. Quoted text in a name is literal, so every reading
 of a name as text goes through the parser's quote mask. Groups attach before
 instances are cloned, so an inherited contract carries them, and sibling
 ambiguity is checked only on the materialized tree. Function-valued
@@ -358,9 +360,10 @@ both use it.
 
 ### `git.ts` — reading a base revision from git
 
-The one module that runs git, and only for `lint --base`: the repository
-walk stays a pure function of the working tree, and nothing else may import
-this. Every git failure becomes `base_unreadable` through `fail`, never a
+The one module that runs git, for `lint --base`, and for the branch
+`migrate` suggests as `lint.main`: the repository walk stays a pure function
+of the working tree, and nothing else may import this. A branch that cannot be told
+is null, since `migrate` only suggests one. Every other git failure becomes `base_unreadable` through `fail`, never a
 silent empty answer, because a check that quietly read nothing would pass.
 Working-tree content is hashed by git itself, with the repository's filters,
 so a line-ending conversion is never reported as an edit.
@@ -440,13 +443,15 @@ running package is `version.ts`'s.
 Answers one question about an espalier and a module added to it: whether every
 rule there still holds as before, the module is a rule of its own, or it takes
 something away from a rule. `classifier` is the only place that decides it, so
-what a base's lock refuses and what a project's own lock asks approval for
+what a project may add to its base and what its own lock asks approval for
 cannot drift apart. The espalier's compiled tree answers what would own a path,
 through `match.ts`'s `selectChild`, so this agrees with ownership without
 matching again. Which names are members of which pattern is not decided here:
 `compile.ts` makes a name an instance where instances are composed, and refuses
 a wrong one, declared or not. `checkOverlay` turns the answers into refusals
-for an espalier that extends another.
+for an espalier that extends another: a rule of its own is a layer's to add and
+not a project's, and taking something from a base's rule is neither's. No
+`protection` is read for it.
 
 ### `lint.ts` — the lint command
 
@@ -472,7 +477,7 @@ Exports identity helpers and the context types they apply.
 Plain lint functions remain valid; typing helpers must not introduce a second
 runtime protocol.
 
-### `locks.ts` — checking a change against a base revision's locks and frozen files
+### `locks.ts` — checking a change against the locks, frozen files and append-only collections of a base revision
 
 Judges a change against a base revision: the espalier by the locks in force
 there, so a change cannot unlock what it edits, and the files by what was
@@ -483,7 +488,11 @@ everywhere else; nothing here re-derives them. Of an espalier that extends anoth
 only the project's own layer is compared, by the project's own locks, never the
 merged tree: an edit to a base is its developer's, whichever way `extends`
 reaches it, and is not a project's to report. The revision is still read with
-its bases, whose freezes hold the project's files. Files on both sides
+its bases, since their rules say which files its modules govern and which
+collections are append-only. An append-only collection is compared with the
+commit where the branch left `lint.main`, never with that branch's tip, which
+may hold members this one has not seen, and never with the revision `--base`
+names. Files on both sides
 are classified by the base revision's espalier, since that is what a change is
 judged by. A module is compared together with every
 repository file it imports, read with `es-module-lexer`, never with patterns
@@ -504,7 +513,9 @@ only place a child is chosen. It never backtracks to a broader sibling and
 raises no failures. Ambiguity was compile's to reject, and a path that does not
 resolve comes back as a `Recognition`, not an error. `structuralChecks` is
 the one list of the checks a file answers to, inherited ones included. Each
-check gets only the captures its own declaration names.
+check gets only the captures its own declaration names. Which freeze holds a
+file and which append-only member it belongs to are answered here too, as they
+follow the same walk: `docs/LOCKS.MD`.
 
 ### `migrate.ts` — the migrate command
 
@@ -582,12 +593,13 @@ with a capture.
 
 ### `protection.ts` — which `protection` applies to a module, a directory or a file
 
-Holds the one order in which modules speak for a place, and the one answer read
-from it: `settle` for the setting, `refusesFile` for whether a file may be
-added. The rule side reads the order along authored paths, here; the file side
-reads it along repository paths, in `match.ts`, which resolves them, and both
-hand it to the same two functions. Layers are never merged first: each answers
-by its own statements and the strictest answer holds. Specified in
+Holds the one order in which modules speak for a place: a module itself, then
+each directory above it. A pattern never speaks for its members, and a statement
+on a wildcard is about its rule and never about a file. Only the espalier a
+command runs on is asked: a base's statements guard the base's own source, so
+nothing here may read another layer's. The rule side reads the order along
+authored paths, here; the file side reads it along repository paths, in
+`match.ts`, which resolves them. Specified in
 `docs/LOCKS.MD`, with the reasons in `design/PROTECTION.MD`.
 
 ### `render.ts` — turning the espalier into documentation
@@ -618,7 +630,9 @@ Author text is never the exception.
 ### `repository.ts` — what lint and explain both work from
 
 Joins the config, the walk and the compiled espalier into one object: the
-visible set, what excluded everything else, and who owns each path. It also
+visible set, what excluded everything else, and who owns each path. A layer
+checked by its rules alone is opened without reading a file, since the ignore
+file it names is its projects'. It also
 answers whether an espalier is nested, by asking the enclosing espalier's walk
 about the one path down to it with the same rules and loaders `openConfig`
 uses, never by walking that espalier's whole tree. A config the espalier above
@@ -629,7 +643,7 @@ think about twice.
 
 ### `rulesMap.ts` — the map of which rules may change, and the guide that carries it
 
-Two things: the map, drawn from the settled `protection` of the project's own layer
+Two things: the map, drawn from the project's own `protection`
 and from which layers hold a place, and the text of the guide at the espalier's
 root with that map in it. `init`, `migrate` and `build` all take the guide's text
 from here, so none of them undoes what another wrote. Nothing here writes a file.
@@ -678,11 +692,11 @@ Holds the one table from the exports `protection` replaced to what they say now,
 and what counted as an exception without saying so. `compile.ts` hands it each
 module it reads when asked to, and takes the translated settings back; so
 `lint --base`, which reads a revision this way, and `migrate`, which rewrites
-modules by what was found, follow the same table. A layer is judged by itself,
-since a base may be upgraded before or after the project that extends it.
-A setting is translated along the order `protection.ts` gives today. The order
-locks had before is kept here too, only so that `migrate` can say where the two
-differ. Rewriting source text is `migrate.ts`'s, never
+modules by what was found, follow the same table. Each layer is judged and
+translated by itself, since a base may be upgraded before or after the project
+that extends it. A freeze on a pattern becomes `appendOnly`. The lock that
+covered a module before is answered here too, only so that `migrate` can say
+what a project loses. Rewriting source text is `migrate.ts`'s, never
 done here. Specified in `docs/cli/migrate/README.MD` "`protection`".
 
 ### `version.ts` — the running package version

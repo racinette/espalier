@@ -18,7 +18,7 @@ import {
   type GeneratedArtifact,
 } from "./artifacts.js";
 import { fail, OperationalError } from "./errors.js";
-import { directorySpeakers, settle } from "./protection.js";
+import { directoryModule, ruleSetting } from "./protection.js";
 import { IGNORE_FILENAME, type Config } from "./config.js";
 import { collectCandidates, PROVENANCE } from "./files.js";
 import { ignores, type IgnoreRule } from "./ignore.js";
@@ -100,7 +100,7 @@ export async function build(options: BuildOptions, reporter: Reporter): Promise<
     // run that writes nothing still names all of what is wrong.
     return await eachChild(
       where.config.root,
-      where.children,
+      where.children.filter((child) => !where.layers.includes(child)),
       into,
       async (childRoot, childReporter) =>
         await collect(await open(undefined, childRoot), childReporter),
@@ -228,7 +228,7 @@ function generatedReason(repository: Repository, point: Placement): string {
   if (point.doc === null || point.doc.implicit === true) {
     return `${fixed} Create [\`${filename}\`](${href}) to add persistent guidance to this document.`;
   }
-  const locked = settle([repository.espalier.layers.at(-1)!], directorySpeakers(repository.espalier, point.at)).protection !== "open";
+  const locked = ruleSetting(repository.espalier, directoryModule(point.at)).protection !== "open";
   return `${fixed} Modify [\`${filename}\`](${href}) to change this document's persistent guidance${locked ? "; it is locked, so that needs approval" : ""}.`;
 }
 
@@ -297,7 +297,7 @@ function outsideAt(
  * own when it was written, and writing the guide would remove what shows that,
  * so such a build is refused. docs/cli/build/README.MD "The rules map".
  */
-async function planGuide({ config, espalier, children }: Repository): Promise<Plan["guide"]> {
+async function planGuide({ config, espalier, children, layers }: Repository): Promise<Plan["guide"]> {
   const at = guidePath(config);
   if (at === null) return null;
   const found = read(path.join(config.root, at));
@@ -307,7 +307,7 @@ async function planGuide({ config, espalier, children }: Repository): Promise<Pl
       fail("not_migrated", `${at} is from a release in which a name beside a pattern was a rule of its own, and ${silent.join(", ")} ${silent.length === 1 ? "is one that does" : "are ones that do"} not say so; run espalier migrate first, which writes instanceOf = null there`, { modules: silent });
     }
   }
-  return { path: at, contents: guideWith(rulesMap(espalier, config.espalierRoot, children), found, at), found };
+  return { path: at, contents: guideWith(rulesMap(espalier, config.espalierRoot, children.filter((child) => !layers.includes(child))), found, at), found };
 }
 
 /** The project's own names that were rules of their own beside a pattern, read as an older release read them. */

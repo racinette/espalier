@@ -12,8 +12,8 @@ import os from "node:os";
 import path from "node:path";
 import { check } from "../src/api.js";
 import { OperationalError } from "../src/errors.js";
-import { fileSetting, isOwnership } from "../src/match.js";
-import { settle, refusesFile, type Protection } from "../src/protection.js";
+import { fileSetting, isOwnership, memberships } from "../src/match.js";
+import type { Protection } from "../src/protection.js";
 import { open, type Repository } from "../src/repository.js";
 
 type Files = Record<string, string>;
@@ -57,21 +57,23 @@ async function refused(code: string, modules: Files, message: RegExp): Promise<v
 
 // --- Which setting applies -----------------------------------------------
 
-test("the most specific statement decides, in one order for a rule and its files", async () => {
+test("a module's own statement decides, and then the nearest directory's: a contract does not speak for its members", async () => {
   // Nearest first. Each is taken away in turn, and the next one answers.
   const order: Array<[module: string, protection: Protection]> = [
-    ["src/features/billing/api.ts.mjs", "open"],
-    ["src/features/[feature]/api.ts.mjs", "locked"],
-    ["src/features/billing/ESPALIER.mjs", "frozen"],
-    ["src/features/[feature]/ESPALIER.mjs", "open"],
+    ["src/features/billing/api.ts.mjs", "frozen"],
+    ["src/features/billing/ESPALIER.mjs", "locked"],
     ["src/features/ESPALIER.mjs", "frozen"],
     ["src/ESPALIER.mjs", "open"],
     ["ESPALIER.mjs", "locked"],
   ];
-  const modules: Files = Object.fromEntries(order.map(([module, protection]) => [module, set(protection)]));
+  const modules: Files = {
+    ...Object.fromEntries(order.map(([module, protection]) => [module, set(protection)])),
+    // The contract and its rule, which say something else throughout.
+    "src/features/[feature]/ESPALIER.mjs": set("open"), "src/features/[feature]/api.ts.mjs": set("locked"),
+  };
+  const file = "src/features/billing/api.ts";
   const answers = async (expected: { protection: Protection; by: string | null }): Promise<void> => {
-    await repository(modules, { "src/features/billing/api.ts": "" }, ({ espalier, resolve }) => {
-      const file = "src/features/billing/api.ts";
+    await repository(modules, { [file]: "" }, ({ espalier, resolve }) => {
       const owner = resolve(file);
       assert.ok(isOwnership(owner));
       assert.deepEqual(fileSetting(espalier, file, owner), expected);
@@ -86,18 +88,89 @@ test("the most specific statement decides, in one order for a rule and its files
   await answers({ protection: "open", by: null });
 });
 
-test("a member's note and a group's declaration follow their contract before their directory", async () => {
+test("a declared group speaks for its files, between a file's own module and its directory", async () => {
   await repository({
-    "sql/ESPALIER.mjs": set("open"),
+    "sql/ESPALIER.mjs": set("frozen"),
     "sql/[num=0000]_[name].sql.mjs": `${set("locked")}export const groups = { step: { by: ["num"] } };\n`,
-    "sql/0001_[name].sql.mjs": 'export const instanceOf = "[num=0000]_[name].sql.mjs";\n',
+    "sql/0001_[name].sql.mjs": `${set("open")}export const instanceOf = "[num=0000]_[name].sql.mjs";\n`,
+    "sql/0001_a.sql.mjs": set("frozen"),
     "sql/0002_users.sql.mjs": INERT,
-    "sql/other.sql.mjs": INERT,
-  }, { "sql/0001_a.sql": "", "sql/0002_users.sql": "", "sql/other.sql": "" }, ({ espalier }) => {
-    const setting = (module: string) => { const found = espalier.modules.get(module)!; return [found.protection, found.protectedBy]; };
-    assert.deepEqual(setting("sql/0001_[name].sql.mjs"), ["locked", "sql/[num=0000]_[name].sql.mjs"]);
-    assert.deepEqual(setting("sql/0002_users.sql.mjs"), ["locked", "sql/[num=0000]_[name].sql.mjs"]);
-    assert.deepEqual(setting("sql/other.sql.mjs"), ["open", "sql/ESPALIER.mjs"]);
+  }, { "sql/0001_a.sql": "", "sql/0001_b.sql": "", "sql/0002_users.sql": "" }, ({ espalier, resolve }) => {
+    const rule = (module: string) => { const found = espalier.modules.get(module)!; return [found.protection, found.protectedBy]; };
+    const file = (at: string) => { const { protection, by } = fileSetting(espalier, at, resolve(at)); return [protection, by]; };
+    // The pattern's lock is about the pattern's own module.
+    assert.deepEqual(rule("sql/0002_users.sql.mjs"), ["frozen", "sql/ESPALIER.mjs"]);
+    assert.deepEqual(file("sql/0001_a.sql"), ["frozen", "sql/0001_a.sql.mjs"]);
+    assert.deepEqual(file("sql/0001_b.sql"), ["open", "sql/0001_[name].sql.mjs"]);
+    assert.deepEqual(file("sql/0002_users.sql"), ["frozen", "sql/ESPALIER.mjs"]);
+  });
+});
+
+test("frozen is refused wherever it is about a pattern, naming appendOnly", async () => {
+  const groups = 'export const groups = { step: { by: ["num"], protection: "frozen" } };\n';
+  const cases: Files[] = [
+    { "src/[name].ts.mjs": set("frozen") },
+    { "src/[feature]/ESPALIER.mjs": set("frozen"), "src/[feature]/a.ts.mjs": INERT },
+    { "src/[segment]+/ESPALIER.mjs": set("frozen"), "src/[segment]+/a.ts.mjs": INERT },
+    { "src/[segment]+/[name].ts.mjs": set("frozen") },
+    // One for each member, so it is no single thing either.
+    { "src/[feature]/generated/ESPALIER.mjs": set("frozen"), "src/[feature]/generated/[name].ts.mjs": INERT },
+    { "src/[feature]/index.ts.mjs": set("frozen") },
+    { "src/[feature]/[num=0]_[name].ts.mjs": 'export const groups = { step: { by: ["num"] } };\n', "src/[feature]/1_[name].ts.mjs": `${set("frozen")}export const instanceOf = "[num=0]_[name].ts.mjs";\n` },
+  ];
+  for (const modules of cases) {
+    const code = Object.keys(modules)[0]!.endsWith("/ESPALIER.mjs") ? "malformed_node_description" : "module_invalid_export";
+    await refused(code, modules, /appendOnly/);
+  }
+  await refused("module_invalid_export", { "src/[num=0]_[name].ts.mjs": groups }, /appendOnly/);
+  // On one member, one directory in it or one group it is a thing.
+  for (const own of [{ "src/pay/ESPALIER.mjs": set("frozen") }, { "src/pay/generated/ESPALIER.mjs": set("frozen") }] as Files[]) {
+    await lints([], { "src/[feature]/generated/[name].ts.mjs": INERT, ...own }, { "src/pay/generated/a.ts": "" });
+  }
+  await lints([], { "src/[num=0]_[name].ts.mjs": 'export const groups = { step: { by: ["num"] } };\n', "src/1_[name].ts.mjs": `${set("frozen")}export const instanceOf = "[num=0]_[name].ts.mjs";\n` }, { "src/1_a.ts": "" });
+});
+
+// --- Collections that only grow ------------------------------------------
+
+const GROWS = "export const appendOnly = true;\n";
+
+test("appendOnly makes a member of each file, each directory or each group, by where it stands", async () => {
+  await repository({
+    "docs/[name].md.mjs": GROWS,
+    "sql/[id]/ESPALIER.mjs": GROWS, "sql/[id]/up.sql.mjs": INERT, "sql/[id]/data/[part].csv.mjs": INERT,
+    "steps/[num=0]_[name].sql.mjs": `export const groups = { step: { by: ["num"], appendOnly: true }, all: { by: ["name"] } };\n`,
+    "app/[segment]+/[name].log.mjs": GROWS,
+    "src/[name].ts.mjs": INERT,
+  }, {
+    "docs/a.md": "", "sql/one/up.sql": "", "sql/one/data/x.csv": "", "steps/1_a.sql": "", "app/x/y/z.log": "", "src/a.ts": "",
+  }, ({ espalier }) => {
+    const member = (file: string) => memberships(espalier, file).map((found) => [found.unit, found.member, found.by]);
+    assert.deepEqual(member("docs/a.md"), [["file", "docs/a.md", "docs/[name].md.mjs"]]);
+    assert.deepEqual(member("sql/one/up.sql"), [["directory", "sql/one/", "sql/[id]/ESPALIER.mjs"]]);
+    assert.deepEqual(member("sql/one/data/x.csv"), [["directory", "sql/one/", "sql/[id]/ESPALIER.mjs"]]);
+    assert.deepEqual(member("app/x/y/z.log"), [["file", "app/x/y/z.log", "app/[segment]+/[name].log.mjs"]]);
+    const [step, ...rest] = member("steps/1_a.sql");
+    assert.deepEqual([step?.[0], step?.[2], rest.length], ["group", "steps/[num=0]_[name].sql.mjs", 0]);
+    assert.deepEqual(member("src/a.ts"), []);
+  });
+});
+
+test("appendOnly is refused where no collection stands, and where its members lie inside one another", async () => {
+  await refused("module_invalid_export", { "src/a.ts.mjs": GROWS }, /frozen/);
+  await refused("malformed_node_description", { "src/ESPALIER.mjs": GROWS, "src/a.ts.mjs": INERT }, /frozen/);
+  await refused("malformed_node_description", { "src/[segment]+/ESPALIER.mjs": GROWS, "src/[segment]+/a.ts.mjs": INERT }, /inside one another/);
+  await refused("malformed_node_description", { "src/[segment](0..)/ESPALIER.mjs": GROWS, "src/[segment](0..)/a.ts.mjs": INERT }, /inside one another/);
+  await refused("module_invalid_export", { "src/[name].ts.mjs": 'export const appendOnly = "yes";\n' }, /boolean/);
+});
+
+test("a member cannot take itself out of an append-only collection", async () => {
+  const lift = "export const appendOnly = false;\n";
+  await refused("invalid_instance", { "src/[name].ts.mjs": GROWS, "src/a.ts.mjs": lift }, /appendOnly/);
+  await refused("invalid_instance", { "src/[feature]/ESPALIER.mjs": GROWS, "src/[feature]/a.ts.mjs": INERT, "src/pay/ESPALIER.mjs": lift }, /appendOnly/);
+  await refused("invalid_instance", { "src/[feature]/[name].ts.mjs": GROWS, "src/pay/[name].ts.mjs": lift }, /appendOnly/);
+  // One instance may make its own collection append-only.
+  await repository({ "src/[feature]/[name].ts.mjs": INERT, "src/pay/[name].ts.mjs": GROWS }, { "src/pay/a.ts": "", "src/cart/a.ts": "" }, ({ espalier }) => {
+    assert.deepEqual(["src/pay/a.ts", "src/cart/a.ts"].map((file) => memberships(espalier, file).length), [1, 0]);
   });
 });
 
@@ -120,23 +193,6 @@ test("groups that could share a file may state the same protection", async () =>
   const files = { "src/1_a.ts": "", "src/2_users.ts": "" };
   await lints([], modules(set("frozen")), files);
   await refused("conflicting_protection", modules(set("locked")), /1_\[b\]\.ts/);
-});
-
-test("each layer answers alone and the strictest answer holds", () => {
-  const layer = (statements: Record<string, Protection>) => ({ protection: new Map(Object.entries(statements)) });
-  assert.deepEqual(settle([layer({ a: "open", b: "frozen" }), layer({ b: "locked" })], ["a", "b"]), { protection: "locked", by: "b" });
-  assert.deepEqual(settle([layer({ b: "locked" }), layer({ a: "open" })], ["a", "b"]), { protection: "locked", by: "b" });
-  assert.deepEqual(settle([layer({})], ["a", "b"]), { protection: "open", by: null });
-});
-
-test("a frozen statement refuses a file when its thing had some, and passes to the next when it had none", () => {
-  const layer = { protection: new Map<string, Protection>([["pattern", "frozen"], ["inner", "frozen"], ["outer", "frozen"], ["reopened", "open"]]) };
-  const speaker = (module: string, occupied: boolean) => ({ module, occupied: () => occupied });
-  const pattern = speaker("pattern", false);
-  assert.equal(refusesFile([layer], [pattern]), null);
-  assert.equal(refusesFile([layer], [pattern, speaker("inner", true), speaker("outer", true)]), "inner");
-  assert.equal(refusesFile([layer], [pattern, speaker("inner", false), speaker("outer", true)]), "outer");
-  assert.equal(refusesFile([layer], [pattern, speaker("reopened", true), speaker("outer", true)]), null);
 });
 
 // --- A rule applies to everything it matches -----------------------------

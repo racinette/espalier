@@ -86,11 +86,15 @@ Choosing whether an obligation is per-file or aggregate is
 change in the working tree to what [`protection`](../../LOCKS.MD) covered there:
 `locked_module_changed`, `locked_directory_changed`, `locked_config_changed`,
 `untraceable_import` and `frozen_file_changed`, each with the revision that
-showed it as `metadata.base`. Adding a member of a pattern, with a note of its
+showed it as `metadata.base`. In the same run it compares [append-only
+collections](../../LOCKS.MD#append-only-collections) with the main branch, which
+[`lint.main`](../../CONFIG.MD#lintmain) names, and reports a change to a merged member
+as `append_only_changed`. Adding a member of a pattern, with a note of its
 own, is not reported. A locked module is compared together with every repository
 file it imports, and a changed file several locked modules import is reported
 once, on that file. In a project that [extends](../../CONFIG.MD#extends) a
-base, only the project's own files are covered; see [In a project with a
+base, only the project's own files and rules are covered, by its own settings, and a
+change to `extends` or `root` is always reported; see [In a project with a
 base](../../LOCKS.MD#in-a-project-with-a-base).
 
 `--base` takes one revision, and is refused when given twice. A project that

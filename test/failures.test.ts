@@ -995,26 +995,26 @@ export async function lint(context) {
     config: "extends: ./espalier.config.yaml\n",
   },
   {
-    what: "overlay adding a module inside a locked base directory",
-    code: "locked_base_directory",
+    what: "a project adding a name its base does not admit",
+    code: "outside_base",
     config: "extends: ./base\n",
     files: {
       "base/espalier.config.yaml": "root: espalier\nignoreFiles: []\nskip: []\n",
-      "base/espalier/ESPALIER.mjs": 'export const protection = "locked";\n',
+      "base/espalier/main.ts.mjs": INERT,
       ".espalierignore": "base/\n",
     },
     espalier: { "extra.ts.mjs": INERT },
   },
   {
-    what: "overlay loosening the protection a base gives",
+    what: "an overlay lifting a base's appendOnly",
     code: "layer_weakens_base",
     config: "extends: ./base\n",
     files: {
       "base/espalier.config.yaml": "root: espalier\nignoreFiles: []\nskip: []\n",
-      "base/espalier/ESPALIER.mjs": 'export const protection = "locked";\n',
+      "base/espalier/[name].ts.mjs": "export const appendOnly = true;\n",
       ".espalierignore": "base/\n",
     },
-    espalier: { "ESPALIER.mjs": 'export const protection = "open";\n' },
+    espalier: { "[name].ts.mjs": "export const appendOnly = false;\n" },
   },
   {
     what: "two layered addons returning the same key",

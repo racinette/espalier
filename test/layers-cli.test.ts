@@ -165,7 +165,7 @@ test("espalier create uses base and overridden templates and points undeclared h
   });
 });
 
-test("espalier guard writes local tightening overlays only, refuses opening base-frozen files, and unguard cleans up", () => {
+test("espalier guard writes into the project alone, a base's own freeze stops nothing, and unguard cleans up", () => {
   withTemp((dir) => {
     setupFramework(dir);
     writeFiles(dir, {
@@ -178,17 +178,13 @@ test("espalier guard writes local tightening overlays only, refuses opening base
 
     const baseRootBefore = readFileSync(path.join(dir, "node_modules/@scope/fw/espalier/ESPALIER.mjs"), "utf8");
 
-    // Attempting to open a file frozen by the base layer fails and rolls back
-    const badGuard = run(dir, ["guard", "--open", "src/app/frozen.ts", "--no-build"]);
-    assert.equal(badGuard.status, 2);
-    assert.match(badGuard.stderr + badGuard.stdout, /src\/app\/frozen\.ts: --open cannot open it, .*the base decides .*\(guard_invalid_target\)/s);
-    assert.equal(existsSync(path.join(dir, "espalier/src/app/frozen.ts.mjs")), false);
-
-    // Guard closing root & opening local Billing succeeds, writing only locally
-    const guarded = run(dir, ["guard", "--close", ".", "--open", "src/features/Billing/", "--no-build"]);
+    // The base freezes its own frozen.ts, which is nothing to the project's.
+    const guarded = run(dir, ["guard", "--close", ".", "--open", "src/features/Billing/", "--open", "src/app/frozen.ts", "--no-build"]);
     assert.equal(guarded.status, 0, guarded.stdout + guarded.stderr);
     assert.equal(readFileSync(path.join(dir, "node_modules/@scope/fw/espalier/ESPALIER.mjs"), "utf8"), baseRootBefore);
     assert.equal(existsSync(path.join(dir, "espalier/ESPALIER.mjs")), true);
+
+    assert.equal(existsSync(path.join(dir, "espalier/src/app/frozen.ts.mjs")), true);
 
     // Unguard cleanly removes local guard overlay and restores Billing
     const unguarded = run(dir, ["unguard", "--no-build"]);

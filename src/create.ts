@@ -11,7 +11,8 @@ import path from "node:path";
 import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
 import { OperationalError, fail } from "./errors.js";
 import {
-  additions,
+  fileSetting,
+  resolve,
   isDirectoryOwnership,
   isOwnership,
   recursiveStep,
@@ -373,16 +374,14 @@ function parseTemplateOptions(
 
 /**
  * Warns about each new file that a freeze refuses, once per module that
- * refuses some: it joins a frozen directory or declared group that has files
- * already. `create` has no base, so it cannot tell a freeze in force there
- * from one this change adds, and warns rather than refuses.
+ * refuses some. `create` has no base, so it cannot tell a freeze in force
+ * there from one this change adds, and warns rather than refuses.
  */
 function warnFrozen(repository: Repository, files: string[], reporter: Reporter): void {
-  const refuses = additions(repository.espalier, repository.visible.filter((file) => !files.includes(file)));
   const joined = new Map<string, string[]>();
   for (const file of files) {
-    const by = refuses(file);
-    if (by !== null) joined.set(by, [...joined.get(by) ?? [], file]);
+    const { protection, by } = fileSetting(repository.espalier, file, resolve(repository.espalier, file));
+    if (protection === "frozen") joined.set(by!, [...joined.get(by!) ?? [], file]);
   }
   for (const [by, members] of joined) {
     const named = members.map((file) => `\`${file}\``).join(", ");

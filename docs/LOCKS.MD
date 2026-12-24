@@ -1,24 +1,34 @@
-# Locked and frozen rules
+# Protection, append-only collections, and the shape a base gives
 
-How an espalier says what is finished, what an agent may do there without
-asking, and how a project checks a change against it.
+What does not change in an espalier's repository, what an agent may do there
+without asking, and how a change is checked.
 
-Two sentences carry the whole model:
+Four sentences carry the whole model:
 
 1. A rule applies to everything it matches, unless a narrower pattern takes it
    or an exception says that it is one.
-2. `protection` says what is finished: nothing, the rules, or the rules and
-   their files.
+2. A project that extends a base follows the base's tree, and nothing outside
+   that tree exists in it.
+3. `protection` says what does not change in this repository without approval:
+   nothing, the rules, or the rules and their files.
+4. `appendOnly` says that a collection grows: new members may come, and old ones
+   do not change.
+
+The second is the subject of [CONFIG.MD](CONFIG.MD#building-on-a-base), and the
+others of this page.
 
 ```js
 // espalier/ESPALIER.mjs: the architecture is settled
 export const protection = "locked";
 
-// espalier/migrations/[number=0000]_[name].sql.mjs: a merged migration never changes
+// espalier/LICENSE.mjs: the file is finished
 export const protection = "frozen";
 
 // espalier/src/experiments/ESPALIER.mjs: still being designed
 export const protection = "open";
+
+// espalier/migrations/[number=0000]_[name].sql.mjs: a merged migration never changes
+export const appendOnly = true;
 ```
 
 In that project an agent writes code, creates `src/features/billing/` under
@@ -28,11 +38,11 @@ folder no rule knows, or touches a migration that is already merged.
 
 ## The three values
 
-| | Change a rule | Change a merged file | Add a member and its first note |
+| | Change a rule | Change a file | Add a member and its first note |
 |---|---|---|---|
 | `"open"`, the default | free | free | free |
 | `"locked"` | approval | free | free |
-| `"frozen"` | approval | approval | free under a frozen pattern; in a frozen directory or group the new file needs approval |
+| `"frozen"` | approval | approval | approval |
 
 Each value is stricter than the one before it. "Rule" is everything a module
 exports, its guidance and description included. "Approval" is a failing
@@ -41,11 +51,11 @@ through in its own way: espalier cannot tell from a diff who agreed to it.
 
 Any module of the espalier may export `protection`: a directory's
 `ESPALIER.mjs`, a rule, a constraint, an instance, a named level, or a group
-declaration. A constraint owns no files, so it takes no `"frozen"`. Any other
-value is `module_invalid_export` in a rule module and
-`malformed_node_description` in a directory module. A grouping takes none: it
-holds every file of its rule, so set `protection` on the rule, or on one
-declared group.
+declaration. `"frozen"` is for [one thing](#frozen-files), so a pattern and a
+constraint take only the other two. Any other value is `module_invalid_export` in
+a rule module and `malformed_node_description` in a directory module. A grouping
+takes none: it holds every file of its rule, so set `protection` on the rule, or
+on one declared group.
 
 Running `create`, `lint` and `build` never needs approval.
 
@@ -70,20 +80,30 @@ about it. A rule that is meant to be separate says so:
 export const instanceOf = null; // not one of [name].test.mjs
 ```
 
-It follows none of the pattern's rules, `protection` included. See
+It follows none of the pattern's rules. See
 [INSTANCES.MD](INSTANCES.MD#members-and-exceptions).
 
 ## Which setting applies
 
-The most specific statement decides, in one order for rules and files:
+A module's own `protection`, or else that of the nearest directory module above
+it that has one. With none, it is `"open"`. `espalier explain <path>` names the
+module that decides.
 
-1. the module's own export, or that of the module that speaks for the file;
-2. the contract it is an instance of;
-3. the directory it is in, then that directory's contract, and so on up to the
-   espalier's root.
+A pattern does not pass its setting to its members, so a project chooses whether
+the notes on them stay free:
 
-A declared group speaks for its files before its rule does. `espalier explain
-<path>` names the module that decides.
+```js
+// espalier/src/features/[feature]/ESPALIER.mjs: the rule for every feature
+export const protection = "locked";
+
+// espalier/src/features/ESPALIER.mjs: the notes on each feature stay free
+export const protection = "open";
+```
+
+A file takes the setting of its own module, else of a declared group it is in,
+else of the nearest directory above it. A pattern's setting is about its rule and
+never about the files it matches, and neither is that of a directory that exists
+once for each member of a pattern.
 
 A module may set a stricter value than it inherits, freely. In a locked or
 frozen place, a looser one needs approval, and so does removing or loosening a
@@ -99,7 +119,7 @@ fails with `conflicting_protection`. A file that does not exist yet counts.
 ## What locked means
 
 What is there does not change, and nothing added escapes it. These additions
-are free in a locked or frozen place, since the rules there hold for them:
+are free in a locked place, since the rules there hold for them:
 
 - an instance of a contract;
 - a module inside an instance, for a path the contract declares;
@@ -130,36 +150,84 @@ name the members and write no pattern beside them.
 
 ## Frozen files
 
-**Once a thing is merged, it does not change.** A thing is a file, a directory
-or a declared group, and adding a file to a directory or a group changes it. A
-pattern is not a thing, so a freeze on one holds for each thing it matches:
+**`"frozen"` says that one thing does not change.** Someone marks it, and it holds
+from the next revision on.
 
 | `"frozen"` on | Meaning |
 |---|---|
-| `package.json` | the file is not edited, removed or renamed |
-| `scripts/` | nothing in it is edited, added or removed |
+| the file `LICENSE` | it is not edited, removed or renamed |
+| the directory `scripts/` | nothing in it is edited, added or removed |
 | the group `0003[ord=00]_users.sql` | its files do not change, and none joins or leaves |
-| the pattern `[number=0000]_[name].sql` | each migration is fixed once merged, and new ones may come |
-| the pattern `releases/v[release=0+]/` | each release's directory is fixed once merged, and new ones may come |
-| the recursive pattern `[segment]+/` | each instance is fixed once merged, and a new one may come, inside another as well |
 
-Merged means present at the revision `lint --base` names. On a branch a new
-migration is committed and changed as often as the work needs.
+A frozen directory takes no new file, even where a pattern in it admits one or it
+is still empty, and no first note on a member. A module nearer the file may say
+`"open"` or `"locked"`, and its files are free.
 
-Whether a file may be added is decided by the same statements in the same
-order. A `"frozen"` one refuses it when the thing it freezes had files at the
-revision. When it had none, as with a new migration, the next statement is
-asked. `"open"` and `"locked"` allow it. So a frozen pattern in a frozen
-directory admits nothing new, and in a locked directory it does.
-
-Where to write a freeze depends on when a thing is finished:
-
-- **When it is merged**, as migrations are: on the pattern.
-- **When someone says so**, as release notes are once published: on that file's
-  own module, which is a free addition.
+A pattern, a pattern directory, a recursive directory and a grouping are not
+things, so freezing one is refused, and the message names
+[`appendOnly`](#append-only-collections). Whatever stands beneath a pattern exists
+once for each member, so it is refused there as well: `[feature]/generated/` is as
+many directories as there are features. Each is frozen by a module of its own, such
+as `billing/generated/ESPALIER.mjs`.
 
 To edit one frozen file, make the edit and have the finding approved. No
-setting needs to change for that. The rule stays frozen for the next one.
+setting needs to change for that.
+
+## Append-only collections
+
+`appendOnly = true` on a pattern holds each of its members fixed once it is
+merged, and lets new ones come:
+
+| On | A member is | An old one |
+|---|---|---|
+| a file pattern, `[number]_[name].sql` | a file | is not edited, removed or renamed |
+| a pattern directory, `releases/v[release=0+]/` | a directory | the same for every file in it, and none is added |
+| a grouping, `appendOnly: true` in `groups` | a group | the same for each of its files, and none is added |
+
+The unit matters. With append-only files, `0003_03_users.sql` may join the steps
+of migration `0003`. With append-only groups it may not, since that migration
+exists already.
+
+It says how a collection works, in any repository that has it, so it is part of
+the rule, like `abstract`, and separate from `protection`: a base states it and
+every project that extends it follows. A layer or a project may add it to a base's
+pattern and never take it away. No member can be let out: one that has to change is
+edited, and the finding is approved.
+
+It is refused on a name that is not a pattern, and on a recursive directory,
+`[segment]+/`, whose members lie inside one another: a new directory beneath an old
+one would be a new member and a change to an old one. A pattern inside it may say
+it, and its members are files.
+
+A thing that is finished when someone says so, and not when it is merged, is not
+append-only. Release notes are edited until they are published, so each is
+[frozen](#frozen-files) by its own module then.
+
+### What counts as old
+
+**A member is old once it is on the main branch**, as far as the current branch has
+taken it in. The configuration names that branch:
+
+```yaml
+lint:
+  main: origin/main
+```
+
+`lint --base` compares locked and frozen things with the revision it is given, which
+in a commit hook is the last commit. It compares append-only collections with the
+commit where `HEAD` left [`lint.main`](CONFIG.MD#lintmain), by the rules there. So a
+new migration is written, committed and corrected as often as its branch needs, and
+is fixed once it is merged. The tip of the main branch would not do: a branch behind
+it would seem to delete every member it has not seen.
+
+Without `lint.main`, with one that names no commit, or in a shallow clone that holds
+no commit the two have in common, `lint --base` stops with `main_unavailable`. It
+does not try another revision, since each gives a different answer.
+
+**An edit pushed straight to the main branch is not seen by a later check.** `HEAD`
+is the main branch then, and is compared with itself. A commit hook that runs
+`lint --base HEAD` sees it before it is committed, and so does a check on a pull
+request before it is merged.
 
 ## Beneath a recursive directory
 
@@ -167,57 +235,29 @@ A [recursive directory](MATCHING.MD#recursive-directories) is one contract at
 any depth, and its [declared
 instances](INSTANCES.MD#declaring-an-instance-at-depth) and [named
 levels](INSTANCES.MD#directories-on-the-way) are written at their own paths.
-One contract module speaks for every level there, so it comes after every
-statement about a real directory. The statements about the file or rule itself
-come first, as everywhere. Then directory modules speak in this order:
-
-1. real directories, deepest first: those inside the declared instance that
-   holds the file, then the declared instances and named levels on its path, and
-   the contract's children named there at their real paths, such as
-   `app/dashboard/@a/`;
-2. the contract's own directories that hold the file, such as
-   `[segment]+/components/`, deepest first, then the contract's module. A child
-   that [leads back](MATCHING.MD#leading-back-to-the-contract) is one of them, so
-   `@[slot]/ESPALIER.mjs` speaks for everything beneath a slot before the
-   contract's module does;
-3. the directory modules above the contract.
-
-An area such as `markets/` can therefore differ from the rest of the contract
-as a whole. A directory never overrides a rule: where the contract's `route.ts`
-says `"frozen"`, `markets/` can open only the files whose rules say nothing,
-and one endpoint's `route.ts` is opened by restating it in a declared instance.
-
-Under `[segment](0..)` the directory holding the contract is a level of it. For
-a file the contract owns there, refined there or not, the contract's module
-speaks first, then the parent's and those above it, also where the parent is
-[declared an instance](INSTANCES.MD#declaring-the-parent). In one of the
-contract's own directories at depth zero, the parent's module for that
-directory speaks first, then the contract's directory, its module, and the
-parent. The parent's own files, which no rule of the contract owns, hear only
-the parent and the directories above it.
+The same order holds: a module's own setting, then that of the directories above it
+where it is written. The contract's module and those of the directories inside it
+speak for the contract's rules, and never for the files of an instance. Those
+answer to the declared instances and levels on their real path, deepest first, and
+then to the directories above the contract. So `markets/` can be frozen or opened as
+a whole by its own `ESPALIER.mjs`.
 
 ## With `extends`
 
-A base's setting means what a project's own does, with one difference: a base
-cannot give approval, so what would need it is refused when the espalier is
-compiled.
+**`protection` covers the repository it is written in.** A base's guards the base's
+own source, for whoever develops it. A project that extends the base does not
+inherit it or answer to it. It protects its own rules and files, or leaves them
+open: `"locked"` in its own `espalier/ESPALIER.mjs` covers every note and declaration
+it writes, and `"frozen"` on a module of its own holds a file the base describes.
 
-| The base's place is | A project may | A project may not |
-|---|---|---|
-| open | add to the base's rules, declare members, add rules where the base is silent | replace a rule, make an exception to one, or add a pattern that overlaps one |
-| locked | add to the base's rules, declare members | also: add a pattern, a constraint, or a name the base does not admit |
-| frozen | the same as locked; files follow [Frozen files](#frozen-files) | the same |
+What a base decides for its projects is their shape. It needs no lock and no
+approval, since a project that steps outside does not compile:
+[CONFIG.MD](CONFIG.MD#building-on-a-base) says what a project may add, and how a
+layer adds the rest. A base that wants something to hold in every project's
+file, such as a compiler option, states a check for it.
 
-What is refused in a locked place is `locked_base_directory`, and elsewhere
-`layer_weakens_base`. [CONFIG.MD](CONFIG.MD#building-on-a-base) has the
-details, and says which layer of a package to lock.
-
-Layers are not merged first. Each answers by its own nearest statement, and the
-strictest answer holds, so nothing a project says loosens its base. Each
-layer's setting covers its own modules: under a locked base a project edits its
-own notes and rules freely until it sets `protection` itself, and `"locked"` in
-its own `espalier/ESPALIER.mjs` covers them all. A freeze covers the project's
-files whichever layer states it.
+`appendOnly` is part of the shape and does reach the projects, and each names its own
+`lint.main`.
 
 ## What agents read
 
@@ -225,17 +265,19 @@ There are two maps, one for each kind of work:
 
 | Working on | Reads | Marks |
 |---|---|---|
-| code | the project map, in the generated documents | ❄️ where a freeze begins, ☀️ where one ends |
-| rules | [the rules map](#the-rules-map), in `espalier/AGENTS.MD` | open, locked, or a base's |
+| code | the project map, in the generated documents | ❄️ where a freeze begins, ☀️ where one ends, `(append-only)` on a pattern |
+| rules | [the rules map](#the-rules-map), in `espalier/AGENTS.MD` | open or locked |
 
 The project map shows no locks. Beside code, a lock mark would read as "do not
 touch" in the places where the work belongs. Where something is protected, each
 document says in one line to read the rules map before changing a rule, and the
-root's instructions say what needs approval.
+root's instructions say what needs approval, and what an append-only collection
+allows.
 
 `espalier explain` answers for one path, with `protection` and `protectedBy`
-for its rule, and `files` for the file where that differs. Computed guidance
-receives [`protection`](TYPES.MD#guidance).
+for its rule, `files` for the file where that differs, and `appendOnly` for the
+collections that hold it. Computed guidance receives
+[`protection`](TYPES.MD#guidance).
 
 ### The rules map
 
@@ -249,17 +291,16 @@ espalier/              locked
 ```
 
 It lists the places where the answer changes and the directories on the way to
-them. A member follows its pattern, and is listed only where its answer differs,
-so declaring one leaves the file as it is. Four or more members of one pattern
-that differ in the same way are one row, `members of [n=00].md.mjs that say so`,
-which does not count them: freezing one more finished file leaves the map alone
-too. Anything else that is not listed follows the folder above it. A frozen rule
-is listed as locked, since the answer for the rule is the same. An espalier with
-nothing protected and no base has one sentence instead: every rule is open.
+them. Anything that is not listed follows the folder above it, so declaring a member
+leaves the map as it is. Four or more members of one pattern that differ in the same
+way are one row, `members of [n=00].md.mjs that say so`, which does not count them:
+freezing one more finished file leaves the map alone too. A frozen rule is listed as
+locked, since the answer for the rule is the same. An espalier with nothing
+protected and no base has one sentence instead: every rule is open.
 
-Under a base, a place the base has reads `base; the project's own rules are open`,
-or `locked`, and one only the project has reads `open` or `locked`. A base's
-rules have no file in the project and cannot be changed there.
+Under a base the map shows the project's own protection. It then names the base that
+gives the project its shape, and says what may be added to it and that anything else
+belongs in a layer.
 
 [Nested espaliers](CONFIG.MD#nested-espaliers) are named below the map. Each has a
 map of its own, and this one says nothing of their rules.
@@ -278,22 +319,25 @@ espalier lint --base HEAD          # what the working tree changes, while workin
 `--base` names a git revision. Lint then also reads the repository as it was
 there and reports every protected thing that changed between it and the working
 tree, uncommitted edits included. Each change is judged by the settings at that
-revision, so a change cannot unlock what it edits. Without `--base`, lint never
-consults git.
+revision, so a change cannot unlock what it edits. [Append-only
+collections](#what-counts-as-old) are compared with the main branch in the same run.
+Without `--base`, lint never consults git.
 
 | Issue | When |
 |---|---|
 | `locked_module_changed` | a locked or frozen module, or a repository file it imports, changed or was removed |
 | `locked_directory_changed` | a module was added in a locked or frozen place, or takes names from a protected rule, and is not one of the [free additions](#what-locked-means); the message says why |
-| `locked_config_changed` | `extends`, `root`, `addons` or [`lint.bases`](#choosing-the-bases) changed in `espalier.config.yaml`, or the module `lint.bases` names or a file it imports changed, while anything was protected |
+| `locked_config_changed` | in `espalier.config.yaml`, `extends` or `root` changed where the revision extends a base; or, while anything was protected, `extends`, `root`, `addons`, `lint.main` or [`lint.bases`](#choosing-the-bases) changed, or the module `lint.bases` names or a file it imports. A change to `lint.main` is reported beside an append-only collection too |
 | `untraceable_import` | a locked module, or a repository file it imports, imports a computed path |
 | `frozen_file_changed` | a frozen file changed, was removed or renamed, or a file joined a frozen directory or group; `added` tells the last apart |
+| `append_only_changed` | a file of an old member of an append-only collection changed, was removed or renamed, or a file joined an old directory or group |
 
-They are errors, and each names the revision as `base` in its metadata. A module
+They are errors. The first five name the revision as `base` in their metadata. A module
 issue sits on the module, with `module` and `lockedBy`, the module whose export
 decided it. A repository file that locked modules import is reported once, on
 that file, with `via`, the importing `modules`, and `lockedBy`. A file issue
-sits on the file, with `frozenBy`, `deleted` and `added`. Path arguments scope
+sits on the file, with `frozenBy`, `deleted` and `added`, or for an append-only one
+`appendOnlyBy`, `unit`, `deleted`, `added` and `main`. Path arguments scope
 them like any other issue.
 
 A module is compared together with every repository file it imports by a
@@ -317,26 +361,31 @@ check on every pull request, and requires a review from the owners of the area
 before a failing check may be overridden:
 
 ```yaml
-- run: git fetch origin main
+- uses: actions/checkout@v4
+  with:
+    fetch-depth: 0 # append-only collections need the commit this branch started from
 - run: npx espalier lint --base origin/main
 ```
 
 ### In a project with a base
 
-`lint --base` covers the project's own files:
+`lint --base` covers the project's own files and rules, by the project's own
+protection:
 
 | Change | Reported |
 |---|---|
-| a module of the project under a base's protection alone | no |
-| a module at a path a base declares, under the project's own protection | `locked_module_changed`, when added too |
-| any other module under the project's own protection | as without `extends` |
-| `extends`, `root`, `addons` or `lint.bases` in the project's configuration, while any layer protects something | `locked_config_changed` |
-| a file that a freeze covered, the project's or a base's | `frozen_file_changed` |
+| `extends` or `root` in a configuration that extends a base, whatever is protected | `locked_config_changed` |
+| `extends` where there was none | `locked_config_changed`, only while something is protected |
+| a module of the project, a note on a base's rule included | under the project's own protection, as without `extends` |
+| a member of a base's append-only collection | `append_only_changed` |
 | anything in a base: its rules, configuration, addons, or the files they import | no |
+| the installed version of the package `extends` names | no |
 
-A base is the source code of whoever develops it. Its settings speak to the
-projects that use it, which cannot escape its rules; they do not ask those
-projects to approve its development. That holds however `extends` reaches it: a
+`extends` and `root` are what hold the project to its shape, so leaving it is never
+silent: removing `extends`, naming another base, and reading the rules from another
+folder all ask for approval.
+
+A base is the source code of whoever develops it, however `extends` reaches it: a
 package, a linked workspace package, or a folder by a relative path. An
 espalier that develops a base runs [a `lint --base` of its
 own](#a-change-to-a-base). A repository that wants a second reader for changes to
@@ -351,21 +400,27 @@ that arrive or leave with it are not reported one by one.
 
 ### A change to a base
 
-Many bases are rules and nothing else: the files they govern, and the
-`.gitignore` they name in `ignoreFiles`, are in the projects that extend them. Such
-a base has no project to lint and is not built, and both commands stop with
-`ignore_file_missing`. A change to its rules is checked by naming only its rule
-tree and its configuration, from the base's folder:
+Every espalier beneath a project is a layer. It has no files to check, so it is
+checked by its rules alone, naming its rule tree and its configuration from its own
+folder:
 
 ```bash
-espalier lint --base main rules espalier.config.yaml
+espalier lint espalier espalier.config.yaml               # its rules
+espalier lint --base main espalier espalier.config.yaml   # and what changed in them
 ```
 
-The run compiles the base and the revision and reports the locked rules that
-changed, and the configuration's own lock. It reads no project file, and says so.
-Freezes are not checked, since the files are elsewhere. A rule module may import
-from the rest of the repository, as one inside a package often does. Run it once
-for each layer that has a configuration.
+Naming both is what says that it is a layer. Any other command run on it takes it
+for a project, and refuses what it adds to its own bases as `outside_base`; one
+that names a `.gitignore` only its projects have in `ignoreFiles` stops with
+`ignore_file_missing`. The run with `--base` compiles the layer and the revision and
+reports by the layer's own protection: the locked rules that changed, and its
+configuration. It reads no project file, and says so. Freezes and append-only
+collections are not checked, since the files are elsewhere. A rule module may import
+from the rest of the repository, as one inside a package often does.
+
+Run it once for each layer that has a configuration. A layer that lies inside a
+project's folder is found by the project's own `lint`, which checks it in this way
+beside the project, with `--base` too. `build` writes no documents in it.
 
 ### Reading a revision
 
@@ -389,9 +444,9 @@ it was written, so the change that upgrades it is checked like any other:
 - A placeholder directory's module that nothing reads, and a static directory's
   module that writes a directory another way, such as `'src'/` beside `src/`,
   have no effect.
-- Where an upgraded base refuses what the project declared then, the revision
-  is read as if no base limited it, so one change can upgrade a base and mend
-  the overlay. The working tree is always held to the limits.
+- Where the bases refuse what the project declared then, the revision is read as
+  if no base limited it, so one change can upgrade a base and mend the project.
+  The working tree is always held to its shape.
 
 Anything else that keeps the revision from being read stops the run with
 `base_unreadable`: no git, a revision that is not there, or a module the
@@ -487,5 +542,7 @@ to one file, whether or not it exists yet. Inside an opening files may change
 and rules may not: a feature works within the architecture. One guard is in
 place at a time, and lint reports one left behind as `guard_in_place`.
 
-In a project with a base, a guard writes the project's own settings. It cannot
-open what the base froze.
+A guard closes files, directories and declared groups. A pattern is closed by the
+directory that holds it. An append-only collection in a closed directory admits
+nothing while the guard is in place, and opening the directory leaves its old
+members fixed.

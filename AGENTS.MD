@@ -172,9 +172,8 @@ work in a catch-all or widen an open pattern to avoid asking.
 
 Files marked ❄️ in **Project layout** or in a heading are frozen, and so is
 everything under the mark until a ☀️, and the members it counts as frozen.
-Once merged, never edit, rename or delete one, even to fix it: add a new file
-where a pattern admits one, such as the next migration. A frozen directory or
-declared group takes no new file either; report the path the work needs and
+Never edit, rename or delete one, even to fix it. A frozen directory or
+declared group takes no new file either. Report the path the work needs and
 wait for approval.
 
 Use `espalier build --force` only to restore a generated file whose provenance

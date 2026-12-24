@@ -5,14 +5,14 @@
 // disk — a renderer that could read a file could produce output that depends
 // on something other than the espalier.
 
-import { LEGACY_NODE_DESCRIPTION, NODE_DESCRIPTION, constraintScopedDirectories, groupingAbstract, rootGrouping, type Constraint, type Espalier, type EspalierLayer, type GroupInstance, type LayerSource, type LoadedModule, type NodeDoc, type StructuralRule, type TrieNode } from "./compile.js";
-import { directorySpeakers, settle } from "./protection.js";
+import { LEGACY_NODE_DESCRIPTION, NODE_DESCRIPTION, constraintScopedDirectories, groupingSays, rootGrouping, type Constraint, type Espalier, type EspalierLayer, type GroupInstance, type LayerSource, type LoadedModule, type NodeDoc, type StructuralRule, type TrieNode } from "./compile.js";
+import { directoryModule, statements, thingSetting } from "./protection.js";
 import path from "node:path";
 import { MANY_MEMBERS } from "./rulesMap.js";
 import { PROVENANCE } from "./files.js";
 import { CASE_STYLES, bindSegment, literalLooking, optionalCaptureNames, segmentName, specificity, matchSegment, unquote, type CaptureValue, type CaseStyle, backrefNames, isStrictSubset, type Part, type Segment } from "./pattern.js";
 import { admissionGlobs, perInstance } from "./targets.js";
-import { isDirectoryOwnership, levelView, namesAlong, resolveDirectory, type RecursiveStep } from "./match.js";
+import { directoryMemberships, hasAppendOnly, isDirectoryOwnership, levelView, namesAlong, resolveDirectory, type RecursiveStep } from "./match.js";
 
 const WORKFLOW = `## Working with Espalier
 
@@ -107,26 +107,29 @@ work in a catch-all or widen an open pattern to avoid asking.
 
 const FROZEN = `Files marked ❄️ in **Project layout** or in a heading are frozen, and so is
 everything under the mark until a ☀️, and the members it counts as frozen.
-Once merged, never edit, rename or delete one, even to fix it: add a new file
-where a pattern admits one, such as the next migration. A frozen directory or
-declared group takes no new file either; report the path the work needs and
+Never edit, rename or delete one, even to fix it. A frozen directory or
+declared group takes no new file either. Report the path the work needs and
 wait for approval.`;
 
-const BASE = `Rules that come from an extended base cannot be changed here. You may add
-guidance or checks to them and declare members of the base's patterns. Where
-the base is locked, a new pattern, a new constraint or a path it does not
-accept is refused. When the work needs one, report the path and the role: the
-change belongs in the base.`;
+const APPEND_ONLY = `A collection marked append-only grows: add a new member, such as the next
+migration. Never edit, rename or delete one that is on the main branch, or add
+a file to it, even to fix it: add a new one that corrects it.`;
+
+const BASE = `This project extends a base, which is its shape: nothing outside it can exist
+here. Declare members of the base's patterns, and add guidance or checks to its
+rules. A new pattern, a new constraint or a path the base has no place for is
+refused, and belongs in the base or in a layer that extends it and that this
+project extends. When the work needs one, report the path and the role.
+Changing \`extends\` or \`root\` needs explicit approval.`;
 
 /**
  * What the espalier's locks ask of whoever works in it. A base answers one
  * way and the project's own locks another. docs/LOCKS.MD "What agents read".
  */
 function lockGuidance(espalier: Espalier, guide: string | null): string[] {
-  const { layers } = espalier;
-  const own = [...layers.at(-1)!.protection.values()].some((protection) => protection !== "open");
+  const own = [...statements(espalier).values()].some((protection) => protection !== "open");
   return [
-    ...(layers.length > 1 ? [BASE] : []),
+    ...(espalier.layers.length > 1 ? [BASE] : []),
     ...(own ? [locked(guide === null
       ? "`espalier explain <path>` says which."
       : `the map in [${codeSpan(guide)}](${guide})\nshows which.`)] : []),
@@ -135,7 +138,7 @@ function lockGuidance(espalier: Espalier, guide: string | null): string[] {
 
 /**
  * The locked part is stated only for an espalier that locks or freezes
- * something, and the frozen part only for one that freezes something.
+ * something, and the frozen and append-only parts only for one that has either.
  * docs/LOCKS.MD.
  */
 function architectureGuidance(espalier: Espalier, guide: string | null): string {
@@ -143,6 +146,7 @@ function architectureGuidance(espalier: Espalier, guide: string | null): string 
     UNLOCKED,
     ...lockGuidance(espalier, guide),
     ...(hasFrozen(espalier) ? [FROZEN] : []),
+    ...(hasAppendOnly(espalier) ? [APPEND_ONLY] : []),
   ].join("\n\n");
 }
 
@@ -152,12 +156,12 @@ function workingGuidance(espalier: Espalier, guide: string | null): string {
 
 /** Whether any module of this espalier freezes files. */
 function hasFrozen(espalier: Espalier): boolean {
-  return espalier.layers.some((layer) => [...layer.protection.values()].includes("frozen"));
+  return [...statements(espalier).values()].includes("frozen");
 }
 
 /** Whether a rule may not be changed freely anywhere: something is protected, or comes from a base. */
 function hasProtected(espalier: Espalier): boolean {
-  return espalier.layers.length > 1 || espalier.layers.some((layer) => [...layer.protection.values()].some((protection) => protection !== "open"));
+  return espalier.layers.length > 1 || [...statements(espalier).values()].some((protection) => protection !== "open");
 }
 
 export const BOUNDARY = `## Governance boundary
@@ -587,6 +591,8 @@ export interface MapEntry {
   wayBack?: true;
   /** The files the node covers keep their content. docs/LOCKS.MD "Frozen files". */
   frozen?: true;
+  /** A pattern whose old members do not change. docs/LOCKS.MD "Append-only collections". */
+  appendOnly?: true;
   /** For a file contract, its declared members that the map counts here and does not list. */
   counted?: Counted;
   /** How specific the declared name is: docs/MATCHING.MD "Ownership". */
@@ -746,6 +752,7 @@ export function mapEntries(
       ...(literalLooking(visit.node.segment) ? { literal: true } : {}),
       ...((example) => example === undefined ? {} : { example })(quotedExamples(espalier).get(visit.node.segment)),
       ...((directory ? visit.node.abstract === true : visit.node.rule?.module.abstract === true) ? { abstract: true } : {}),
+      ...(visit.node.segment.dynamic && (directory ? visit.node.appendOnly !== undefined : visit.node.rule?.module.appendOnly === true) ? { appendOnly: true } : {}),
       ...(counted.has(absolute) ? { counted: counted.get(absolute)! } : {}),
       ...(wayBacks.has(visit.node) ? { wayBack: true as const } : {}),
       ...(nodeFrozen(espalier, visit.node, absolute) ? { frozen: true } : {}),
@@ -843,12 +850,9 @@ function sharedContract(espalier: Espalier, point: Placement): string | null {
  * directory or which depth is being talked about.
  * docs/cli/build/README.MD "Suffixes".
  */
-/** Whether a map node's files are frozen, by its rule, a contract of it, or a directory module. */
+/** Whether a map node's files are frozen, by its own module or a directory above it. */
 function nodeFrozen(espalier: Espalier, node: TrieNode, authored: string): boolean {
-  const speakers = node.rule === null ? directorySpeakers(espalier, authored)
-    : [node.rule, ...[...(node.rule.inherited ?? [])].reverse()].map((rule) => rule.modulePath)
-      .concat(directorySpeakers(espalier, above(authored), authored));
-  return settle(espalier.layers, speakers).protection === "frozen";
+  return thingSetting(espalier, node.rule === null ? directoryModule(authored) : `${authored}.mjs`).protection === "frozen";
 }
 
 /**
@@ -898,7 +902,7 @@ export function changeMarks(frozen: boolean, above: boolean): string[] {
 
 /** Whether a freeze covers the files beneath a directory. */
 function directoryFrozen(espalier: Espalier, at: string): boolean {
-  return settle(espalier.layers, directorySpeakers(espalier, at)).protection === "frozen";
+  return thingSetting(espalier, directoryModule(at)).protection === "frozen";
 }
 
 const above = (at: string): string => at.includes("/") ? at.slice(0, at.lastIndexOf("/")) : "";
@@ -933,7 +937,7 @@ export function entryMarks(entry: MapEntry, closures: readonly string[] = []): s
   return [symbols, count].filter((piece) => piece !== "").join(" ");
 }
 
-/** Annotations that need words: an instance's or a named level's contract, a literal name, a back-reference, a declared optional. */
+/** Annotations that need words: an instance's or a named level's contract, a literal name, a back-reference, a declared optional, an append-only pattern. */
 function suffixes(entry: MapEntry): string[] {
   const marks: string[] = [];
   const { segment } = entry;
@@ -949,6 +953,7 @@ function suffixes(entry: MapEntry): string[] {
     marks.push(`{${held}} repeats what [${held}] matched`);
   }
   if (entry.optional === true) marks.push("optional");
+  if (entry.appendOnly === true) marks.push("append-only");
   if (entry.counted !== undefined) marks.push(countedMembers(entry.counted));
 
   return marks;
@@ -1600,7 +1605,7 @@ function groupInstanceBlocks(instance: GroupInstance, directory: string, capture
   const described = instance.module.description === null ? "" : ` — ${instance.module.description}`;
   shown.names.push(segment);
   return [
-    // A group is frozen or thawed by its own statement before its rule's.
+    // A group is frozen or thawed by its own statement before its directory's.
     `${"#".repeat(level)} ${codeSpan(`${directory}${name}`)}${freezeMark(shown, instance.module.statement === undefined ? rule : instance.module.statement === "frozen", rule)}${described}`,
     ...(instance.module.guidance.trim() === "" ? [] : [instance.module.guidance.trim()]),
   ];
@@ -1649,14 +1654,16 @@ function groupingSections(module: LoadedModule, title: { text: string; captures:
   return module.groups.flatMap((grouping) => {
     // Groups a named instance declares are stated in its own document.
     const instances = grouping.instances.filter((instance) => instance.directory === null);
-    const abstract = groupingAbstract(grouping);
+    const abstract = groupingSays(grouping, "abstract");
     const { description } = rootGrouping(grouping);
+    const appendOnly = groupingSays(grouping, "appendOnly");
     // A grouping with nothing to say is omitted with its heading, as an empty
     // rule section is. docs/cli/build/README.MD "Rendering".
-    if (!grouping.extends && description === null && grouping.guidance.trim() === "" && instances.length === 0 && !abstract) return [];
+    if (!grouping.extends && description === null && grouping.guidance.trim() === "" && instances.length === 0 && !abstract && !appendOnly) return [];
     const blocks = [
       `${"#".repeat(level)} Together, ${groupingTitle(grouping.by)}${description === null ? "" : ` — ${description}`}`,
       ...(grouping.extends ? [`Adds to the inherited ${codeSpan(grouping.name)} grouping.`] : []),
+      ...(appendOnly ? ["Append-only: add a new group; do not edit, rename or delete a file of one that is on the main branch, or add a file to it."] : []),
       ...(grouping.guidance.trim() === "" ? [] : [grouping.guidance.trim()]),
     ];
     if (instances.length === 0 && !abstract) return blocks;
@@ -2089,7 +2096,10 @@ export function marksLegend(entries: readonly MapEntry[], root = false, headings
   const sentences: string[] = [];
   const help = codeSpan("espalier help locks");
   if (used.has("❄️") || used.has("☀️")) {
-    sentences.push(`❄️ marks files that do not change once merged, and everything under it${used.has("☀️") ? " until a ☀️" : ""}: add a new file where a pattern admits one; a frozen directory or declared group admits none (${help}).`);
+    sentences.push(`❄️ marks frozen files, and everything under it${used.has("☀️") ? " until a ☀️" : ""}: they do not change without approval, and a frozen directory or declared group takes no new file (${help}).`);
+  }
+  if (entries.some((entry) => entry.appendOnly === true)) {
+    sentences.push(`An ${codeSpan("(append-only)")} pattern grows: add a new match; do not edit, rename or delete one that is on the main branch, or add a file to it (${help}).`);
   }
   if (entries.some((entry) => entry.abstract === true)) {
     sentences.push("📋 marks an abstract contract: every match must be declared in the espalier, and an undeclared one is reported.");
@@ -2254,6 +2264,7 @@ ${architectureGuidance(espalier, guide)}`);
   // The map's root line carries the document's own directory's freeze.
   for (const mark of changeMarks(directoryFrozen(espalier, point.at), false)) documents.shown.marks.add(mark);
   const legends = [
+    ...(directoryMemberships(espalier, point.path).length === 0 ? [] : [`${codeSpan(`${point.path}/`)} is held by an append-only collection: once it is on the main branch, no file in it changes, joins or goes. Add a new directory beside it instead (${codeSpan("espalier help locks")}).`]),
     marksLegend(entries, directoryFrozen(espalier, point.at), documents.shown.marks),
     maskLegend([...entries.map((entry) => entry.segment), ...documents.shown.names], (segment) => {
       const entry = entries.find((each) => each.segment === segment);

@@ -1,8 +1,8 @@
 // Ownership, requiredness, and the deepest recognized node.
 // docs/MATCHING.MD "Ownership", "What must exist", "The deepest recognized node".
 
-import { declaredGroups, rootGrouping, NODE_DESCRIPTION, type Constraint, type Espalier, type GroupInstance, type Grouping, type StructuralRule, type TrieNode } from "./compile.js";
-import { contractDirectories, directoryModule, refusesFile, settle, type Setting } from "./protection.js";
+import { declaredGroups, groupingSays, rootGrouping, NODE_DESCRIPTION, type Constraint, type Espalier, type GroupInstance, type Grouping, type StructuralRule, type TrieNode } from "./compile.js";
+import { directoryModule, directoryOf, isWildcard, statements, type Setting } from "./protection.js";
 import { captureNames, isStrictSubset, matchSegment, quoteName, resolveSegment, specificity, type CaptureValue, type Segment } from "./pattern.js";
 
 // Defined beside the parser, because what a capture can hold is a fact about
@@ -1024,123 +1024,84 @@ export function structuralChecks(rule: StructuralRule, target: string, bindings:
   });
 }
 
-/**
- * One module that may state `protection` for a file, and the thing its
- * `"frozen"` fixes there, by a key two files share when they are in one:
- * null for a pattern or a named file, which fixes each file by itself.
- * docs/LOCKS.MD "Frozen files".
- */
-export interface FileSpeaker {
-  module: string;
-  thing: string | null;
+/** The declared groups a file is in, the nearest rule's first. Declared groups that share a file agree, as compilation checks. */
+export function groupsHolding(filePath: string, { rule, captures }: Ownership): string[] {
+  return structuralChecks(rule, filePath, captures).reverse().flatMap((check) =>
+    check.rule.module.groups.flatMap((grouping) => declaredGroups(grouping, directoryOf(filePath), check.captures).map((group) => group.modulePath)));
 }
 
 /**
- * The modules that speak for a file, most specific first: a rule before the
- * contract it declares an instance of, and a rule's declared groups, which
- * hold some of its files, before the rule itself; then the directory modules
- * above it. Declared groups that share a file agree, as compilation checks. A
- * file nothing owns answers to its directories alone.
+ * The setting that applies to a file: its own module's, else that of a
+ * declared group it is in, else that of the nearest directory above it. Only
+ * things speak: a statement on a pattern, or on a directory that exists once
+ * for each member of one, is about its rule. docs/LOCKS.MD "Frozen files".
  */
-export function fileSpeakers(espalier: Espalier, filePath: string, owner: Ownership | Recognition): FileSpeaker[] {
-  const cut = filePath.lastIndexOf("/");
-  const directory = cut === -1 ? "" : filePath.slice(0, cut);
-  const owned = isOwnership(owner);
-  return [
-    ...(owned ? structuralChecks(owner.rule, filePath, owner.captures).reverse() : []).flatMap(({ rule, captures }) => [
-      ...rule.module.groups.flatMap((grouping) => declaredGroups(grouping, directory, captures))
-        .map(({ modulePath }) => ({ module: modulePath, thing: `group ${modulePath} in ${directory}` })),
-      { module: rule.modulePath, thing: null },
-    ]),
-    ...directorySpeakers(espalier, directory, atLevel(owner, directory), owned ? owner.instance : undefined),
-  ];
-}
-
-/** The setting that applies to a file: the first of its speakers to state one, over every layer. */
 export function fileSetting(espalier: Espalier, filePath: string, owner: Ownership | Recognition): Setting {
-  return settle(espalier.layers, fileSpeakers(espalier, filePath, owner).map((speaker) => speaker.module));
-}
-
-/** The setting a repository directory gives the files beneath it that say nothing themselves. */
-export function repositoryDirectorySetting(espalier: Espalier, directoryPath: string, atLevel = false): Setting {
-  return settle(espalier.layers, directorySpeakers(espalier, directoryPath, atLevel).map((speaker) => speaker.module));
-}
-
-/**
- * Which module refuses a file being added beside `present`, or null for one
- * that may be: `refusesFile`, with a thing occupied when a present file is in
- * it already.
- */
-export function additions(espalier: Espalier, present: Iterable<string>): (filePath: string) => string | null {
-  const occupied = new Set<string>();
-  for (const file of present) {
-    for (const { thing } of fileSpeakers(espalier, file, resolve(espalier, file))) if (thing !== null) occupied.add(thing);
-  }
-  return (filePath) => refusesFile(espalier.layers, fileSpeakers(espalier, filePath, resolve(espalier, filePath))
-    .map(({ module, thing }) => ({ module, occupied: () => thing !== null && occupied.has(thing) })));
+  const stated = statements(espalier);
+  const own = isOwnership(owner) ? [
+    ...(isWildcard(owner.rule.modulePath) ? [] : [owner.rule.modulePath]),
+    ...groupsHolding(filePath, owner).filter((module) => !isWildcard(directoryOf(module))),
+  ] : [];
+  const by = own.find((module) => stated.has(module));
+  return by === undefined ? repositoryDirectorySetting(espalier, directoryOf(filePath)) : { protection: stated.get(by)!, by };
 }
 
 /**
- * Whether a file directly in the directory holding a contract that reaches
- * it is the contract's, at depth zero, rather than the directory's own.
+ * The setting a repository directory gives the files beneath it: that of the
+ * nearest directory on its path that has one, each read where the rule tree
+ * names it.
  */
-function atLevel(owner: Ownership | Recognition, directory: string): boolean {
-  return isOwnership(owner) && owner.instance === directory && owner.holder === directory;
+export function repositoryDirectorySetting(espalier: Espalier, directoryPath: string): Setting {
+  const stated = statements(espalier);
+  const { trail } = walk(espalier.root, directoryPath.split("/").filter(Boolean), {}, false);
+  const by = ["", ...trail.map((entry) => entry.authored)].reverse()
+    .filter((at) => !isWildcard(at)).map(directoryModule).find((module) => stated.has(module));
+  return by === undefined ? { protection: "open", by: null } : { protection: stated.get(by)!, by };
 }
 
-/**
- * The directory modules that speak for files beneath a repository directory,
- * most specific first, each with the directory a freeze of it fixes: a
- * directory's own module comes before its contract's. This is the order of
- * `protection.ts`, read along a repository path rather than an authored one.
- *
- * Beneath a recursive contract, a statement about one real directory comes
- * before the contract's statement about all of them: a declared instance's own
- * directories, then the declared instances and named levels on the way,
- * deepest first; then the contract's directories, its own module last, which
- * fixes the `instance` a file belongs to; then the directories above the
- * contract. docs/LOCKS.MD "Beneath a recursive directory".
- *
- * At depth zero of a `[name](0..)` contract the directories the parent
- * refines come first, then the contract's, then its module and the parent.
- * With `level`, the directory is the parent and the files asked about are
- * the contract's there, refined or not, so the contract's module speaks
- * before the parent's, declared an instance or not; the parent's own files
- * never hear it.
- */
-function directorySpeakers(espalier: Espalier, directoryPath: string, level = false, instance?: string): FileSpeaker[] {
-  const parts = directoryPath.split("/").filter(Boolean);
-  const found = walk(espalier.root, parts, {}, false);
-  const speakers: FileSpeaker[] = [];
-  const speak = (at: string, thing: string): void => { speakers.push({ module: directoryModule(at), thing }); };
-  let authored = found.walked;
-  let ends = found.ends;
-  // From the first name inside the contract, a step or a directory of it.
-  const first = found.trail.findIndex((entry) => entry.step || entry.equivalent !== undefined);
-  if (first !== -1 && found.contract !== undefined) {
-    // Statements about real directories, deepest first: the steps the rule
-    // tree names, the contract's children named at their real paths, the
-    // directories inside a declared instance, and at depth zero the parent's
-    // refining directories. Then the contract's directories, deepest first,
-    // then its module, then the parent and above. A child that leads back is
-    // one of the contract's directories, and a level reached through it is
-    // the contract again. docs/LOCKS.MD "Beneath a recursive directory".
-    const inside = found.trail.slice(first).reverse();
-    for (const entry of inside) {
-      if (entry.step ? entry.node.stepOf !== undefined : entry.authored !== entry.equivalent) speak(entry.authored, `directory ${entry.real}`);
+/** A member of an append-only collection that a file is, or lies in. docs/LOCKS.MD "Append-only collections". */
+export interface Membership {
+  unit: "file" | "directory" | "group";
+  /** The member, by a key the files of one member share. */
+  member: string;
+  /** The module that says `appendOnly`. */
+  by: string;
+}
+
+/** Whether an espalier has an append-only collection anywhere. */
+export function hasAppendOnly({ root }: Espalier): boolean {
+  const holds = (node: TrieNode): boolean => node.appendOnly !== undefined || node.rule?.module.appendOnly === true
+    || node.rule?.module.groups.some((grouping) => groupingSays(grouping, "appendOnly")) === true || [...node.children.values()].some(holds);
+  return holds(root);
+}
+
+/** The append-only collections a repository directory is a member of, or lies in a member of, the smallest first. */
+export function directoryMemberships(espalier: Espalier, directory: string): Membership[] {
+  const { trail } = walk(espalier.root, directory.split("/").filter(Boolean), {}, false);
+  return trail.reverse().flatMap(({ node, real }) => {
+    const by = (node.through ?? node).appendOnly;
+    return by === undefined ? [] : [{ unit: "directory" as const, member: `${real}/`, by }];
+  });
+}
+
+/** The append-only collections a file is held by, the smallest member first. */
+export function memberships(espalier: Espalier, filePath: string): Membership[] {
+  const owner = resolve(espalier, filePath);
+  const directory = directoryOf(filePath);
+  const found: Membership[] = [];
+  if (isOwnership(owner)) {
+    if (owner.rule.module.appendOnly === true) {
+      const by = [...(owner.rule.inherited ?? []), owner.rule].find((rule) => rule.module.appendOnly === true)!;
+      found.push({ unit: "file", member: filePath, by: by.modulePath });
     }
-    for (const entry of inside) if (!entry.step) speak(entry.equivalent!, `directory ${entry.real}`);
-    speak(found.contract.at, `instance ${instance ?? found.instance?.path ?? directoryPath}`);
-    authored = found.contract.walked;
-    ends = found.contract.ends;
-  } else if (level && found.complete && found.node.levelOf !== undefined) {
-    // The contract's files in the directory holding it hear the contract's
-    // module first, and the parent's own files do not.
-    speak([...found.walked, found.node.levelOf.display].join("/"), `instance ${instance ?? directoryPath}`);
+    for (const { rule, captures } of structuralChecks(owner.rule, filePath, owner.captures)) {
+      for (const grouping of rule.module.groups) {
+        if (!groupingSays(grouping, "appendOnly")) continue;
+        const root = rootGrouping(grouping);
+        const by = [...(owner.rule.inherited ?? []), owner.rule].find((entry) => entry.module.groups.includes(root))!.modulePath;
+        found.push({ unit: "group", member: JSON.stringify([directory, by, root.name, grouping.by.map((name) => captures[name])]), by });
+      }
+    }
   }
-  for (let depth = authored.length; depth >= 0; depth -= 1) {
-    const thing = `directory ${parts.slice(0, depth === 0 ? 0 : ends[depth - 1]).join("/")}`;
-    for (const at of contractDirectories(espalier.nodes, authored.slice(0, depth).join("/"))) speak(at, thing);
-  }
-  return speakers;
+  return [...found, ...directoryMemberships(espalier, directory)];
 }

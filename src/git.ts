@@ -1,5 +1,5 @@
-// Reading a base revision from git, for `lint --base` only. docs/LOCKS.MD
-// "Checking against a base revision".
+// Reading a base revision from git, for `lint --base`, and the branch that
+// `migrate` suggests. docs/LOCKS.MD "Checking against a base revision".
 //
 // Nothing else in espalier consults git: the repository walk is a pure
 // function of the working tree. A check that asks what changed needs a
@@ -37,6 +37,28 @@ export function resolveRevision(root: string, revision: string): string {
     fail("base_unreadable", `${revision} is not a commit in the git repository at ${root}`, { revision });
   }
   return spawned.stdout.trim();
+}
+
+/** The commit HEAD and another one last had in common, or null when the clone holds none. */
+export function mergeBase(root: string, commit: string): string | null {
+  const spawned = spawnSync("git", ["-C", root, "merge-base", "HEAD", commit], { encoding: "utf8" });
+  return spawned.status === 0 ? spawned.stdout.trim() : null;
+}
+
+/**
+ * The remote branch a repository's changes most plainly go to: the default
+ * branch of `origin` as the clone recorded it, or the one of `origin/main` and
+ * `origin/master` that is there. Null where neither says.
+ */
+export function defaultBranch(root: string): string | null {
+  const ask = (...args: string[]): string => {
+    const spawned = spawnSync("git", ["-C", root, ...args], { encoding: "utf8" });
+    return spawned.status === 0 ? spawned.stdout.trim() : "";
+  };
+  const recorded = ask("symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD");
+  if (recorded !== "") return recorded;
+  const found = ask("for-each-ref", "--format=%(refname:short)", "refs/remotes/origin/main", "refs/remotes/origin/master").split("\n").filter(Boolean);
+  return found.length === 1 ? found[0]! : null;
 }
 
 /** The git repository toplevel and the prefix from toplevel to `root` (with trailing slash when nested). */

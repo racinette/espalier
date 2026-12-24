@@ -63,12 +63,13 @@ function baseFrameworkPackage(appDir: string): void {
   });
 }
 
-test("deleting extends in espalier.config.yaml is flagged as locked_config_changed", async () => {
-  await withTemp(async (dir) => {
+test("deleting extends in espalier.config.yaml is flagged as locked_config_changed, whether or not the project locks its rules", async () => {
+  for (const locked of [true, false]) await withTemp(async (dir) => {
     baseFrameworkPackage(dir);
     writeFiles(dir, {
       "espalier.config.yaml": `name: app\nextends: "@scope/fw/espalier"\n`,
       "src/app/main.ts": "",
+      ...(locked ? { "espalier/ESPALIER.mjs": `export const protection = "locked";\n` } : {}),
     });
     initRepo(dir);
 
@@ -79,8 +80,8 @@ test("deleting extends in espalier.config.yaml is flagged as locked_config_chang
     });
 
     const issues = await check({ cwd: dir, base: "HEAD", jobs: 1 });
-    assert.ok(
-      issues.some((i) => i.code === "locked_config_changed" && i.path === "espalier.config.yaml"),
+    assert.equal(
+      issues.some((i) => i.code === "locked_config_changed" && i.path === "espalier.config.yaml" && /leaves the shape of its base, @scope\/fw\/espalier/.test(i.message)), true,
       `expected locked_config_changed, got ${JSON.stringify(issues.map((i) => ({ path: i.path, code: i.code })))}`,
     );
   });
@@ -127,7 +128,7 @@ test("an overlay on a locked base is the project's to add, edit and remove, unle
   });
 });
 
-test("adding a local instanceOf declaration in a reopened base directory passes lint --base", async () => {
+test("adding a local instanceOf declaration passes lint --base", async () => {
   await withTemp(async (dir) => {
     baseFrameworkPackage(dir);
     writeFiles(dir, {
@@ -258,7 +259,7 @@ const CHAIN: Files = {
   ...BASE,
   "l0/espalier.config.yaml": config(null, "addons: ./addons.mjs\n"), "l0/addons.mjs": "export default {};\n",
   [`l0/${RULE}`]: importing("../../.."), "l0/tools/help.mjs": HELP,
-  "l0/espalier/docs/a.md.mjs": 'export const optional = true;\nexport const protection = "frozen";\n',
+  "l0/espalier/docs/a.md.mjs": 'export const optional = true;\nexport const protection = "frozen";\n', "app/espalier/docs/a.md.mjs": 'export const protection = "frozen";\n',
   "l1/espalier.config.yaml": config("../l0", "lint:\n  bases: ./tools/bases.mjs\n"),
   "l1/tools/bases.mjs": `import "./more.mjs";\nexport default ({ base }) => [base];\n`, "l1/tools/more.mjs": HELP,
   "l1/espalier/ESPALIER.mjs": LOCKED,
@@ -270,17 +271,17 @@ test("no edit to a base is reported, whether a relative path or a workspace pack
   const edits: Record<string, Files> = {
     "a locked rule": { [`l0/${RULE}`]: `${importing("../../..")}export const description = "2";\n` },
     "a rule added": { "l0/espalier/src/[name].css.mjs": INERT },
-    "a rule removed": { "l0/espalier/docs/a.md.mjs": null, "app/docs/a.md": null },
+    "a rule removed": { "l0/espalier/docs/a.md.mjs": null, "app/espalier/docs/a.md.mjs": null, "app/docs/a.md": null },
     "a locked export": { "l0/espalier/src/ESPALIER.mjs": INERT, "l1/espalier/ESPALIER.mjs": INERT, "l1/espalier/src/ESPALIER.mjs": LOCKED },
     "an imported helper": { "l0/tools/help.mjs": "export const a = 2;\n" },
     "a computed import": { "l0/tools/help.mjs": `const at = "./x.mjs";\nexport const load = () => import(at);\n` },
     "its addons": { "l0/addons.mjs": "export default { };\n" },
-    "its own extends": { "l1/espalier.config.yaml": config(null), [`l1/${RULE}`]: INERT, [`l1/espalier/${CONTRACT}/ESPALIER.mjs`]: INERT },
+    "its own extends": { "l1/espalier.config.yaml": config(null), [`l1/${RULE}`]: INERT, [`l1/espalier/${CONTRACT}/ESPALIER.mjs`]: INERT, "l1/espalier/docs/a.md.mjs": INERT },
     "the bases module": { "l1/tools/bases.mjs": "export default async ({ base }) => [base];\n", "l1/tools/more.mjs": "export const a = 2;\n" },
     "naming no bases module": { "l1/espalier.config.yaml": config("../l0") },
   };
   const project: Files = { [`app/${VAULT}`]: `${importing("../../..")}export const description = "2";\n`, "app/tools/help.mjs": "export const a = 2;\n", "app/addons.mjs": "export default { };\n" };
-  const own = ["addons.mjs", "tools/help.mjs", VAULT].map((file) => `${file}: locked_module_changed by ESPALIER.mjs`);
+  const own = ["addons.mjs: locked_module_changed by docs/a.md.mjs,ESPALIER.mjs", ...["tools/help.mjs", VAULT].map((file) => `${file}: locked_module_changed by ESPALIER.mjs`)];
   // A workspace links its packages into `node_modules`, which git does not track.
   const linked: Files = {
     ".gitignore": "node_modules\n", "app/espalier.config.yaml": CHAIN["app/espalier.config.yaml"]!.replace("../l1", "fw/espalier"),
@@ -303,12 +304,12 @@ test("no edit to a base is reported, whether a relative path or a workspace pack
           }
           initRepo(dir);
           write(edit);
-          // The project's file goes with the rule that froze it, and stays frozen by the revision's.
-          const frozen = what === "a rule removed" && how === "relative" ? ["docs/a.md: frozen_file_changed by docs/a.md.mjs"] : [];
+          // The project's own freeze and the file it held go with the base's rule.
+          const frozen = what === "a rule removed" ? ["docs/a.md: frozen_file_changed by docs/a.md.mjs", "espalier/docs/a.md.mjs: locked_module_changed by docs/a.md.mjs"] : [];
           assert.deepEqual(await against(dir, "HEAD"), frozen, `${how}: ${what}`);
           if (what === "a rule removed") return;
           write({ ...project, "app/docs/a.md": "2" });
-          const expected = [...(lock === PROJECT_LOCK ? own : []), ...(what === "its own extends" && how === "workspace" ? [] : ["docs/a.md: frozen_file_changed by docs/a.md.mjs"])];
+          const expected = [...(lock === PROJECT_LOCK ? own : ["addons.mjs: locked_module_changed by docs/a.md.mjs"]), "docs/a.md: frozen_file_changed by docs/a.md.mjs"];
           assert.deepEqual(await against(dir, "HEAD"), expected.sort(), `${how}: ${what}, beside the project's own`);
         });
       }
@@ -326,17 +327,26 @@ test("a module moved between the project and a base is a change where the projec
 
 test("starting or stopping to extend is one change to the configuration, and the project's modules keep their own locks", async () => {
   const alone: Files = {
-    ...BASE, "app/espalier.config.yaml": config(null), "app/espalier/own/ESPALIER.mjs": LOCKED, "app/espalier/own/a.ts.mjs": INERT,
+    ...BASE, "l0/espalier/own/a.ts.mjs": INERT, "app/espalier.config.yaml": config(null), "app/espalier/own/ESPALIER.mjs": LOCKED, "app/espalier/own/a.ts.mjs": INERT,
     "app/espalier/src/Vault/main.tolk.mjs": INERT,
   };
+  const both = ["espalier.config.yaml: locked_config_changed by own/ESPALIER.mjs", "espalier/own/a.ts.mjs: locked_module_changed by own/ESPALIER.mjs"];
   await steps(alone,
-    [{ "app/espalier.config.yaml": config("../l0"), "app/espalier/own/a.ts.mjs": `export const guidance = "2";\n` },
-      ["espalier.config.yaml: locked_config_changed by own/ESPALIER.mjs", "espalier/own/a.ts.mjs: locked_module_changed by own/ESPALIER.mjs"]],
-    [{ "app/espalier.config.yaml": config(null), "app/espalier/own/a.ts.mjs": INERT },
-      ["espalier.config.yaml: locked_config_changed by own/ESPALIER.mjs,src/ESPALIER.mjs", "espalier/own/a.ts.mjs: locked_module_changed by own/ESPALIER.mjs"]],
+    [{ "app/espalier.config.yaml": config("../l0"), "app/espalier/own/a.ts.mjs": `export const guidance = "2";\n` }, both],
+    [{ "app/espalier.config.yaml": config(null), "app/espalier/own/a.ts.mjs": INERT }, both],
   );
-  // With no lock in force there is nothing to ask for.
-  await steps({ ...alone, "app/espalier/own/ESPALIER.mjs": INERT }, [{ "app/espalier.config.yaml": config("../l0") }, []]);
+  // With no lock in force, taking a base asks for nothing, and leaving it, naming
+  // another or reading the rules from elsewhere does.
+  const leaves = ["espalier.config.yaml: locked_config_changed by "];
+  const plain: Files = { ...alone, "l2/espalier.config.yaml": config("../l0"), "l2/espalier/ESPALIER.mjs": INERT, "app/rules/ESPALIER.mjs": INERT, "app/espalier/own/ESPALIER.mjs": INERT };
+  delete plain["app/espalier/own/a.ts.mjs"];
+  await steps(plain,
+    [{ "app/espalier.config.yaml": config("../l0") }, []],
+    [{ "app/espalier.config.yaml": config("../l2") }, leaves],
+    [{ "app/espalier.config.yaml": config("../l2", "root: rules\n") }, leaves],
+    [{ "app/espalier.config.yaml": config("../l2", "root: rules\nbuild:\n  filename: GUIDE.md\n") }, []],
+    [{ "app/espalier.config.yaml": config(null) }, leaves],
+  );
 });
 
 test("the project's computed imports are reported under its own lock alone", async () => {
@@ -345,12 +355,12 @@ test("the project's computed imports are reported under its own lock alone", asy
   await steps({ ...CHAIN, ...PROJECT_LOCK }, [edit, ["tools/help.mjs: locked_module_changed by ESPALIER.mjs", `${VAULT}: untraceable_import by ESPALIER.mjs`]]);
 });
 
-test("the project's own choice of a bases module is reported while a base has locks", async () => {
-  const changed = ["espalier.config.yaml: locked_config_changed by ESPALIER.mjs,docs/a.md.mjs,src/ESPALIER.mjs"];
+test("the project's own choice of a bases module is reported while the project has locks", async () => {
+  const changed = ["espalier.config.yaml: locked_config_changed by docs/a.md.mjs"];
   const naming = (module: string): string => config("../l1", `lint:\n  bases: ${module}\n`);
   const script = "export default ({ base }) => [base];\n";
   await steps({ ...CHAIN, "app/bases.mjs": script },
-    [{ "app/espalier.config.yaml": naming("./bases.mjs"), "app/addons.mjs": "export default {};\n" }, changed],
+    [{ "app/espalier.config.yaml": naming("./bases.mjs") }, changed],
     [{ "app/bases.mjs": `// edited\n${script}` }, changed],
     // A file in the base's folder is the base's, though the project names it.
     [{ "app/espalier.config.yaml": naming("../l1/tools/bases.mjs") }, changed],
@@ -361,17 +371,19 @@ test("the project's own choice of a bases module is reported while a base has lo
   );
 });
 
-test("a freeze of a base's contract holds an instance the project leaves implicit, with or without its module", async () => {
-  const closed: Files = { ...BASE, [`l0/espalier/${CONTRACT}/ESPALIER.mjs`]: 'export const protection = "frozen";\n', [`l0/espalier/${CONTRACT}/[part].md.mjs`]: INERT };
-  const by = `${CONTRACT}/ESPALIER.mjs`;
+test("a member the project freezes is held with or without a note on its files, and the base's own freeze holds nothing", async () => {
+  const at = "app/espalier/src/Vault/ESPALIER.mjs";
+  const vault: Files = { ...BASE, [`l0/espalier/${CONTRACT}/[part].md.mjs`]: INERT, "l0/espalier/ESPALIER.mjs": 'export const protection = "frozen";\n' };
   const change: Files = { "app/src/Vault/main.tolk": "changed", "app/src/Vault/a.md": "" };
+  await steps(vault, [change, []]);
+  const by = "src/Vault/ESPALIER.mjs";
   const expected = [`src/Vault/main.tolk: frozen_file_changed by ${by}`, `src/Vault/a.md: frozen_file_changed by ${by}`];
-  for (const declared of [{}, { "app/espalier/src/Vault/main.tolk.mjs": INERT }, { "app/espalier/src/Vault/ESPALIER.mjs": INERT }] as Files[]) {
-    await steps({ ...closed, ...declared }, [change, expected]);
-    // Declaring it in the same change, or no longer, does not let it out.
-    await steps({ ...closed, ...declared }, [{ ...change, "app/espalier/src/Vault/a.md.mjs": INERT, ...Object.fromEntries(Object.keys(declared).map((file) => [file, null])) }, expected]);
+  for (const declared of [{}, { "app/espalier/src/Vault/main.tolk.mjs": INERT }] as Files[]) {
+    const frozen = { ...vault, ...declared, [at]: 'export const protection = "frozen";\n' };
+    await steps(frozen, [change, expected]);
+    // Reopening it in the same change does not let it out.
+    await steps(frozen, [{ ...change, [at]: INERT }, [...expected, `espalier/${by}: locked_module_changed by ${by}`]]);
   }
-  await steps({ ...closed, "app/espalier/src/Vault/main.tolk.mjs": INERT, "app/src/Vault/a.md": "" }, [{ "app/src/Vault/a.md": null }, [`src/Vault/a.md: frozen_file_changed by ${by}`]]);
 });
 
 test("several bases each answer by the project's locks of their own revision", async () => {
@@ -481,47 +493,40 @@ async function upgraded(v1: Files, v2: Files, project: Files, body: (dir: string
   });
 }
 
-test("a revision is still read after an upgraded base locks what its overlay declared then", async () => {
+test("an upgrade of a base is judged by the rules installed now, and its locks and freezes are its own", async () => {
   const sql = "migrations/[number=00000]_[name@snake].sql.mjs";
   const open: Files = { [sql]: INERT, "src/[name@kebab].ts.mjs": INERT };
-  const locked: Files = { ...open, [sql]: 'export const protection = "frozen";\n', "migrations/ESPALIER.mjs": LOCKED, "src/ESPALIER.mjs": LOCKED };
-  const reference = `export const instanceOf = "[number=00000]_[name@snake].sql";\n`;
-  const files: Files = { "migrations/00001_films.sql": "1", "migrations/00002_users.sql": "2", "espalier/migrations/00001_films.sql.mjs": `${reference}export const protection = "open";\n` };
-
-  // A looser setting, which the change drops. The base installed now freezes both files, at the revision too.
+  const locked: Files = { ...open, "migrations/ESPALIER.mjs": 'export const protection = "frozen";\n', "src/ESPALIER.mjs": LOCKED };
+  const note = "espalier/migrations/00001_films.sql.mjs";
+  const files: Files = { "migrations/00001_films.sql": "1", "migrations/00002_users.sql": "2", [note]: 'export const protection = "open";\n' };
   await upgraded(open, locked, files, async (dir, issues) => {
-    // The working tree is held to the lock.
-    await assert.rejects(issues(), { code: "layer_weakens_base" });
-    writeFiles(dir, { "espalier/migrations/00001_films.sql.mjs": reference });
+    writeFiles(dir, { "migrations/00001_films.sql": "changed", "migrations/00002_users.sql": "changed", [note]: INERT });
     assert.deepEqual(await issues(), []);
-    writeFiles(dir, { "migrations/00001_films.sql": "changed", "migrations/00002_users.sql": "changed" });
-    assert.deepEqual(await issues(), ["migrations/00001_films.sql: frozen_file_changed", "migrations/00002_users.sql: frozen_file_changed"]);
   });
-
   // The project's own locks at the revision still ask, except for a module that says "open" itself.
   await upgraded(open, locked, { ...files, "espalier/ESPALIER.mjs": LOCKED }, async (dir, issues) => {
-    writeFiles(dir, { "espalier/migrations/00001_films.sql.mjs": reference });
+    writeFiles(dir, { [note]: INERT });
     assert.deepEqual(await issues(), []);
     writeFiles(dir, { "espalier/ESPALIER.mjs": INERT });
     assert.deepEqual(await issues(), ["espalier/ESPALIER.mjs: locked_module_changed"]);
   });
+  // A new version that makes a collection append-only holds the members that are on the main branch.
+  const main = `name: x\nextends: fw/espalier\nignoreFiles: [.gitignore]\nskip: []\nlint:\n  main: main\n`;
+  await upgraded(open, { ...open, [sql]: "export const appendOnly = true;\n" }, { ...files, "espalier.config.yaml": main }, async (dir, issues) => {
+    writeFiles(dir, { "migrations/00001_films.sql": "changed", "migrations/00003_items.sql": "3" });
+    assert.deepEqual(await issues(), ["migrations/00001_films.sql: append_only_changed"]);
+  });
+});
 
-  // A rule of the project's own, for a path the base admits nothing at.
-  await upgraded(open, locked, { "espalier/src/Notes.md.mjs": 'export const protection = "frozen";\n', "src/Notes.md": "1" }, async (dir, issues) => {
-    await assert.rejects(issues(), { code: "locked_base_directory" });
+test("a new version that admits less refuses what the project declared, and the revision is still read once it is gone", async () => {
+  // A name the new base no longer admits.
+  await upgraded({ "src/[name].md.mjs": INERT, "src/a.ts.mjs": INERT }, { "src/a.ts.mjs": INERT }, {
+    "espalier/src/Notes.md.mjs": 'export const protection = "frozen";\n', "src/Notes.md": "1", "src/a.ts": "",
+  }, async (dir, issues) => {
+    await assert.rejects(issues(), { code: "outside_base" });
     rmSync(path.join(dir, "espalier/src/Notes.md.mjs"));
     rmSync(path.join(dir, "src/Notes.md"));
     assert.deepEqual(await issues(), ["espalier/src/Notes.md.mjs: locked_module_changed", "src/Notes.md: frozen_file_changed"]);
-  });
-
-  // An instance that adds rules where its contract is silent, which the lock no longer allows.
-  const contract: Files = { "lib/[part@Pascal]/main.ts.mjs": INERT };
-  const own: Files = { "espalier/lib/Vault/other.ts.mjs": INERT, "espalier/lib/Vault/[any].md.mjs": INERT, "lib/Vault/other.ts": "", "lib/Vault/main.ts": "" };
-  await upgraded(contract, { ...contract, "lib/ESPALIER.mjs": LOCKED }, own, async (dir, issues) => {
-    await assert.rejects(issues(), { code: "locked_base_directory" });
-    rmSync(path.join(dir, "espalier/lib"), { recursive: true });
-    rmSync(path.join(dir, "lib/Vault/other.ts"));
-    assert.deepEqual(await issues(), []);
   });
 });
 
@@ -531,10 +536,9 @@ test("a revision that fails for a reason of its own still stops the run, and nam
   const minimum = "export const minMatches = 2;\n";
   for (const lock of [{}, { "src/ESPALIER.mjs": LOCKED }] as Files[]) {
     await upgraded(open, { "src/[name@kebab].ts.mjs": minimum, ...lock }, {
-      "espalier/src/[name@kebab].ts.mjs": "export const minMatches = 1;\n", "espalier/src/Notes.md.mjs": INERT, "src/Notes.md": "", "src/a.ts": "", "src/b.ts": "",
+      "espalier/src/[name@kebab].ts.mjs": "export const minMatches = 1;\n", "src/a.ts": "", "src/b.ts": "",
     }, async (dir, issues) => {
       rmSync(path.join(dir, "espalier"), { recursive: true });
-      rmSync(path.join(dir, "src/Notes.md"));
       await assert.rejects(issues(), (error: Error & { code: string; detail: Record<string, unknown> }) => {
         assert.deepEqual([error.code, error.detail["cause"]], ["base_unreadable", "layer_weakens_base"]);
         assert.match(error.message, /minMatches/);

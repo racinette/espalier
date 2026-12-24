@@ -19,7 +19,7 @@
     │
     └─ vendor/ ❄️      third-party code, kept as received
 
-❄️ marks files that do not change once merged, and everything under it: add a new file where a pattern admits one; a frozen directory or declared group admits none (`espalier help locks`).
+❄️ marks frozen files, and everything under it: they do not change without approval, and a frozen directory or declared group takes no new file (`espalier help locks`).
 
 Before changing a rule, ask `espalier explain <path>` whether it is locked.
 
@@ -124,10 +124,13 @@ work in a catch-all or widen an open pattern to avoid asking.
 
 Files marked ❄️ in **Project layout** or in a heading are frozen, and so is
 everything under the mark until a ☀️, and the members it counts as frozen.
-Once merged, never edit, rename or delete one, even to fix it: add a new file
-where a pattern admits one, such as the next migration. A frozen directory or
-declared group takes no new file either; report the path the work needs and
+Never edit, rename or delete one, even to fix it. A frozen directory or
+declared group takes no new file either. Report the path the work needs and
 wait for approval.
+
+A collection marked append-only grows: add a new member, such as the next
+migration. Never edit, rename or delete one that is on the main branch, or add
+a file to it, even to fix it: add a new one that corrects it.
 
 Use `espalier build --force` only to restore a generated file whose provenance
 marker was removed; it authorizes overwriting an unmarked document at a

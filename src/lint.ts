@@ -10,14 +10,15 @@ import { prepareAddons, snapshot, type Invocation, type Job, type SourceSnapshot
 import { applyMarkers } from "./suppression.js";
 import { jobLimit, runJobs, type Jobs } from "./workers.js";
 import { admitConstraint, admissionGlobs, perInstance } from "./targets.js";
-import { beneathContract, isDirectoryOwnership, isOwnership, requirements, resolveDirectory, structuralChecks, type CaptureValue, type UndeclaredDirectory } from "./match.js";
+import { beneathContract, isDirectoryOwnership, isOwnership, requirements, resolveDirectory, structuralChecks, type CaptureValue, type UndeclaredDirectory, hasAppendOnly } from "./match.js";
 import type { Issue, Reporter } from "./output.js";
 import { eachChild } from "./nested.js";
 import { matchSegment, segmentName, unquote } from "./pattern.js";
 import { openConfig, type Repository } from "./repository.js";
 import { excludedBy } from "./ignore.js";
 import { guardedModules } from "./guardMarks.js";
-import { baseRevisions, frozenViolations, loadBase, lockViolations, type Base } from "./locks.js";
+import { appendOnlyViolations, baseRevisions, frozenViolations, loadBase, lockViolations, mainRevision, type Base } from "./locks.js";
+import { resolveRevision } from "./git.js";
 
 export interface LintOptions {
   cwd: string;
@@ -28,6 +29,8 @@ export interface LintOptions {
   jobs?: Jobs;
   /** A git revision whose locks and frozen files the change is checked against. docs/LOCKS.MD. */
   base?: string;
+  /** The espalier is a layer of the one that runs it, so a scope of its rules is all of it. */
+  layer?: boolean;
 }
 
 /**
@@ -49,10 +52,18 @@ function admittedBy(instance: GroupInstance, file: { path: string; captures: Rec
   return !instance.narrows || matchSegment(instance.segment, file.path.slice(file.path.lastIndexOf("/") + 1), file.captures) !== null;
 }
 
-/** Whether every path asked about is the espalier's own: its rules or its configuration. */
+/** What a lint of an espalier's rules alone is given. */
+const rulesOf = (config: Config): string[] => [path.join(config.root, config.espalierRoot), config.configPath];
+
+/**
+ * Whether only the espalier is asked about, its configuration named among its
+ * rules: how a base is checked, which has no files of its own to check.
+ * docs/LOCKS.MD "A change to a base".
+ */
 function ofTheRules({ cwd, paths }: LintOptions, config: Config): boolean {
   const rules = path.join(config.root, config.espalierRoot);
-  return paths.length > 0 && paths.map((entry) => path.resolve(cwd, entry))
+  const named = paths.map((entry) => path.resolve(cwd, entry));
+  return named.includes(config.configPath) && named
     .every((at) => at === config.configPath || at === rules || at.startsWith(`${rules}${path.sep}`));
 }
 
@@ -63,7 +74,8 @@ export async function lint(options: LintOptions, reporter: Reporter): Promise<nu
   let repository: Repository;
   let here: number;
   try {
-    repository = await openConfig(config, {}, ofTheRules(options, config));
+    const rulesAlone = ofTheRules(options, config);
+    repository = await openConfig(config, rulesAlone ? { topmost: "layer" } : {}, rulesAlone);
     here = await lintOne(repository, { ...options, paths: options.paths }, reporter, limit);
   } finally {
     implementations.close();
@@ -77,13 +89,14 @@ export async function lint(options: LintOptions, reporter: Reporter): Promise<nu
     return absolute.some((target) => target === at || target.startsWith(`${at}${path.sep}`) || at.startsWith(`${target}${path.sep}`));
   };
 
-  const below = await eachChild(root, repository.children.filter(reaches), reporter, (childRoot, childReporter) =>
-    lint({
-      ...options, cwd: childRoot, config: undefined, paths: absolute,
+  const below = await eachChild(root, repository.children.filter(reaches), reporter, (childRoot, childReporter) => {
+    const layer = repository.layers.some((child) => path.join(root, child) === childRoot);
+    return lint({
+      ...options, cwd: childRoot, config: undefined, layer, paths: layer ? rulesOf(loadConfig(undefined, childRoot)) : absolute,
       // The same revision holds every child at the same place.
       ...(options.base === undefined ? {} : { base: options.base }),
-    }, childReporter),
-  );
+    }, childReporter);
+  });
 
   return Math.max(here, below);
 }
@@ -230,63 +243,59 @@ async function collect(
   }
 
   // A change is judged against its base revision, opt-in: the espalier by
-  // the locks in force there, the files by what was frozen there.
+  // the locks in force there, the files by what was frozen there, and the
+  // append-only collections by what the main branch has.
   // docs/LOCKS.MD "Checking against a base revision".
   if (options.base !== undefined) {
-    const anchor = await loadBase(config.root, options.base, ofTheRules(options, config));
-    const loaded = new Map<string, Base>();
-    if (anchor !== null) loaded.set(options.base, anchor);
+    const rulesAlone = ofTheRules(options, config);
+    const loaded = new Map<string, Base | null>();
+    const at = async (revision: string): Promise<Base | null> => {
+      const commit = resolveRevision(config.root, revision);
+      if (!loaded.has(commit)) loaded.set(commit, await loadBase(config.root, revision, rulesAlone));
+      return loaded.get(commit)!;
+    };
     try {
+      const anchor = await at(options.base);
       const revisions = anchor === null ? [] : await baseRevisions(anchor, options.base, config.root);
       // A finding against several bases is reported once, against the first
       // that shows it. docs/LOCKS.MD "Choosing the bases".
       const reported = new Set<string>();
       const once = (target: string, code: string, message: string, metadata: Record<string, unknown>): void => {
         const key = `${code}\0${target}\0${String(metadata["added"] ?? "")}`;
-        if (reported.has(key)) return;
+        if (reported.has(key) || !inScope(target)) return;
         reported.add(key);
         builtin(target, code, message, metadata);
       };
       for (const revision of revisions) {
-        let base = loaded.get(revision);
-        if (base === undefined) {
-          const opened = await loadBase(config.root, revision, ofTheRules(options, config));
-          if (opened === null) continue;
-          loaded.set(revision, base = opened);
+        const base = await at(revision);
+        if (base === null) continue;
+        for (const violation of await lockViolations(base.side, { config, espalier })) {
+          const { code, message, lockedBy } = violation;
+          if ("configFile" in violation) once(violation.configFile, code, message, { lockedBy, base: revision });
+          else if ("file" in violation) once(violation.file, code, message, { via: violation.file, modules: violation.modules, lockedBy, base: revision });
+          else once(`${config.espalierRoot}/${violation.module}`, code, message, { module: violation.module, lockedBy, base: revision });
         }
-        const head = { config, espalier };
-        for (const violation of await lockViolations(base.side, head)) {
-          if ("configFile" in violation) {
-            if (!inScope(violation.configFile)) continue;
-            once(violation.configFile, violation.code, violation.message, { lockedBy: violation.lockedBy, base: revision });
-            continue;
-          }
-          if ("file" in violation) {
-            if (!inScope(violation.file)) continue;
-            once(violation.file, violation.code, violation.message, { via: violation.file, modules: violation.modules, lockedBy: violation.lockedBy, base: revision });
-            continue;
-          }
-          const target = `${config.espalierRoot}/${violation.module}`;
-          if (!inScope(target)) continue;
-          once(target, violation.code, violation.message, {
-            module: violation.module, lockedBy: violation.lockedBy, base: revision,
-          });
+        for (const { path: file, frozenBy, deleted, added } of frozenViolations(base, repository, config.root)) {
+          once(file, "frozen_file_changed", added
+            ? `this file joins what ${frozenBy} froze, and is new since ${revision}; adding to it needs explicit authorization`
+            : `this file is frozen by ${frozenBy} and ${deleted ? "was removed" : "changed"} since ${revision}; changing it needs explicit authorization`,
+          { frozenBy, deleted, added, base: revision });
         }
-        for (const violation of frozenViolations(base, repository, config.root)) {
-          if (!inScope(violation.path)) continue;
-          if (violation.added) {
-            once(violation.path, "frozen_file_changed",
-              `this file joins what ${violation.frozenBy} froze, and is new since ${revision}; adding to it needs explicit authorization`,
-              { frozenBy: violation.frozenBy, deleted: false, added: true, base: revision });
-            continue;
-          }
-          once(violation.path, "frozen_file_changed",
-            `this file is frozen${violation.frozenBy === null ? "" : ` by ${violation.frozenBy}`} and ${violation.deleted ? "was removed" : "changed"} since ${revision}${violation.appendable ? "; add a new file instead where the contract admits one" : "; changing it needs explicit authorization"}`,
-            { frozenBy: violation.frozenBy, deleted: violation.deleted, added: false, base: revision });
+      }
+      // The rules at both ends count, so dropping the collection or the key in
+      // one change does not end the comparison.
+      const { main } = config.lint.main === null && anchor !== null ? anchor.side.config.lint : config.lint;
+      if (!rulesAlone && (main !== null || hasAppendOnly(espalier) || (anchor !== null && hasAppendOnly(anchor.side.espalier)))) {
+        const base = await at(mainRevision(config.root, main));
+        for (const { path: file, unit, by, deleted, added } of base === null ? [] : appendOnlyViolations(base, repository, config.root)) {
+          const member = unit === "file" ? "this file is" : `this file ${added ? "joins" : "is in"} a ${unit} that is`;
+          once(file, "append_only_changed",
+            `${member} on ${main} already, and ${by} is append-only: ${added ? `a ${unit} there takes no new file` : `it ${deleted ? "was removed or renamed" : "changed"}`}; add a new ${unit} instead, or have this change approved`,
+            { appendOnlyBy: by, unit, deleted, added, main });
         }
       }
     } finally {
-      for (const base of loaded.values()) base.dispose();
+      for (const base of loaded.values()) base?.dispose();
     }
   }
 
@@ -341,7 +350,8 @@ async function collect(
 
   const sources = snapshot(config.root, repository.visible);
   run.sources = sources;
-  const prepared = await prepareAddons(config.addonPaths, sources, config.root);
+  // A base checked by its rules alone has no files, and its addons may ask for one.
+  const prepared = await prepareAddons(repository.rulesOnly ? [] : config.addonPaths, sources, config.root);
   const jobs: Job[] = [];
   const checkFiles = (module: StructuralRule["module"], modulePath: string): string[] => {
     if (module.checks !== undefined) return module.checks.map((entry) => entry.file);
@@ -601,7 +611,7 @@ async function collect(
   // a rule invoked on another file. Only a run where every rule ran over every
   // file can say no rule reported it.
   run.complete = scope === null && options.rule === undefined;
-  run.partial = scope === null ? null : repository.unread.length > 0 ?
-    `partial run: the rules alone were checked, since ignoreFiles names ${repository.unread.join(", ")}, which is not here.` :
+  run.partial = scope === null || options.layer === true ? null : repository.rulesOnly ?
+    "partial run: the rules alone were checked, as those of a base that others extend." :
     `partial run: ${considered} of ${repository.visible.length} file${repository.visible.length === 1 ? "" : "s"} checked. A scoped run cannot tell you the repository conforms.`;
 }

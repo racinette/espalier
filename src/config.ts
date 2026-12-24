@@ -71,6 +71,8 @@ export interface Config {
   addonPaths: string[];
   lint: {
     jobs: number | "auto";
+    /** The revision that stands for the main branch, which append-only collections are compared with; never a base's. */
+    main: string | null;
     /**
      * Absolute path of the module choosing the revisions `lint --base`
      * checks against, or null for the named revision alone.
@@ -183,13 +185,13 @@ function asBoolean(value: unknown, key: string): boolean {
  * `bases` is resolved against `root`, the directory of the file that names it.
  */
 export function parseLintConfig(value: unknown, root: string): Config["lint"] {
-  if (value === undefined) return { jobs: "auto", bases: null };
+  if (value === undefined) return { jobs: "auto", bases: null, main: null };
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
     fail("config_invalid_value", "lint must be a mapping");
   }
   const entries = value as Record<string, unknown>;
   for (const key of Object.keys(entries)) {
-    if (key !== "jobs" && key !== "bases") fail("config_unknown_key", `unknown configuration key "lint.${key}"`);
+    if (key !== "jobs" && key !== "bases" && key !== "main") fail("config_unknown_key", `unknown configuration key "lint.${key}"`);
   }
   const jobs = "jobs" in entries ? entries["jobs"] : "auto";
   if (jobs !== "auto" && (typeof jobs !== "number" || !Number.isSafeInteger(jobs) || jobs < 1)) {
@@ -199,7 +201,11 @@ export function parseLintConfig(value: unknown, root: string): Config["lint"] {
   if (bases !== null && (typeof bases !== "string" || bases === "")) {
     fail("config_invalid_value", "lint.bases must be the path of a module");
   }
-  return { jobs, bases: bases === null ? null : path.resolve(root, bases) };
+  const main = entries["main"] ?? null;
+  if (main !== null && (typeof main !== "string" || main.trim() === "" || main.startsWith("-"))) {
+    fail("config_invalid_value", "lint.main must name a revision, such as origin/main");
+  }
+  return { jobs, bases: bases === null ? null : path.resolve(root, bases), main };
 }
 
 function canonicalConfigPath(configPath: string): string {
@@ -397,7 +403,7 @@ function loadConfigChain(
   }
 
   const lint = base !== null && values["lint"] === undefined
-    ? base.lint
+    ? { ...base.lint, main: null }
     : parseLintConfig(values["lint"], root);
 
   const espalierAbsolute = path.join(root, espalierRoot);

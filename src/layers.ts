@@ -1,12 +1,13 @@
 // What an espalier says of a module added to it: whether the rules there
 // still hold for everything with it, or it is a rule of its own, or it takes
-// something away from a rule. docs/LOCKS.MD "What locked means" and
-// "With `extends`".
+// something away from a rule. One answer decides what a project may add to its
+// bases and what `lint --base` asks approval for in a locked place.
+// docs/LOCKS.MD "What locked means" and "With `extends`".
 
 import { LEGACY_NODE_DESCRIPTION, NODE_DESCRIPTION, type NodeDoc, type StepDirectory, type TrieNode } from "./compile.js";
 import { fail } from "./errors.js";
 import { effectiveChildren, selectChild } from "./match.js";
-import { directoryModule, type Setting } from "./protection.js";
+import { directoryModule } from "./protection.js";
 import {
   intersectSegments,
   isStrictSubset,
@@ -187,8 +188,12 @@ export interface Overlay extends Added {
   base: Existing;
   /** The module paths this layer has and none beneath does. */
   added: readonly string[];
-  /** What a layer beneath sets in a directory, or for a rule in it, when it is not open. */
-  setting: (at: string, file?: string) => (Setting & { layer: string }) | null;
+  /**
+   * Set for the espalier a command runs on: what it extends, and its rule
+   * tree and configuration as `lint` names them. A layer beneath it may add
+   * to the shape, and it may not.
+   */
+  project?: { extends: string; rules: string };
   /** Takes each refusal, so all are found; without it the first one fails. */
   refuse?: (refusal: Refusal) => void;
 }
@@ -198,35 +203,27 @@ export interface Refusal {
   module: string;
   code: string;
   message: string;
-  /** The base's lock that refuses it, and the layer that has it; without one, a base's rule does. */
-  lock?: { by: string; layer: string };
 }
 
 /**
- * Refuses what an overlay may not add to the layers beneath it: anywhere, an
- * exception to one of their rules or a pattern that shares names with one,
- * and where they lock, any rule of its own. A base cannot give approval, so
- * what would need it does not compile. docs/LOCKS.MD "With `extends`".
+ * Refuses what an espalier may not add to the layers beneath it: anywhere, an
+ * exception to one of their rules or a pattern that shares names with one, and
+ * in a project, which its bases give its shape, any rule of its own.
+ * docs/LOCKS.MD "With `extends`".
  */
-export function checkOverlay({ base, added, docs, exported, setting, refuse }: Overlay): void {
+export function checkOverlay({ base, added, docs, exported, project, refuse }: Overlay): void {
   const classify = classifier(base, { docs, exported });
   const excepted = [...exported].filter(([module, reference]) => reference === null && !added.includes(module)).map(([module]) => module);
   const described = [...docs].filter(([at, doc]) => doc.exception === true && base.nodes.has(at)).map(([at, doc]) => join(at, doc.source ?? NODE_DESCRIPTION));
   for (const module of [...new Set([...added, ...excepted, ...described])].sort()) {
     const addition = classify(module);
-    if (addition.kind === "free") continue;
-    const directory = parentOf(module);
-    const by = setting(directory, module.slice(0, -".mjs".length));
-    if (by !== null) {
-      const message = `${module}: ${addition.reason}, and ${by.by} in ${by.layer} locks this directory. Under a base's lock an overlay adds guidance and checks to the base's modules and declares members of its patterns; a new path, pattern or constraint belongs in the base, or in a layer of your own on a base that is not locked`;
-      if (refuse === undefined) fail("locked_base_directory", message, { lockedBy: by.by, layer: by.layer });
-      refuse({ module, code: "locked_base_directory", message, lock: { by: by.by!, layer: by.layer } });
-      continue;
-    }
-    if (addition.kind === "against") {
-      const message = `${module}: ${addition.reason} in a base layer, and a base's rule is never replaced; remove it, or change the base`;
-      if (refuse === undefined) fail("layer_weakens_base", message);
-      refuse({ module, code: "layer_weakens_base", message });
-    }
+    if (addition.kind === "free" || (addition.kind === "new" && project === undefined)) continue;
+    const against = addition.kind === "against";
+    const message = against
+      ? `${module}: ${addition.reason} in a base layer, and a base's rule is never replaced; remove it, or change the base`
+      : `${module}: ${addition.reason}, and this project extends ${project!.extends}, which says everything the project may hold. A project declares members of its base's patterns, and adds guidance and checks to its rules; to add a path, a pattern or a constraint, write a layer: an espalier with this module that extends ${project!.extends}, and extend that instead. If this espalier is itself a layer that others extend, check it by its rules alone, with \`espalier lint ${project!.rules}\``;
+    if (refuse !== undefined) refuse({ module, code: against ? "layer_weakens_base" : "outside_base", message });
+    else if (against) fail("layer_weakens_base", message, { module });
+    else fail("outside_base", message, { module });
   }
 }

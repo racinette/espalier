@@ -87,7 +87,7 @@
           │
           └─ schema.ts                   the response schema
 
-- ❄️ files that do not change once merged, and everything under it: add a new file where a pattern admits one; a frozen directory or declared group admits none (`espalier help locks`).
+- ❄️ frozen files, and everything under it: they do not change without approval, and a frozen directory or declared group takes no new file (`espalier help locks`).
 - 📋 an abstract contract: every match must be declared in the espalier, and an undeclared one is reported.
 - A named file or directory must exist unless it is tagged `(optional)`.
 - 🔁 a contract that repeats at any depth. Every directory beneath it that the layout does not name is one more level of it. A level that holds any of the contract's files is an instance; one that holds none is only a path to deeper levels.

@@ -1262,7 +1262,7 @@ The child is an ordinary directory of its own kind. A slot is instantiated by
 any governed file beneath it, as a dynamic directory is, whether or not the
 level it is in is occupied, so a slot that exists requires its `default.tsx`.
 It is declared at its real path by its own segment, `instanceOf = "@[slot]"`,
-and may be abstract or frozen; see
+and may be abstract or append-only; see
 [Declaring an instance at depth](INSTANCES.MD#declaring-an-instance-at-depth).
 Under `{name}(0..)` it is in addition a level of the contract when the
 contract's files occupy it. A file of the child's own, such as its
@@ -1495,8 +1495,9 @@ sibling dynamic leaf in the effective inherited directory. So may a file named
 by back-references, such as `{feature}.ts`, which names one file per instance;
 see [INSTANCES.MD](INSTANCES.MD#declaring-a-file). References are
 contract names, not JavaScript imports. A directory inherits its base's entire
-structure. Local declarations may specialize admitted children and declare paths
-the base is silent on; they take no name from one of the base's rules. Same-name
+structure. Local declarations may specialize admitted children and, in the espalier
+that has the contract or in a [layer](CONFIG.MD#building-on-a-base) on it, declare
+paths the base is silent on; they take no name from one of the base's rules. Same-name
 inherited static children are refined implicitly.
 
 Inherited checks always execute, followed by local checks. Each check retains

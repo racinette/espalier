@@ -42,9 +42,9 @@ function create(root: string, ...args: string[]): { status: number; warnings: st
 const refused = (files: string, module: string): string =>
   `${files} what \`espalier/${module}\` freezes; \`lint --base\` reports ${files.includes(",") ? "them" : "it"} as \`frozen_file_changed\` against any base where that freeze is in force`;
 
-test("a frozen pattern admits a new file without a warning", () => {
+test("an append-only pattern admits a new file without a warning", () => {
   scratch({
-    "espalier/migrations/[num=0000]_[table=a+].sql.mjs": `${RULE}export const protection = "frozen";\n`,
+    "espalier/migrations/[num=0000]_[table=a+].sql.mjs": `${RULE}export const appendOnly = true;\n`,
     "migrations/0001_users.sql": "",
   }, (root) => {
     assert.deepEqual(create(root, "migrations/0002_orders.sql"), { status: 0, warnings: [] });
@@ -69,7 +69,7 @@ test("a frozen declared group warns for every new file, and preview warns withou
   });
 });
 
-test("a directory written into a frozen directory warns once, naming every file it adds, unless it is the first", () => {
+test("a directory written into a frozen directory warns once, naming every file it adds, though it was empty", () => {
   const files = {
     "espalier/packs/ESPALIER.mjs": `${RULE}export const protection = "frozen";\n`,
     "espalier/packs/[pack=a+]/a.md.mjs": RULE,
@@ -78,8 +78,7 @@ test("a directory written into a frozen directory warns once, naming every file 
   scratch({ ...files, "packs/base/a.md": "", "packs/base/b.md": "" }, (root) => {
     assert.deepEqual(create(root, "packs/core/"), { status: 0, warnings: [refused("`packs/core/a.md`, `packs/core/b.md` join", "packs/ESPALIER.mjs")] });
   });
-  // A frozen directory without files is not merged yet, so its first ones change nothing.
   scratch(files, (root) => {
-    assert.deepEqual(create(root, "packs/core/"), { status: 0, warnings: [] });
+    assert.equal(create(root, "packs/core/").warnings.length, 1);
   });
 });

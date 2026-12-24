@@ -5,15 +5,15 @@
 ## Project layout
 
     locales/
-    └─ [lang=a+].json ❄️ 0+  one language's translations
+    └─ [lang=a+].json 0+  one language's translations (append-only)
 
-❄️ marks files that do not change once merged, and everything under it: add a new file where a pattern admits one; a frozen directory or declared group admits none (`espalier help locks`). A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
+An `(append-only)` pattern grows: add a new match; do not edit, rename or delete one that is on the main branch, or add a file to it (`espalier help locks`). A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
 
 In `[lang=a+]`, the text after `=` is a mask: each character matches one character of the name. `a` matches a lowercase letter. `+` repeats the element before it one or more times. `espalier help matching` has the full grammar.
 
 Before changing a rule, ask `espalier explain <path>` whether it is locked.
 
-## `[lang=a+].json` ❄️ — one language's translations
+## `[lang=a+].json` — one language's translations
 
 Keys match the English file.
 

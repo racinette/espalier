@@ -1,6 +1,6 @@
 // `espalier guard`: close parts of a repository for one piece of work, and
 // open what the work needs. docs/cli/guard/README.MD, docs/LOCKS.MD
-// "Guarding a branch".
+// "Guarding a piece of work".
 //
 // A guard is an ordinary change to the espalier: `protection` exports, and
 // the declarations an opening needs. Every change is
@@ -24,10 +24,10 @@ import {
 } from "./compile.js";
 import { fail, OperationalError } from "./errors.js";
 import { createdModule, guardedModules, markExports, type Setting } from "./guardMarks.js";
-import { isDirectoryOwnership, isOwnership, leadsOn, resolve, resolveDirectory } from "./match.js";
+import { groupsHolding, isDirectoryOwnership, isOwnership, leadsOn, resolve, resolveDirectory } from "./match.js";
 import type { Reporter } from "./output.js";
-import { directorySpeakers, settle, stricter, type Protection } from "./protection.js";
-import { quoteMask, quoteName } from "./pattern.js";
+import { describesDirectory, directoryModule, directoryOf as parent, isWildcard, ruleSetting, statements, stricter, type Protection } from "./protection.js";
+import { quoteMask, quoteName, unquote } from "./pattern.js";
 import { open, type Repository } from "./repository.js";
 
 export interface GuardOptions {
@@ -76,7 +76,6 @@ function rules(node: TrieNode, at = ""): { rule: StructuralRule; directory: stri
   return found;
 }
 
-const parent = (at: string): string => at.includes("/") ? at.slice(0, at.lastIndexOf("/")) : "";
 const leaf = (at: string): string => at.slice(at.lastIndexOf("/") + 1);
 
 /** The module that speaks for exactly the set a target names. */
@@ -239,6 +238,18 @@ export async function guard(options: GuardOptions, reporter: Reporter): Promise<
   const repository = await open(options.config, options.cwd);
   const { config, espalier } = repository;
   const rulesRoot = path.join(config.root, config.espalierRoot);
+  /** The slot of a target whose files a flag closes or opens, which is one thing: a statement on a pattern is about its rule. */
+  const thing = (flag: string, target: string): Slot => {
+    const slot = resolveTarget(repository, options.cwd, target);
+    // A declared group is one thing, whatever placeholders its name keeps.
+    const group = (slot.create?.instanceOf ?? espalier.modules.get(slot.module)?.contract) != null && !describesDirectory(slot.module);
+    const at = group ? parent(slot.module) : slot.module;
+    if (isWildcard(at)) {
+      const within = at.split("/").slice(0, at.split("/").findIndex(isWildcard)).join("/");
+      fail("guard_invalid_target", `${target}: --${flag} takes a file, a directory or a declared group, and this is a pattern, which stands for every file or directory it matches; name the directory that holds it, --${flag} ${within === "" ? "." : `${within}/`}, or one member${flag === "close" ? ". --lock closes the rule alone" : ""}`, { target });
+    }
+    return slot;
+  };
   const shown = (module: string): string => `${config.espalierRoot}/${module}`;
 
   const already = guardedModules(rulesRoot, espalier.modules.keys());
@@ -251,25 +262,22 @@ export async function guard(options: GuardOptions, reporter: Reporter): Promise<
   }
 
   // What each module's `protection` becomes: a value, or null to take a looser one away.
-  interface Planned { slot: Slot; setting?: Setting; closed: boolean; opened: string[] }
+  interface Planned { slot: Slot; setting?: Setting; closed: boolean }
   const plan = new Map<string, Planned>();
   const entry = (slot: Slot): Planned => {
     const existing = plan.get(slot.module);
     if (existing !== undefined) return existing;
-    const created: Planned = { slot, closed: false, opened: [] };
+    const created: Planned = { slot, closed: false };
     plan.set(slot.module, created);
     return created;
   };
 
-  /** The modules whose statements reach a slot, whether or not its module is there yet. */
-  const speakersOf = ({ module, create }: Slot): readonly string[] => {
-    const known = espalier.modules.get(module);
-    if (known !== undefined) return known.speakers;
-    const reference = create?.instanceOf ?? null;
-    const directory = parent(module);
-    const contract = reference === null ? [] : [leaf(module) === NODE_DESCRIPTION
-      ? `${path.posix.join(directory, reference)}/${NODE_DESCRIPTION}` : path.posix.join(directory, reference)];
-    return [module, ...contract, ...directorySpeakers(espalier, directory)];
+  /** Whether a module is about something in what another closes: beneath a directory, or a file of a declared group. */
+  const beneath = (closed: string, module: string): boolean => {
+    if (describesDirectory(closed)) return closed === NODE_DESCRIPTION || module.startsWith(`${parent(closed)}/`);
+    const file = module.split("/").map(unquote).join("/").slice(0, -".mjs".length);
+    const owner = resolve(espalier, file);
+    return !describesDirectory(module) && isOwnership(owner) && owner.rule.modulePath === module && groupsHolding(file, owner).includes(closed);
   };
 
   const declare = (slot: Slot): void => {
@@ -279,31 +287,30 @@ export async function guard(options: GuardOptions, reporter: Reporter): Promise<
   };
 
   for (const { flag, target } of closing) {
-    const slot = resolveTarget(repository, options.cwd, target);
+    const slot = flag === "close" ? thing(flag, target) : resolveTarget(repository, options.cwd, target);
     declare(slot);
     const planned = entry(slot);
     planned.closed = true;
     const setting = WRITES[flag];
     // A freeze that already covers it holds more than a lock would, and
     // saying "locked" there would open its files.
-    const held = stricter(settle(espalier.layers, speakersOf(slot)).protection, setting);
-    const own = espalier.layers.at(-1)!.protection;
+    const held = stricter(ruleSetting(espalier, slot.module).protection, setting);
+    const own = statements(espalier);
     const said = own.get(slot.module);
     if (!held && (planned.setting !== undefined && planned.setting !== null ? stricter(setting, planned.setting) : said === undefined || stricter(setting, said))) planned.setting = setting;
     // Closing covers everything beneath: a looser setting there would leave a
-    // hole. A base's leaves none, since each layer answers for itself.
+    // hole.
     for (const [module, value] of own) {
-      if (module === slot.module || !stricter(setting, value) || !espalier.modules.get(module)!.speakers.includes(slot.module)) continue;
+      if (module === slot.module || !stricter(setting, value) || !beneath(slot.module, module)) continue;
       const loose = entry({ target, module });
       if (loose.setting === undefined) loose.setting = null;
     }
   }
 
   for (const target of options.open) {
-    const slot = resolveTarget(repository, options.cwd, target);
+    const slot = thing("open", target);
     declare(slot);
     const planned = entry(slot);
-    planned.opened.push(target);
     if (planned.closed) fail("guard_conflict", `${target} is both closed and opened; name it once`, { target, export: "protection" });
     planned.setting = WRITES.open;
   }
@@ -363,11 +370,6 @@ export async function guard(options: GuardOptions, reporter: Reporter): Promise<
     takeBack();
     reimportModules();
     if (cause instanceof OperationalError) {
-      const { module, export: closed, by } = cause.detail as { module?: string; export?: string; by?: string };
-      const [opened] = cause.code !== "layer_weakens_base" || closed !== "protection" ? [] : plan.get(module!)?.opened ?? [];
-      if (opened !== undefined) {
-        fail("guard_invalid_target", `${opened}: --open cannot open it, so nothing was written: ${by} freezes it in a base this project extends, and the base decides what it closes; leave the target closed, or loosen it in the base`, { target: opened, export: closed, by });
-      }
       fail("guard_invalid", `the guard would leave an espalier that does not compile, so nothing was written: ${cause.message}`, { cause: cause.code });
     }
     throw cause;
