@@ -284,6 +284,10 @@ and nothing else of its style.
   One that looks for `locked = true` or for a code that no longer exists finds nothing
   and lets everything through. An edit to a released migration has the code its rule
   gives, so no list of codes can hold it. Let it read `approvable` instead.
+- A commit hook that runs its gate from the last commit, so that a change cannot weaken
+  it. That gate knows the old codes alone, and refuses the upgrade even once a person has
+  approved it. Teach it first, in a commit of its own before you install this release:
+  let it accept a finding with `approvable: true` beside the codes it knows.
 - A gate that ships with a base and asks whether the base is locked. The project's own
   `espalier/ESPALIER.mjs` is what counts.
 - A gate that asks approval for all of `espalier/` by path. `build` now writes
