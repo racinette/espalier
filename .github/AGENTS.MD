@@ -18,7 +18,7 @@ release procedure itself is `RELEASING.md`, written for the person running it.
     ├─ RELEASING.md    how a release is prepared and published
     │
     └─ RELEASE-[major=0+].[minor=0+].[patch=0+].md 1+
-       one release's notes, published as its GitHub release (23 members
+       one release's notes, published as its GitHub release (24 members
        declared, all 🔒)
 
 A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
@@ -43,7 +43,7 @@ correction is a new release's notes. Publishing a release adds its module,
 `RELEASE-X.Y.Z.md.mjs` with `needsApproval = { files: true }`; the notes of the release
 being prepared stay editable until then.
 
-23 members are declared only so that their files need approval to change.
+24 members are declared only so that their files need approval to change.
 
 ### Adding new instances
 
