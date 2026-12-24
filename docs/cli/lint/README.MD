@@ -231,6 +231,7 @@ call, plus what the runner knows:
 | `ignored` | `{ "reason": string, "line": number }`: the reason and line of the marker that ignored it; present only on an ignored issue. See [Ignoring a warning](#ignoring-a-warning) |
 | `ignorable` | `false`: the rule forbids a marker to ignore this warning or info; present only then. See [Ignoring a warning](#ignoring-a-warning) |
 | `approvable` | `true`: a person may approve this, as a change to something protected or a break of the last release; present only then. See [Approval in a commit gate](../../RELEASES.MD#approval-in-a-commit-gate) |
+| `key` | what a finding of a `beforeRelease` says breaks; present only where the rule names it. See [What an approval covers](../../RELEASES.MD#what-an-approval-covers) |
 
 Human output uses the rendered description in rule headings. The JavaScript
 API also exposes `description` and `referenceImplementation` on its `Issue`
@@ -539,7 +540,7 @@ Every line carries a `kind` — `issue`, `warning`, or `failure`. A reader dispa
 The runner promises nothing about the order issues arrive in. Within one lint
 invocation, it reports the first occurrence of each distinct finding and drops
 identical repeats. Equality uses the normalized path, code, message, severity,
-line, column, and deeply equal metadata; object key order does not matter.
+line, column, `key`, and deeply equal metadata; object key order does not matter.
 Omitted defaults and their explicit equivalents describe the same finding.
 `ignorable` is not part of equality: a finding repeated with
 `ignorable: false` is the same finding, reported once, and the one reported

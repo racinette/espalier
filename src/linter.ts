@@ -17,6 +17,18 @@ export interface LintIssue {
 }
 
 export type EmitIssue = (issue: LintIssue) => void;
+
+/** What a `beforeRelease` reports. */
+export interface ReleaseIssue extends LintIssue {
+  /**
+   * Names the thing that breaks, such as one field of an API. An approval then
+   * holds for that thing, whatever else changes; without it, for the files as
+   * they were approved. docs/RELEASES.MD "Approval".
+   */
+  key?: string;
+}
+
+export type EmitReleaseIssue = (issue: ReleaseIssue) => void;
 export type ListFiles = (pattern: string) => Promise<string[]>;
 export type ReadFile = (path?: string) => Promise<string>;
 export type AggregateReadFile = (path: string) => Promise<string>;
@@ -122,6 +134,7 @@ export interface ReleaseContext<
   /** How the file differs from the last release. */
   change: "added" | "modified" | "deleted";
   released: Released;
+  emit: EmitReleaseIssue;
 }
 
 /** The context of an aggregate constraint's `beforeRelease`. */
@@ -130,6 +143,7 @@ export interface AggregateReleaseContext<
   Addons = Record<string, unknown>,
 > extends AggregateLintContext<Captures, Addons> {
   released: ReleasedMatches<Captures>;
+  emit: EmitReleaseIssue;
 }
 
 /** The context of a grouping's or a declared group's `beforeRelease`; either side may have no matches. */
@@ -138,6 +152,7 @@ export interface GroupReleaseContext<
   Addons = Record<string, unknown>,
 > extends GroupLintContext<Captures, Addons> {
   released: ReleasedMatches<Captures>;
+  emit: EmitReleaseIssue;
 }
 
 export type ReleaseCheck<

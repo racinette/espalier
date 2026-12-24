@@ -397,8 +397,9 @@ export function beforeRelease({ change, emit }) {
 A function beside `lint`, or in a [grouping](#groups), that says what a change does to
 the last release. It runs in `lint --base` alone, for each file that was added, modified
 or deleted since; on an aggregate constraint and a grouping, once with both sides. What
-it finds may be approved, and is then reported no more, so it always counts as
-`ignorable: false`. [RELEASES.MD](RELEASES.MD) says how, and
+it finds may be approved, and an approval covers the files as they were then, or, with a
+[`key`](RELEASES.MD#what-an-approval-covers) in the issue, the break it names. A marker
+never ignores it. [RELEASES.MD](RELEASES.MD) says how, and
 [the reference](#reference) what it receives.
 
 ### `abstract`
@@ -753,7 +754,8 @@ the same type parameters.
 
 The exported type surface is:
 
-- `LintIssue` and `EmitIssue`
+- `LintIssue` and `EmitIssue`, and `ReleaseIssue` and `EmitReleaseIssue`, which take a
+  `key`
 - `ReadFile`, `AggregateReadFile`, and `ListFiles`
 - `LintContext<Captures, Addons>` and `Linter<Captures, Addons>`
 - `LintMatch<Captures>`
@@ -1040,6 +1042,14 @@ besides:
  * @property {Released} released
  * @property {"added" | "modified" | "deleted"} [change]
  * For a rule or a constraint of one file: how it differs from the release.
+ * @property {(issue: ReleaseIssue) => void} emit
+ */
+
+/**
+ * @typedef {LintIssue & { key?: string }} ReleaseIssue
+ * `key` names the thing that breaks. An approval then holds for that code and key at
+ * that path, whatever else changes. Without it, it holds while the judged file or
+ * matches keep their contents. A nonempty string; a `lint` that emits one fails.
  */
 ```
 

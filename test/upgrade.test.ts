@@ -730,6 +730,11 @@ test("a directory that a pattern froze or sealed is held by a constraint, which 
     assert.deepEqual(await found({ "out/v1/b.md": "", "out/v1/deep/a.md": "changed", "sets/one/b.md": "", "logs/x/a.md": "changed" }), [
       "logs/x/a.md: released_file_changed", "out/v1/b.md: released_files_changed", "out/v1/deep/a.md: released_files_changed", "sets/one/b.md: released_files_changed",
     ]);
+    // What `migrate` writes names no key, so an approval ends with the next edit.
+    at.write({ "espalier.config.yaml": CONFIG.replace("HEAD", "HEAD~1") });
+    at.commit();
+    assert.deepEqual(await found({}), []);
+    assert.deepEqual(await found({ "logs/x/a.md": "again", "out/v1/b.md": "again" }), ["logs/x/a.md: released_file_changed", "out/v1/b.md: released_files_changed"]);
   });
 });
 

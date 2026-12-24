@@ -108,7 +108,7 @@ See [TYPES.MD](TYPES.MD).
 |---|---|
 | `rule_threw` | a `lint` function threw. A bug in the rule, not a finding about the repository |
 | `rule_guidance_failed` | a function-valued `guidance` or `description` threw or rejected while rendering declaration guidance, or read `locked` from its context, which `protection` replaced; a directory module's is `malformed_node_description` |
-| `invalid_issue` | `emit` was called with something that is not a well-formed issue |
+| `invalid_issue` | `emit` was called with something that is not a well-formed issue, or a `lint` gave one the `key` of a [`beforeRelease`](RELEASES.MD#what-an-approval-covers) |
 | `invalid_issue_path` | an emitted or read path is not a non-empty relative string, or escapes the repository |
 | `read_failed` | a snapshot file could not be read, an aggregate read omitted its path, or an isolated rule test lacks the requested contents |
 | `read_ungoverned` | `read` was given a path outside the governed set — ignored, invisible, another espalier's, or not there |

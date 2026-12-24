@@ -572,3 +572,19 @@ test("leaving a base is reported where the project's rules no longer compile wit
     assert.doesNotMatch(lintIn(dir, "--base", "HEAD", "src").out, /locked_config_changed/);
   });
 });
+
+test("a revision that lacks ignored build output a layer's rule imports is refused by the name of the file", async () => {
+  await withTemp(async (dir) => {
+    writeFiles(dir, {
+      ".gitignore": "dist/\n",
+      "packages/fw/espalier.config.yaml": config(null), "packages/fw/espalier/main.ts.mjs": 'import "../../tokens/dist/index.js";\n', "packages/tokens/dist/index.js": "",
+      "app/espalier.config.yaml": config("../packages/fw"), "app/main.ts": "",
+    });
+    initRepo(dir);
+    await assert.rejects(check({ cwd: path.join(dir, "app"), base: "HEAD", jobs: 1 }), (error: Error & { code: string; detail: Record<string, unknown> }) => {
+      assert.deepEqual([error.code, error.detail["missing"]], ["base_unreadable", "../packages/tokens/dist/index.js"]);
+      assert.match(error.message, /The likely cause is that import: \.\.\/packages\/tokens\/dist\/index\.js is here and not in HEAD/);
+      return true;
+    });
+  });
+});

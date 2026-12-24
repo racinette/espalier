@@ -51,6 +51,11 @@ export interface Issue {
    * docs/RELEASES.MD "Approval".
    */
   approvable?: true;
+  /**
+   * Present only on a finding of a `beforeRelease` that names the thing that
+   * breaks, by which an approval is recognized. docs/RELEASES.MD "Approval".
+   */
+  key?: string;
   /** Not reported; carried so the human formatter can show it. */
   description?: string | null;
   referenceImplementation?: string | null;
@@ -183,6 +188,7 @@ function serialize(issue: Issue): string {
     guidance: issue.guidance,
     ...(issue.ignorable === false ? { ignorable: false } : {}),
     ...(issue.approvable === true ? { approvable: true } : {}),
+    ...(issue.key === undefined ? {} : { key: issue.key }),
     ...(issue.ignored === undefined ? {} : { ignored: issue.ignored }),
   });
 }

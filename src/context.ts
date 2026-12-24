@@ -79,6 +79,16 @@ export function createEmit(options: EmitOptions): { emit: (raw: unknown) => void
       fail("invalid_issue", `${whose}: ignorable must be true or false`);
     }
 
+    // Only an approval is recognized by it, and nothing a `lint` finds is
+    // approved, so a rule that names one there expects what does not happen.
+    const name = issue["key"];
+    if (name !== undefined && options.approvable === undefined) {
+      fail("invalid_issue", `${whose}: \`key\` belongs to a finding of a beforeRelease, where an approval is recognized by it; a lint reports what it finds in every run`);
+    }
+    if (name !== undefined && (typeof name !== "string" || name === "")) {
+      fail("invalid_issue", `${whose}: key must be a nonempty string that names what breaks`);
+    }
+
     // The target may be any path inside the repository — governed, declared,
     // existing or not. The file that has to change is often one the espalier
     // has not described yet.
@@ -102,12 +112,13 @@ export function createEmit(options: EmitOptions): { emit: (raw: unknown) => void
       // An error is never ignorable, so the field would say nothing there.
       ...((ignorable && options.approvable === undefined) || severity === "error" ? {} : { ignorable: false as const }),
       ...(options.approvable === undefined ? {} : { approvable: true as const }),
+      ...(name === undefined ? {} : { key: name }),
     };
     // The context fixes rule identity, pattern and captures. Only emitted
     // fields vary; compare metadata structurally without serializing it.
     const key = JSON.stringify([
       normalized.path, normalized.code, normalized.message, normalized.severity,
-      normalized.line, normalized.column,
+      normalized.line, normalized.column, normalized.key,
     ]);
     const previous = seen.get(key);
     const prior = previous?.find((candidate) =>

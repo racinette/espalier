@@ -12,7 +12,7 @@
 // develops it, so an edit to one is not a project's to report, however
 // `extends` reaches it. docs/LOCKS.MD "With `extends`".
 
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { type Espalier } from "./compile.js";
@@ -228,6 +228,14 @@ export function copyAt(root: string, commit: string, whole = false): Copy {
   }
 }
 
+/** The file a module of a copy could not import, where the working tree has it: by its path from the project. */
+function missingImport({ code, message }: OperationalError, mirror: string, root: string): string | null {
+  const target = code !== "module_import_failed" ? undefined : /Cannot find module '([^']+)' imported from/.exec(message)?.[1];
+  if (target === undefined || !path.isAbsolute(target)) return null;
+  const file = path.relative(realpathSync(mirror), target);
+  return existsSync(path.join(root, file)) ? file.split(path.sep).join("/") : null;
+}
+
 /**
  * Opens a git revision of this repository as a repository of its own, from a
  * copy of its files. Null when the revision has no espalier, and so no locks.
@@ -265,7 +273,10 @@ export async function loadBase(root: string, revision: string, rulesOnly = false
         dispose();
         return await loadBase(root, revision, rulesOnly, true);
       }
-      fail("base_unreadable", `${revision} could not be read: ${cause.message}`, { revision, cause: cause.code });
+      const missing = missingImport(cause, mirror, root);
+      fail("base_unreadable", `${revision} could not be read: ${cause.message}${missing === null ? "" : `. The likely cause is that import: ${missing} is here and not in ${revision}. Git may ignore it, as it does build output, and of what git ignores only the entries at the top of the project's folder are there for a revision. Import a file that is committed, or the source it is built from`}`, {
+        revision, cause: cause.code, ...(missing === null ? {} : { missing }),
+      });
     }
     const { config } = repository;
     return { side: { config, espalier: repository.espalier }, repository, tree, dispose };

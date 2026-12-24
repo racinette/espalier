@@ -193,32 +193,46 @@ export function releaseInvocations(repository: Repository, now: readonly string[
 /** What one invocation of a `beforeRelease` found. */
 export interface Finding { issue: Issue; from: Invocation }
 
-/** Which group a finding is about: the groups of one directory share its path. */
-const groupOf = ({ from }: Finding): Invocation["captures"] | null => from.group === undefined ? null : from.captures;
+/** What an invocation judged: its file, or its matches, each with its content. */
+export type Judged = (from: Invocation) => unknown;
 
-const alike = (left: Finding, right: Finding): boolean => left.issue.code === right.issue.code && left.issue.message === right.issue.message
-  && left.issue.path === right.issue.path && isDeepStrictEqual(left.issue.metadata, right.issue.metadata) && isDeepStrictEqual(groupOf(left), groupOf(right));
+/** Judges by the objects of a side, where a file that is not there has none. */
+export const judgedBy = (objects: ReadonlyMap<string, string>): Judged => ({ path: file, matches }) =>
+  (matches === undefined ? [file] : matches.map((match) => match.path)).map((judged) => [judged, objects.get(judged) ?? null]);
+
+/** The files that decide whether these findings are known: those judged for one that names no `key`. */
+export const judgedFiles = (found: readonly Finding[]): string[] =>
+  [...new Set(found.filter(({ issue }) => issue.key === undefined).flatMap(({ from }) => from.matches === undefined ? [from.path] : from.matches.map((match) => match.path)))];
 
 /**
- * The findings that the base revision does not have already. Two are the same
- * by code, message, path, metadata and group, and never by line, which moves. One
- * invocation may find the same thing in several places, so what is counted is
- * how often one invocation finds it: several files that each report one break
- * report it once. docs/RELEASES.MD "Approval".
+ * The findings that the base revision does not have already. An approval
+ * covers the change as it was approved: a finding is known where its rule
+ * judged the same contents there and said the same. One with a `key` names the
+ * thing that breaks, so it is known wherever that key is, whatever else
+ * changed. The line never counts, and the group does, since the groups of one
+ * directory share its path. docs/RELEASES.MD "Approval".
  */
-export function newFindings(found: readonly Finding[], before: readonly Finding[]): Issue[] {
-  const most = (findings: readonly Finding[]): Issue[] => {
-    const each = new Map<Invocation, Issue[]>();
-    for (const { issue, from } of findings) each.set(from, [...(each.get(from) ?? []), issue]);
-    return [...each.values()].reduce((largest, issues) => issues.length > largest.length ? issues : largest, []);
-  };
-  const left = [...found];
-  const fresh: Issue[] = [];
-  while (left.length > 0) {
-    const first = left[0]!;
-    const same = left.filter((other) => other.issue.rule === first.issue.rule && other.issue.group === first.issue.group && alike(other, first));
-    for (const finding of same) left.splice(left.indexOf(finding), 1);
-    fresh.push(...most(same).slice(most(before.filter((other) => alike(other, first))).length));
+export function newFindings(found: readonly Finding[], before: readonly Finding[] = [], now: Judged = () => null, then: Judged = now): Issue[] {
+  const same = (left: unknown, right: unknown): boolean => isDeepStrictEqual(left, right);
+  const said = (left: Issue, right: Issue): boolean => left.message === right.message && same(left.metadata, right.metadata);
+  const about = (left: Finding, right: Finding): boolean => left.issue.code === right.issue.code && left.issue.path === right.issue.path
+    && left.issue.rule === right.issue.rule && left.issue.key === right.issue.key && left.issue.group === right.issue.group
+    && (left.from.group === undefined || same(left.from.captures, right.from.captures));
+
+  const known = [...before];
+  const fresh: Finding[] = [];
+  // In the order they were asked, whichever worker answered first.
+  for (const finding of [...found].sort((left, right) => left.from.released!.id - right.from.released!.id)) {
+    const { issue, from } = finding;
+    if (issue.key !== undefined) {
+      // Several files may each report the thing: said alike, it is said once.
+      if (!known.some((other) => about(other, finding)) && !fresh.some((other) => other.from !== from && about(other, finding) && said(other.issue, issue))) fresh.push(finding);
+      continue;
+    }
+    const at = known.findIndex((other) => about(other, finding) && said(other.issue, issue) && other.from.path === from.path && same(then(other.from), now(from)));
+    // Each finding there answers for one here.
+    if (at === -1) fresh.push(finding);
+    else known.splice(at, 1);
   }
-  return fresh;
+  return fresh.map(({ issue }) => issue);
 }

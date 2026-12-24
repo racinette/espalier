@@ -18,8 +18,8 @@ import { openConfig, type Repository } from "./repository.js";
 import { excludedBy } from "./ignore.js";
 import { guardedModules } from "./guardMarks.js";
 import { configViolation, copyAt, frozenViolations, loadBase, lockViolations, type Base } from "./locks.js";
-import { answersTo, checksReleases, governedAt, lastRelease, newFindings, releaseInvocations, type Finding } from "./releases.js";
-import { resolveRevision } from "./git.js";
+import { answersTo, checksReleases, governedAt, judgedBy, judgedFiles, lastRelease, newFindings, releaseInvocations, type Finding } from "./releases.js";
+import { hashFiles, resolveRevision } from "./git.js";
 
 export interface LintOptions {
   cwd: string;
@@ -451,7 +451,7 @@ async function collectWith(
     await runJobs({ root: config.root, addons: config.addonPaths, prepared, sources, ...(release === undefined ? {} : { release }) },
       [...jobs, ...compared.map((invocation) => [invocation])], limit,
       (issue, from) => { if (from === undefined) record(issue); else found.push({ issue, from: compared[from]! }); });
-    if (found.length > 0) for (const issue of newFindings(found, await foundAt(repository, options, limit, anchor, release!, found, notices))) record(issue);
+    if (found.length > 0) for (const issue of await notFoundAt(repository, options, limit, anchor, release!, found, notices)) record(issue);
   }
 
   run.inScope = inScope;
@@ -465,28 +465,29 @@ async function collectWith(
 }
 
 /**
- * What the revision `--base` names holds of the same findings, which were
- * approved when they came to be there. Only the modules that found something
+ * The findings that the revision `--base` names does not hold, those of which
+ * were approved when they came to be there. Only the modules that found something
  * are asked, all over the project, since a rule may report on any path. The
  * revision is a project of its own here, addons included, so nothing in the
  * answer comes from the working tree but the rules. What cannot be asked is
  * new: a rule that fails there, on files it was not written for, approves
  * nothing. docs/RELEASES.MD "Approval".
  */
-async function foundAt(
+async function notFoundAt(
   repository: Repository, options: LintOptions, limit: number, anchor: Base | null, release: ReleaseFiles, found: readonly Finding[], notices: string[],
-): Promise<Finding[]> {
+): Promise<Issue[]> {
   const { config } = repository;
+  const everything = newFindings(found);
   const base = options.base!;
   const commit = resolveRevision(config.root, base);
-  if (!answersTo(config.root, commit, release.revision)) return [];
+  if (!answersTo(config.root, commit, release.revision)) return everything;
   const objects = governedAt(repository, commit);
   const files = [...objects.keys()];
   const modules = new Set(found.map(({ issue }) => issue.rule));
   const invocations = releaseInvocations(repository, files, objects, release.files, {
     guidance: false, rule: (modulePath) => modules.has(modulePath), inScope: () => true, reachesAggregate: () => true,
   });
-  if (invocations.length === 0) return [];
+  if (invocations.length === 0) return everything;
   const before: Finding[] = [];
   const failed = new Set<string>();
   const copy = anchor === null ? copyAt(config.root, commit) : null;
@@ -505,5 +506,6 @@ async function foundAt(
   if (failed.size > 0) {
     notices.push(`what ${base} has already could not all be asked, so findings approved before it may be reported again: ${[...failed][0]!}${failed.size > 1 ? `, and ${failed.size - 1} more` : ""}`);
   }
-  return before;
+  const now = judgedFiles(found).filter((file) => repository.visibleSet.has(file));
+  return newFindings(found, before, judgedBy(hashFiles(config.root, now)), judgedBy(objects));
 }

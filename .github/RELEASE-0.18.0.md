@@ -96,8 +96,11 @@ deleted since the last release, with `released.read()` for the file as it was, s
 for an `openapi.json` can let version 1 grow and report what it loses. Before the first
 release nothing is compared, and one line says so.
 
-What it finds can be approved, and an approval lasts: a finding that the `--base`
-revision has already is not reported again. A run against the last release lists every
+What it finds can be approved, and an approval lasts: what the `--base` revision has
+already is not reported again. It covers the change as it was approved, so a second edit
+of the same migration asks again. A rule for a file that goes on changing names each
+break with `key`, as in `emit({ code, key: "GET /users: name", message })`, and an
+approval then covers that break, whatever else changes in the file. A run against the last release lists every
 break the next one contains. It is part of the rule, so a base's reaches its projects,
 and each names its own release. `espalier help releases` has the details.
 

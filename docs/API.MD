@@ -136,7 +136,8 @@ other issue has the field. See
 
 An issue that a person may approve carries
 [`approvable: true`](RELEASES.MD#approval-in-a-commit-gate), and no other issue has the
-field. The line that says that nothing was released yet is a warning of the run, which
+field. One from a `beforeRelease` that names what breaks carries its
+[`key`](RELEASES.MD#what-an-approval-covers). The line that says that nothing was released yet is a warning of the run, which
 `check` does not return.
 
 Child espaliers are visited exactly as the CLI visits them, and their issues arrive in the same array with paths relative to the outer project root and `espalier` naming the one that reported them. A failure inside a child raises, like any other, once the runs that could still complete have — the first in path order, with the child's directory on the front of the message.
@@ -225,7 +226,7 @@ helpers return carries `ignored`. One carries `ignorable: false` when the rule
 emitted it so, exactly as `check` would return it.
 
 `emit` is the runner's own, with the same validation and per-invocation
-deduplication. A rule emitting an issue with no `code`, an unknown `severity`, an `ignorable` that is not a boolean, or an absolute `path` fails here for the same reason and with the same code it would fail for in production — which is most of the value of testing through this rather than by calling `lint` with a hand-written stub.
+deduplication. A rule emitting an issue with no `code`, an unknown `severity`, an `ignorable` that is not a boolean, a `key` that is empty or comes from a `lint`, or an absolute `path` fails here for the same reason and with the same code it would fail for in production — which is most of the value of testing through this rather than by calling `lint` with a hand-written stub.
 
 A `lint` that throws throws out of `runRule`, wrapped as `rule_threw`. The real run treats that as a bug in the rule rather than a finding, and so does this; a test framework will report it as the error it is.
 
@@ -302,7 +303,8 @@ test("a released migration does not change", async () => {
 
 `runRule` tells `change` from the two trees: a path that `tree` lacks was deleted, and
 one that `released.tree` lacks was added. Where the file is the same in both, or in
-neither, the rule is not asked, as in a real run. The issues carry `approvable: true`.
+neither, the rule is not asked, as in a real run. The issues carry `approvable: true`,
+and the `key` the rule gave, which a test of a rule that names its breaks asserts.
 What `--base` has already is the runner's question, so a helper returns every finding.
 
 ## `runAggregate(module, context)`

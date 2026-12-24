@@ -373,10 +373,13 @@ beside the project, with `--base` too. `build` writes no documents in it.
 The revision's tracked files are written to a temporary directory and read as a
 repository of their own. The project's installed packages, every `node_modules`
 at or above it, are linked around them, and so are the working tree's other
-git-ignored top-level entries, such as build output a package imports by its own
-name. A base that a relative `extends` reaches in the same repository is read
-from the same commit, and so is the rest of the repository where a rule module
-imports from it; one extended by package name is the installed one on both
+git-ignored entries at the top of the project's folder, such as build output a package
+imports by its own name. Ignored files deeper in it, or elsewhere in the repository,
+are not there: a rule that imports `packages/tokens/dist/index.js` cannot be read at a
+revision, in a layer that lies in such a package too. Let it import a file that is
+committed, or the source. A base that a relative `extends` reaches in the same
+repository is read from the same commit, and so is the rest of the repository where a
+rule module imports from it; one extended by package name is the installed one on both
 sides.
 
 Both sides are read by the installed espalier, which reads an older revision as
@@ -396,7 +399,8 @@ it was written, so the change that upgrades it is checked like any other:
 
 Anything else that keeps the revision from being read stops the run with
 `base_unreadable`: no git, a revision that is not there, or a module the
-installed version cannot load. A revision with no configuration protects
+installed version cannot load. Where such a module imports a file that the working
+tree has and the revision does not, the message names the file. A revision with no configuration protects
 nothing.
 
 ### One revision

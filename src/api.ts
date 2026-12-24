@@ -34,6 +34,7 @@ export {
   type AggregateReleaseCheck,
   type AggregateReleaseContext,
   type EmitIssue,
+  type EmitReleaseIssue,
   type GroupLintContext,
   type GroupLinter,
   type GroupReleaseCheck,
@@ -46,6 +47,7 @@ export {
   type ReadFile,
   type ReleaseCheck,
   type ReleaseContext,
+  type ReleaseIssue,
   type Released,
   type ReleasedMatches,
 } from "./linter.js";

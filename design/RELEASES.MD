@@ -8,7 +8,7 @@ the project with its last release. It is built, and specified in `docs/`:
 |---|---|
 | `beforeRelease`: where it stands, when it runs, what it receives | [RELEASES.MD](../docs/RELEASES.MD#beforerelease) |
 | `lint.released`: tags, a branch, a module, and no release yet | [RELEASES.MD, What counts as a release](../docs/RELEASES.MD#what-counts-as-a-release) |
-| Which findings are new, and `approvable` | [RELEASES.MD, When it runs, and approval](../docs/RELEASES.MD#when-it-runs-and-approval) |
+| What an approval covers, `key` and `approvable` | [RELEASES.MD, When it runs, and approval](../docs/RELEASES.MD#when-it-runs-and-approval) |
 | What the check does not see | [RELEASES.MD, Known limits](../docs/RELEASES.MD#known-limits) |
 | Testing one with plain data | [API.MD](../docs/API.MD#testing-a-beforerelease) |
 | Converting a pattern that was `frozen` or `sealed` | [cli/migrate](../docs/cli/migrate/README.MD#protection) |
@@ -40,12 +40,24 @@ was released last year, and no code of a release has to run or even load. The pr
 that a rule which is renamed or narrowed sees the release through its new pattern, and
 a file that no rule matches any more is in neither side.
 
-**The approved break is recognized by its finding.** `openapi.json` changes with most
-features. Were a file reported whenever it differs from the release, one approved
-break would be reported with every later edit until the next release. Nothing is
-recorded when a break is approved: the base revision holds it, so asking the same rules
-about that revision answers. It costs a second run of the rules that found something,
-and none where nothing was found.
+**An approval covers what was approved.** Nothing is recorded when a break is approved:
+the base revision holds it, so asking the same rules about that revision answers. It
+costs a second run of the rules that found something, and none where nothing was found.
+Whether the answer covers a later edit depends on the thing. A second edit of a released
+migration is a new decision, though the rule says the same words about it. A second edit
+of `openapi.json` is not, while the break in it is the approved one. Only the rule can
+tell the two apart, and the rule that says nothing has to be the safe one: so contents
+count until a `key` names the break. Were the finding alone compared, one approved edit
+would free the migration for good. Were contents always compared, one approved break
+would be reported with every later edit until the next release.
+
+**A `key`, and not the message.** A message is written for a reader and gets reworded,
+which would ask again for every approved break. A field of its own also shows, where the
+rule is reviewed, that it chose to be approved by name.
+
+**What counts is what the rule was asked about, and not all it read.** What a rule reads
+through an addon is not seen, so a comparison of everything read would promise more than
+it holds. The file or the matches are known exactly.
 
 **The line does not count, and the group does.** A line moves with every edit above it.
 Groups have no path of their own, only their directory's, so without their captures one

@@ -25,7 +25,8 @@ export function beforeRelease({ change, emit }) {
 }
 ```
 
-A rule that lets a released file change in some ways reads both sides:
+A rule that lets a released file change in some ways reads both sides. It names each
+break with a [`key`](#what-an-approval-covers), since the file goes on changing:
 
 ```js
 // espalier/openapi.json.mjs
@@ -37,7 +38,7 @@ export async function beforeRelease({ change, read, released, emit }) {
   const before = JSON.parse(await released.read());
   const after = JSON.parse(await read());
   for (const problem of breaksOf(before, after, "/api/v1/"))
-    emit({ code: "breaks_v1", message: `${problem}. Add it to v2 instead.` });
+    emit({ code: "breaks_v1", key: problem, message: `${problem}. Add it to v2 instead.` });
 }
 ```
 
@@ -46,7 +47,7 @@ second side, `released`:
 
 | On | Runs | Receives besides |
 |---|---|---|
-| a rule or a constraint | once for each file that was added, modified or deleted since the release | `change`, `released.read`, `released.files` |
+| a rule or a constraint | once for each file it matches that was added, modified or deleted since the release | `change`, `released.read`, `released.files` |
 | an aggregate constraint | once | `released.matches`, `released.read`, `released.files` |
 | a grouping or a declared group | once for each group on either side | `released.matches`, `released.read`, `released.files` |
 
@@ -150,29 +151,63 @@ espalier lint --base v1.4.0        # before a release: everything since the last
 ```
 
 A finding can be approved, as a change to a locked rule can: sometimes version 1 is
-broken on purpose. **An approval lasts.** A finding that the `--base` revision has
-already is not reported again, so the next commit is not refused for the last one's
-break, even when it edits the same file.
+broken on purpose. **An approval lasts.** What the `--base` revision has already is not
+reported again, so the next commit is not refused for the last one's break.
 
 So each run reports what is new since its base, and a run against the last release
 lists every break that the next one will contain, the approved ones included. That
 list belongs in the release procedure, before the tag is made.
 
-### Which findings are the same
+### What an approval covers
 
-Two findings are the same when their code, message, path and metadata are, and, for a
-grouping, their group. The line does not count, since it moves. So name the thing that
-breaks in the message or the metadata, and nothing that changes with unrelated edits,
-such as a count or a line number.
+**The change as it was approved.** A finding that `--base` has already is left out while
+what the rule judged is the same on both sides: the content of the file, or, for an
+aggregate or a grouping, the paths and contents of its `matches`. A released migration
+that is edited with approval, and then edited again, is reported again.
 
-- Several files that report one break report it once. A break that one run of a rule
-  finds more often than it did at `--base` is reported for the times that are new.
-- A break that was repaired and comes back is new, and asks again.
+**Or one named break, whatever else changes.** `openapi.json` changes with most
+features, and an edit elsewhere in it must not ask again for a field that version 1 has
+lost with approval. A finding says which break it is with `key`:
+
+```js
+emit({ code: "breaks_v1", key: problem, message: `${problem}. Add it to v2 instead.` });
+```
+
+It is then left out wherever `--base` has the same code and key at the same path, from
+the same rule, and for a grouping about the same group.
+
+| | Without `key` | With `key` |
+|---|---|---|
+| Same code, path and rule, and same group | counts | counts |
+| Same message and metadata | counts | does not |
+| Same content of what was judged | counts | does not |
+| Same line and column | does not | does not |
+
+- A `key` names what breaks, such as `GET /users: name`, one string for each break. One
+  constant string would approve every later break with the first, so leave `key` out where
+  a finding is about the whole file. A line number or a count in it asks again when that moves.
+- **What the rule judged is its own file**, also where `path` attaches the finding to
+  another, and never what else it read. Say that a rule on `schema.json` also reads the
+  files it refers to. Once an edit to `schema.json` is approved, a new break in one of
+  those passes if the rule words it like the approved one. So such a rule names what it
+  found in a `key`. While `schema.json` is as it was released the rule is not asked at
+  all, so to see every change, make it an aggregate over all of the files.
+- An aggregate or a grouping without a `key` asks again when any of its matches changes
+  or a new one comes, so one over many files names a `key`.
+- One run may report a key more than once, and all of it stands or falls together.
+  Several files that report the same key in the same words report it once.
+- A `lint` that emits a `key` stops the run with `invalid_issue`. Nothing it finds is
+  approved, so the key would promise what does not happen.
+
+What was repaired and comes back is new, and asks again.
+
+### How `--base` is asked
+
+- Lint runs the rules that found something once more, on the files of that revision and
+  with [addons](CONFIG.MD#addons) prepared from them. A rule that fails there, on a file
+  it cannot read, approves nothing, and one line says so.
 - A `--base` that the last release came after approves nothing: it differs from the
   release for reasons of its own. Everything since the release is reported.
-- To know what `--base` has, lint runs the rules that found something once more, on the
-  files of that revision and with [addons](CONFIG.MD#addons) prepared from them. A rule
-  that fails there, on a file it cannot read, approves nothing, and one line says so.
 - An [ignore marker](cli/lint/README.MD#ignoring-a-warning) does not apply, to an error
   or to a warning. Approval is the way past.
 

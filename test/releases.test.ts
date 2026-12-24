@@ -119,52 +119,115 @@ test("a constraint, an aggregate and a grouping are asked over both sides", () =
   });
 });
 
-test("a finding the base has is not reported again, whatever else changes in the file", () => {
+test("an approved break that a key names is not reported again, whatever else changes in the file", () => {
   const rule = `export async function beforeRelease({ change, read, released, emit }) {
   if (change !== "modified") return;
   const now = (await read()).split("\\n");
-  for (const [index, name] of (await released.read()).split("\\n").entries()) if (!now.includes(name)) emit({ code: "removed", message: name, line: index + now.length });
+  for (const [index, name] of (await released.read()).split("\\n").entries()) if (!now.includes(name)) emit({ code: "removed", key: name, message: name + " of " + now.length, line: index + now.length });
 }\n`;
   return history({ "api.txt.mjs": rule, "api.txt": "one\ntwo\nthree" }, async (repo) => {
     repo.write({ "api.txt": "one\nthree" });
     const [issue, ...others] = await repo.issues();
-    assert.deepEqual([issue!.code, issue!.message, issue!.approvable, others.length], ["removed", "two", true, 0]);
+    assert.deepEqual([issue!.code, issue!.key, issue!.approvable, others.length], ["removed", "two", true, 0]);
     repo.commit();
     assert.deepEqual(await repo.found(), []);
     // The same file again: the approved break is not news, and a second one is.
     repo.write({ "api.txt": "zero\none\nthree\nfour" });
     assert.deepEqual(await repo.found(), []);
     repo.write({ "api.txt": "zero\none\nfour" });
-    assert.deepEqual((await repo.issues()).map(({ message }) => message), ["three"]);
+    assert.deepEqual((await repo.issues()).map(({ key }) => key), ["three"]);
     // A run against the release lists everything the next one breaks.
-    assert.deepEqual((await repo.issues("v1.0.0")).map(({ message }) => message).sort(), ["three", "two"]);
+    assert.deepEqual((await repo.issues("v1.0.0")).map(({ key }) => key).sort(), ["three", "two"]);
     // What went away and came back is new.
     repo.write({ "api.txt": "one\ntwo\nthree" });
     repo.commit();
     repo.write({ "api.txt": "one\nthree" });
-    assert.deepEqual((await repo.issues()).map(({ message }) => message), ["two"]);
+    assert.deepEqual((await repo.issues()).map(({ key }) => key), ["two"]);
     // Released, it is what the next change is compared with.
     repo.commit();
     repo.git("tag", "v2.0.0");
     repo.write({ "api.txt": "one" });
-    assert.deepEqual((await repo.issues("v1.0.0")).map(({ message }) => message), ["three"]);
+    assert.deepEqual((await repo.issues("v1.0.0")).map(({ key }) => key), ["three"]);
   });
 });
 
-test("one break that several files report is one finding, and one found in more places is another", () => {
-  const rule = `export async function beforeRelease({ read, emit }) {
-  for (const [index, line] of (await read()).split("\\n").entries()) if (line === "break") emit({ code: "breaks", message: "x", path: "out.txt", line: index + 1, metadata: { at: ["a"] } });
-}\n`;
-  return history({ "[name].txt.mjs": rule, "a.txt": "", "b.txt": "", "c.txt": "", "out.txt": "" }, async (repo) => {
-    repo.write({ "a.txt": "break", "b.txt": "break" });
-    assert.equal((await repo.issues()).length, 1);
+test("an approval of a change without a key covers the files as they were approved", () =>
+  history({ "[name].sql.mjs": 'export function beforeRelease({ change, emit }) { if (change !== "added") emit({ code: "migration_changed", message: "Add a new one." }); }\n', "a.sql": "1", "b.sql": "1" }, async (repo) => {
+    repo.write({ "a.sql": "approved", "b.sql": null });
+    assert.deepEqual(await repo.found(), ["migration_changed a.sql", "migration_changed b.sql"]);
     repo.commit();
-    repo.write({ "c.txt": "break" });
+    repo.write({ "c.sql": "" });
     assert.deepEqual(await repo.found(), []);
-    repo.write({ "c.txt": "break\nbreak" });
-    assert.deepEqual((await repo.issues()).map(({ line }) => line), [2]);
+    // The rule says the same words of a second edit, and nobody has approved it.
+    repo.write({ "a.sql": "not approved", "b.sql": "back, and different" });
+    assert.deepEqual(await repo.found(), ["migration_changed a.sql", "migration_changed b.sql"]);
+    // As it was released it is no change.
+    repo.write({ "a.sql": "1", "b.sql": "1" });
+    assert.deepEqual(await repo.found(), []);
+  }));
+
+test("an aggregate and a group are approved with the matches they had, or by key", async () => {
+  // Each names the matches that are gone, which reads the same after any edit to the others.
+  const check = (key: string): string => `beforeRelease({ matches, released, emit }) {
+    for (const { path } of released.matches) if (!matches.some((match) => match.path === path)) emit({ code: "gone", message: path${key} });
+  }`;
+  for (const [key, again] of [["", true], [", key: path", false]] as const) {
+    await history({
+      "[...path]/all.md.mjs": `export const aggregate = true;\nexport function ${check(key)}\n`,
+      "[n=0]_[name].sql.mjs": `export const groups = { step: { by: ["n"], ${check(key)} } };\n`, "[name].md.mjs": "",
+      "a.md": "", "b.md": "", "1_a.sql": "", "1_b.sql": "", "2_a.sql": "", "2_b.sql": "",
+    }, async (repo) => {
+      const groups = async (): Promise<string[]> => (await repo.issues()).map(({ group, message }) => `${group ?? "all"}: ${message}`).sort();
+      repo.write({ "a.md": null, "1_a.sql": null });
+      assert.deepEqual(await groups(), ["all: a.md", "step: 1_a.sql"]);
+      repo.commit();
+      // Another group's files are none of its matter.
+      repo.write({ "2_a.sql": "changed" });
+      assert.deepEqual(await groups(), []);
+      repo.write({ "b.md": "changed", "1_b.sql": "changed" });
+      assert.deepEqual(await groups(), again ? ["all: a.md", "step: 1_a.sql"] : []);
+      repo.write({ "b.md": "", "1_b.sql": "", "c.md": "", "1_c.sql": "" });
+      assert.deepEqual(await groups(), again ? ["all: a.md", "step: 1_a.sql"] : []);
+    });
+  }
+});
+
+test("a finding on another file is approved with the file that was judged, and by key with none", async () => {
+  // It reports on out.txt, by the lines of its own file.
+  const rule = (key: string): string => `export async function beforeRelease({ read, emit }) {
+  for (const [index, line] of (await read()).split("\\n").entries()) if (line === "break") emit({ code: "breaks", message: "x", path: "out.txt", line: index + 1${key} });
+}\n`;
+  const files = { "a.txt": "", "b.txt": "", "c.txt": "", "out.txt": "" };
+  await history({ "[name].txt.mjs": rule(""), ...files }, async (repo) => {
+    repo.write({ "a.txt": "break", "b.txt": "break\nbreak" });
+    assert.equal((await repo.issues()).length, 3);
+    repo.commit();
+    repo.write({ "out.txt": "changed" });
+    assert.deepEqual(await repo.found(), []);
+    repo.write({ "a.txt": "more\nbreak", "c.txt": "break" });
+    assert.equal((await repo.issues()).length, 2);
+  });
+  await history({ "[name].txt.mjs": rule(', key: "x"'), ...files }, async (repo) => {
+    repo.write({ "a.txt": "break\nbreak", "b.txt": "break" });
+    // Said twice by one file, and in the same words by another.
+    assert.equal((await repo.issues()).length, 2);
+    repo.commit();
+    repo.write({ "a.txt": "", "c.txt": "break\nbreak\nbreak" });
+    assert.deepEqual(await repo.found(), []);
   });
 });
+
+test("a key is a nonempty string, reported as given, and none of a lint's", () =>
+  history({ "a.txt.mjs": 'export function beforeRelease({ read, emit }) { return read().then((key) => emit({ code: "x", message: "", key: key === "7" ? 7 : key })); }\n', "a.txt": "1" }, async (repo) => {
+    repo.write({ "a.txt": "field" });
+    assert.match(repo.run("lint", "--base", "HEAD", "--format", "jsonl").output, /"approvable":true,"key":"field"/);
+    for (const text of ["", "7"]) {
+      repo.write({ "a.txt": text });
+      await assert.rejects(repo.found(), { code: "invalid_issue", message: /key must be a nonempty string/ });
+    }
+    repo.write({ "a.txt.mjs": 'export function lint({ emit }) { emit({ code: "x", message: "", key: "k" }); }\n' });
+    await assert.rejects(check({ cwd: repo.root, jobs: 1 }), { code: "invalid_issue", message: /`key` belongs to a finding of a beforeRelease/ });
+  }));
 
 test("a base that the release came after approves nothing", () =>
   history({ "[name].txt.mjs": SAYS, "a.txt": "", "b.txt": "" }, async (repo) => {
@@ -404,13 +467,13 @@ test("a setting is read at the base, and works in the change that adds it", () =
     repo.write({ "espalier.config.yaml": config() });
     assert.deepEqual(await repo.found(), ["modified a.txt"]);
     repo.commit();
-    repo.write({ "espalier.config.yaml": config("w*"), "a.txt": "3" });
-    // The break was approved with the last commit, and v* is still what it is compared with.
-    assert.deepEqual(await repo.found(), []);
+    repo.write({ "espalier.config.yaml": config("w*"), "b.txt": "" });
+    // v* is still what it is compared with, and the break was approved with the last commit.
+    assert.deepEqual(await repo.found(), ["added b.txt"]);
     assert.doesNotMatch(repo.run("lint", "--base", "HEAD").output, /no release/);
     // A module that the change adds with the setting.
     repo.git("checkout", "-q", ".");
-    repo.write({ "espalier.config.yaml": config(null) });
+    repo.write({ "espalier.config.yaml": config(null), "b.txt": null });
     repo.commit();
     repo.write({ "espalier.config.yaml": config("tools/released.mjs"), "tools/released.mjs": 'export default () => "v1.0.0";\n', "b.txt": "" });
     assert.deepEqual(await repo.found(), ["added b.txt"]);
@@ -456,11 +519,11 @@ test("lint.released names a tag pattern, a revision or a module inside the proje
 test("runRule, runAggregate and runGroup run a beforeRelease with two sides of plain data", async () => {
   const grows = { beforeRelease: createReleaseCheck<{ name: string }>(async ({ change, captures, read, released, emit }) => {
     if (change === "added") return;
-    emit({ code: change, message: `${captures.name} ${await released.read()} ${change === "deleted" ? "" : await read()}` });
+    emit({ code: change, key: captures.name, message: `${captures.name} ${await released.read()} ${change === "deleted" ? "" : await read()}` });
   }), lint: () => assert.fail() };
   const at = { path: "sql/1.sql", captures: { name: "1" } };
   const run = async (tree: Record<string, string>, released: Record<string, string>): Promise<unknown[]> =>
-    (await runRule(grows, { ...at, tree, released: { tree: released } })).map(({ code, message, approvable }) => [code, message, approvable]);
+    (await runRule(grows, { ...at, tree, released: { tree: released } })).map(({ code, message, approvable, key }) => { assert.equal(key, "1"); return [code, message, approvable]; });
   assert.deepEqual(await run({ "sql/1.sql": "b" }, { "sql/1.sql": "a" }), [["modified", "1 a b", true]]);
   assert.deepEqual(await run({}, { "sql/1.sql": "a" }), [["deleted", "1 a ", true]]);
   assert.deepEqual(await run({ "sql/1.sql": "b" }, {}), []);
@@ -483,5 +546,9 @@ test("the example in docs/RELEASES.MD for a directory refuses a file in a releas
   return history({ "releases/v[release=0+]/[...path]/finished.mjs": example, "releases/v[release=0+]/[name].md.mjs": "", "releases/v1/a.md": "" }, async (repo) => {
     repo.write({ "releases/v2/a.md": "", "releases/v1/b.md": "", "releases/v1/a.md": "2" });
     assert.deepEqual(await repo.found(), ["release_changed releases/v1/a.md", "release_changed releases/v1/b.md"]);
+    // Approved, a second edit of either asks again.
+    repo.commit();
+    repo.write({ "releases/v1/b.md": "2" });
+    assert.deepEqual(await repo.found(), ["release_changed releases/v1/b.md"]);
   });
 });
