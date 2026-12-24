@@ -2018,9 +2018,13 @@ export function groupName(contract: string, values: Readonly<Record<string, Capt
     .join("");
 }
 
-/** An authored path with each name a member chooses in angle brackets: `features/<feature>/<feature>.ts`. */
+/**
+ * An authored path with each name a member chooses in angle brackets:
+ * `features/<feature>/<feature>.ts`. A recursive directory, and whatever leads
+ * down from it, is `<path>`: a declaration there is at its real path.
+ */
 export function memberPath(at: string): string {
-  return at.split("/").map((name) => nameTokens(name)
+  return at.split("/").map((name) => /^[[{][^\]}]*[\]}](?:\+|\(0\.\.\))$/.test(name) ? "<path>" : nameTokens(name)
     .map(({ text, capture }) => capture === undefined ? text.replace(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g, "<$1>") : `<${capture}>`)
     .join("")).join("/");
 }

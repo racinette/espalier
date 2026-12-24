@@ -1442,12 +1442,14 @@ function shownAt(espalier: Espalier, point: Placement, at: string): { text: stri
  * cannot go on without; the rest is on the instances page.
  * docs/cli/build/README.MD "Contracts".
  */
-function addingInstances(name: string, at: string, directory: boolean, abstract: boolean, level: number, espalierRoot: string): string[] {
+function addingInstances(name: string, at: string, directory: boolean, abstract: boolean, level: number, espalierRoot: string, leadsBack = false): string[] {
+  // The path alone does not make a child that leads back to a recursive contract an instance.
+  const line = leadsBack ? ` with ${codeSpan(`export const instanceOf = ${JSON.stringify(name)};`)}, a` : ", with a";
   const member = directory ? `${codeSpan(`${name}/`)} directory` : codeSpan(name);
   return [
     `${"#".repeat(level)} Adding new instances`,
     abstract
-      ? `Declare a new ${member} before creating it: write ${codeSpan(`${espalierRoot}/${memberPath(at)}${directory ? "/ESPALIER" : ""}.mjs`)}, with a ${codeSpan("description")} and, as ${codeSpan("guidance")}, what is particular to it. ${codeSpan(`espalier create ${unquote(memberPath(at))}${directory ? "/" : ""}`)} then creates it. An undeclared one is reported.`
+      ? `Declare a new ${member} before creating it: write ${codeSpan(`${espalierRoot}/${memberPath(at)}${directory ? "/ESPALIER" : ""}.mjs`)}${line} ${codeSpan("description")} and, as ${codeSpan("guidance")}, what is particular to it. ${codeSpan(`espalier create ${unquote(memberPath(at))}${directory ? "/" : ""}`)} then creates it. An undeclared one is reported.`
       : `A ${member} needs no declaration. Declaring one gives it its own guidance; ${HELP_INSTANCES.toLowerCase()}`,
   ];
 }
@@ -1699,7 +1701,7 @@ function renderSections(espalier: Espalier, point: Placement, level: number, doc
         if (recursive) {
           blocks.push(...addingSteps(node!.display, section.at, documents.espalierRoot, holder, abstract, level + 1, node!.segment.zero === true, declaredLevel, requiresAnything(node!)));
         } else {
-          blocks.push(...addingInstances(node!.display, section.at, true, abstract, level + 1, documents.espalierRoot));
+          blocks.push(...addingInstances(node!.display, section.at, true, abstract, level + 1, documents.espalierRoot, node!.leadsBack !== undefined));
         }
       }
       continue;

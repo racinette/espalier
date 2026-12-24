@@ -285,6 +285,13 @@ test("the notes on adding a member and a group say enough to add one", async () 
     put("espalier/docs/[chapter]+/ESPALIER.mjs", "export const abstract = true;\n");
     put("espalier/docs/[chapter]+/index.md.mjs", "");
     put("espalier/migrations/[num=0000][ord=00]_[name].sql.mjs", 'export const groups = { set: { by: ["num"], abstract: true } };\n');
+    // A child that leads back to a recursive contract, is
+    // declared at its real path.
+    put("espalier/app/[segment](0..)/ESPALIER.mjs", "");
+    put("espalier/app/[segment](0..)/page.tsx.mjs", "export const optional = true;\n");
+    put("espalier/app/[segment](0..)/@[slot]/ESPALIER.mjs", "export const abstract = true;\n");
+    put("espalier/app/[segment](0..)/@[slot]/default.tsx.mjs", "");
+    put("espalier/app/[segment](0..)/@[slot]/{segment}(0..)/ESPALIER.mjs", "");
     const built = cli("build");
     assert.equal(built.status, 0, built.stdout + built.stderr);
 
@@ -297,9 +304,10 @@ test("the notes on adding a member and a group say enough to add one", async () 
       const created = cli("create", target);
       assert.equal(created.status, 0, created.stdout + created.stderr);
     };
-    const note = (name: string) => /### Adding new \w+\n\n(.+)/.exec(document(name))![1]!;
+    const note = (name: string) => /### Adding new \w+\n\n((?:Declare|A directory).+)/.exec(document(name))![1]!;
     follow(note("features/AGENTS.MD"), { feature: "billing" }, "features/billing/");
     follow(note("docs/AGENTS.MD"), { path: "guide/start" }, "docs/guide/start/");
+    follow(note("app/AGENTS.MD"), { path: "shop/deep", slot: "side" }, "app/shop/deep/@side/");
     follow(note("migrations/AGENTS.MD"), { num: "0001" }, "migrations/000101_users.sql");
     assert.equal(cli("build").status, 0);
     const linted = cli("lint");

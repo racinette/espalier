@@ -707,6 +707,11 @@ to write and what goes in it. A name in angle brackets is one the member chooses
 Declare a new `[route]/` directory before creating it: write `espalier/app/<route>/ESPALIER.mjs`, with a `description` and, as `guidance`, what is particular to it. `espalier create app/<route>/` then creates it. An undeclared one is reported.
 ```
 
+A child of a recursive directory that [leads back](../../MATCHING.MD#leading-back-to-the-contract)
+to it is declared at its real path and names itself: "write
+`espalier/app/<path>/@<slot>/ESPALIER.mjs` with `export const instanceOf = "@[slot]";`, a
+`description` and, …".
+
 With no instances yet it says "No instances are declared yet." in place of the
 introduction. A contract inherited into an
 instance directory gets this section in that directory's document when
