@@ -16,7 +16,8 @@ the design keeps a link to it, so the two never say the same thing twice.
     ├─ LAYERS.MD      layered rule trees: why they have this shape, and what is
     │                 deferred
     │
-    ├─ PROTECTION.MD  protection: why it has this shape, and what is deferred
+    ├─ PROTECTION.MD  protection and shape: what a base passes on, and what
+    │                 stays in one repository
     │
     ├─ QUOTING.MD     quoted literals: what the migration to them leaves open
     │
@@ -31,11 +32,13 @@ Layered rule trees (`extends`) are built and specified in `docs/`, and only
 linked from here. This document keeps the reason for each choice, what is left
 out under **Deferred**, and what is undecided under **Open**.
 
-## `PROTECTION.MD` — protection: why it has this shape, and what is deferred
+## `PROTECTION.MD` — protection and shape: what a base passes on, and what stays in one repository
 
-`protection` and membership by name are built and specified in `docs/`, and only
-linked from here. This document keeps the reason for each choice, what can no
-longer be said, and what is left out under **Deferred**.
+Rules travel with a base, and `protection` stays in the repository that wrote
+it. A project follows its base's tree and holds nothing outside it, and
+`appendOnly` takes the place of `"frozen"` on a pattern. None of this is built
+yet: `docs/` specifies what the tool does. This document holds the design, the
+reason for each choice, and what is left out under **Deferred**.
 
 ## `QUOTING.MD` — quoted literals: what the migration to them leaves open
 
