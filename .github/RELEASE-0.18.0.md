@@ -24,15 +24,17 @@ The whole model is four sentences:
   and checks to its rules. A new pattern, constraint or path fails with
   `outside_base`, and belongs in a [layer](#projects-and-layers).
 - **A base's `locked` and `frozen` no longer reach the projects that extend it.** They
-  protect the base's own source. A project locks and freezes for itself.
+  protect the base's own source. **A project that relied on its base's lock is
+  unlocked after the upgrade** until it adds a lock of its own. The last warning of
+  `migrate` has the lines to add.
 - **`locked`, `frozen` and `sealed` are refused.** A module that exports one
   fails to load, with a message naming `espalier migrate`.
 - **A pattern cannot be frozen.** `"frozen"` is for one file, directory or declared
   group, and fixes its rule as well. A frozen directory or group admits no new file.
   A pattern says `appendOnly = true` instead.
-- **`appendOnly` is compared with the main branch**, not with the revision `--base`
-  names, so `lint --base` needs `lint.main` in the configuration and stops with
-  `main_unavailable` without it.
+- **`appendOnly` holds what is on the main branch.** `lint --base` reports an old member
+  that changed since the revision it is given, so it needs `lint.main` in the
+  configuration and stops with `main_unavailable` without it.
 - **A name beside a pattern follows that pattern.** `billing/` beside
   `[feature]/` is an instance of it without `instanceOf`. A rule that is meant to
   be separate says `export const instanceOf = null`.
@@ -84,7 +86,9 @@ lint:
 ```
 
 A migration is written, committed and corrected as often as its branch needs, and is
-fixed once it is on the main branch. The same export on a pattern directory holds each
+fixed once it is on the main branch. An approved edit to a merged one is reported on
+its pull request, and not again by a commit hook that runs `lint --base HEAD`. The
+same export on a pattern directory holds each
 directory fixed with all that is in it, and on a grouping, `appendOnly: true`, each
 group. It is part of the rule, so a base's reaches its projects, and each names its
 own `lint.main`. The generated documents and `espalier explain` say what may be added.
@@ -114,12 +118,18 @@ each.
 
 - `lint --base` in a project covers the project's own files and never reports an edit
   to a base, however `extends` reaches it.
+- In a locked project, the first module on a rule its base wrote needs approval, since
+  it changes that rule there. A member's first note does not.
 - One change can upgrade a base and mend the project's rules: the revision before
   it is still read.
 - A layer is checked by its rules alone: `espalier lint espalier
   espalier.config.yaml`, with `--base main` for what changed.
 - `guard --open` takes a file that does not exist yet, and a guard with nothing to
   write says so.
+- An ignored directory that holds nothing git would keep adds no row to the generated
+  documents, so `build --check` gives the same answer in a fresh clone.
+- A `lint` that stops on an error also prints, as text, the issues it had found by then.
+  Only `--format jsonl` did.
 - `migrate` plans every project before it writes, so a failure leaves every file
   as it was. It accepts a configuration with `extends`.
 
@@ -165,7 +175,10 @@ where a name was a rule of its own, and lists each. Its warnings end with what i
 leaves to you:
 
 - **`lint.main`**, where a collection is append-only. It suggests a branch and does not
-  write it. Plain `lint` and `build` work without it, and `lint --base` does not. CI
+  write it. Plain `lint` and `build` work without it, and `lint --base` does not. A
+  repository that was not pushed yet has no `origin/main`: push it first. Write
+  `origin/main` and not `main` wherever there is a remote, since a pull request's
+  checkout in CI has no local `main`. CI
   needs the history of the branch too: `fetch-depth: 0` for `actions/checkout`.
 - **`sealed` without `frozen`** has no translation, and `lint` refuses the module until
   you decide. `sealed` let no file join and let the files change; `appendOnly` is the
@@ -186,8 +199,11 @@ leaves to you:
 
 - **Rules of your own outside the base.** Move them to a layer; the warning gives the
   steps.
-- **The base's lock.** It asked approval for changes to your notes on its rules. To
-  keep that, add `protection = "locked"` to your own `espalier/ESPALIER.mjs`.
+- **The base's lock. Without this step the project is not locked any more.** It asked
+  approval for changes to your notes on its rules. To keep that, add
+  `protection = "locked"` to your own `espalier/ESPALIER.mjs`. The warning also names
+  the folders the base left open, and the rules it locked inside them, each with the
+  module to write. It is the last warning `migrate` prints.
 - **Files the base froze.** Add `protection = "frozen"` to a module of your own for each
   that should stay as it is. If you publish the base, a check that says what must hold
   in the file serves every project better.
@@ -211,6 +227,10 @@ and nothing else of its style.
   locked" says so only where the project has a lock of its own.
 - Tests and other code that import rule modules and read `locked`, `frozen` or
   `sealed`.
+- Tests that run `lint --base` in a temporary repository of their own. Where a
+  collection is append-only, that repository needs the revision `lint.main` names, or
+  the run stops with `main_unavailable`: `git update-ref refs/remotes/origin/main HEAD`
+  gives it an `origin/main`.
 - A hook, script or CI step that decides by reading those exports, passes `--freeze`,
   `--seal`, `--edit` or `--add` to `guard`, or lists the codes a person must approve.
   One that looks for `locked = true` or for a code that no longer exists finds nothing
@@ -232,6 +252,8 @@ modules, so `lint --base` against a revision before it reports each as
 - An edit to an old member that is pushed straight to the main branch is not seen by a
   later check, since the branch is then compared with itself. A commit hook that runs
   `lint --base HEAD`, or a check on the pull request, sees it before.
+- Moving a project to another folder of its repository makes every append-only member
+  look new until the move is merged. Merge the move by itself.
 - What a project lists in `.espalierignore` is outside its base's shape.
 
 Full changes: https://github.com/racinette/espalier/compare/v0.17.0...v0.18.0

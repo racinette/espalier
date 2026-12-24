@@ -143,7 +143,7 @@ test("the rules are main's: dropping the statement does not free the old members
   });
 });
 
-test("`--base` and `lint.bases` never judge a collection", async () => {
+test("a branch's own member stays free, whatever `lint.bases` returns", async () => {
   const bases = "export default ({ base }) => [base, 'release'];\n";
   await history({ "espalier.config.yaml": config("main", "  bases: ./bases.js\n"), ".espalierignore": ".git\nbases.js\n", "bases.js": bases, "package.json": '{ "type": "module" }', "package.json.mjs": "", "sql/[name].sql.mjs": GROWS, "sql/a.sql": "a" }, async (repo) => {
     // Added on this branch and released from it, but not yet on main.
@@ -157,6 +157,95 @@ test("`--base` and `lint.bases` never judge a collection", async () => {
   });
 });
 
+test("an old member is reported for what changed since the revision `--base` names", async () => {
+  // Each approved change is committed; the hook asks about HEAD, and CI about main.
+  const files: Files = {
+    "sql/[name].sql.mjs": GROWS, "sql/a.sql": "a", "sql/b.sql": "b", "sql/c.sql": "c",
+    "rel/[v]/ESPALIER.mjs": GROWS, "rel/[v]/[name].md.mjs": "", "rel/one/a.md": "",
+    "step/[n=0]_[name].sql.mjs": `export const groups = { step: { by: ["n"], appendOnly: true } };\n`, "step/1_a.sql": "",
+  };
+  await history(files, async (repo) => {
+    repo.write({ "sql/a.sql": "edited", "sql/b.sql": null, "sql/c.sql": null, "sql/d.sql": "c", "rel/one/b.md": "", "step/1_b.sql": "" });
+    const approved = changed("sql/a.sql", "sql/b.sql", "sql/c.sql", "rel/one/b.md added", "step/1_b.sql added");
+    assert.deepEqual(await repo.found(), approved);
+    repo.commit();
+    assert.deepEqual(await repo.found(), []);
+    assert.deepEqual(await repo.found("main"), approved);
+    // The next edit is a new one, and what it leaves alone is not.
+    repo.write({ "sql/a.sql": "again", "sql/b.sql": "back, and different", "rel/one/b.md": "again", "rel/one/c.md": "" });
+    assert.deepEqual(await repo.found(), changed("sql/a.sql", "sql/b.sql", "rel/one/b.md added", "rel/one/c.md added"));
+    // Undone, each is as main has it, whichever revision is asked.
+    repo.write({ "sql/a.sql": "a", "sql/b.sql": "b", "sql/c.sql": "c", "rel/one/b.md": null, "rel/one/c.md": null, "step/1_b.sql": null });
+    assert.deepEqual(await repo.found(), []);
+    assert.deepEqual(await repo.found("main"), []);
+  });
+});
+
+test("what main gained or changed after the branch left it is not the branch's change", async () => {
+  await history({ "sql/[name].sql.mjs": GROWS, "sql/a.sql": "a", "sql/b.sql": "b", "sql/c.sql": "c", "rel/[v]/ESPALIER.mjs": GROWS, "rel/[v]/[name].md.mjs": "", "rel/one/a.md": "" }, async (repo) => {
+    repo.git("checkout", "-q", "main");
+    repo.write({ "sql/a.sql": "approved", "sql/b.sql": null, "sql/later.sql": "", "rel/one/b.md": "" });
+    repo.commit();
+    repo.git("checkout", "-q", "work");
+    assert.deepEqual(await repo.found("main"), []);
+    repo.write({ "sql/c.sql": "edited" });
+    assert.deepEqual(await repo.found("main"), changed("sql/c.sql"));
+    repo.write({ "sql/a.sql": "ours" });
+    assert.deepEqual(await repo.found("main"), changed("sql/a.sql", "sql/c.sql"));
+  });
+});
+
+test("a revision from before the branch left main still holds what was merged since", async () => {
+  await history({ "sql/[name].sql.mjs": GROWS, "sql/a.sql": "a" }, async (repo) => {
+    repo.git("checkout", "-q", "main");
+    repo.git("branch", "release");
+    repo.write({ "sql/a.sql": "approved", "sql/b.sql": "b" });
+    repo.commit();
+    repo.git("checkout", "-qB", "work");
+    // What main approved since the release is nobody's change here.
+    assert.deepEqual(await repo.found("release"), []);
+    // Put back as the release had it, a merged member still changed.
+    repo.write({ "sql/a.sql": "a", "sql/b.sql": null });
+    const undone = changed("sql/a.sql", "sql/b.sql");
+    assert.deepEqual(await repo.found("release"), undone);
+    // The same against a release branch that went on by itself.
+    repo.commit();
+    repo.git("checkout", "-q", "release");
+    repo.write({ "other.md.mjs": "", "other.md": "" });
+    repo.commit();
+    repo.git("checkout", "-q", "work");
+    assert.deepEqual(await repo.found("release"), undone);
+    assert.deepEqual(await repo.found(), []);
+  });
+});
+
+test("an edit committed before main is merged in stays approved for an earlier revision of the branch", async () => {
+  await history({ "sql/[name].sql.mjs": GROWS, "sql/a.sql": "a" }, async (repo) => {
+    repo.write({ "sql/a.sql": "edited" });
+    repo.commit();
+    repo.git("tag", "guard");
+    repo.git("checkout", "-q", "main");
+    repo.write({ "sql/b.sql": "b" });
+    repo.commit();
+    repo.git("checkout", "-q", "work");
+    repo.git("merge", "-q", "--no-edit", "main");
+    assert.deepEqual(await repo.found("guard"), []);
+    repo.write({ "sql/b.sql": "edited" });
+    assert.deepEqual(await repo.found("guard"), changed("sql/b.sql"));
+  });
+});
+
+test("several revisions report a change once, against the first that shows it", async () => {
+  const bases = "export default ({ base }) => [base, 'main'];\n";
+  await history({ "espalier.config.yaml": config("main", "  bases: ./bases.js\n"), ".espalierignore": ".git\nbases.js\n", "bases.js": bases, "package.json": '{ "type": "module" }', "package.json.mjs": "", "sql/[name].sql.mjs": GROWS, "sql/a.sql": "a", "sql/b.sql": "b" }, async (repo) => {
+    repo.write({ "sql/a.sql": "approved" });
+    repo.commit();
+    repo.write({ "sql/b.sql": "edited" });
+    const issues = (await check({ cwd: repo.root, jobs: 1, base: "HEAD" })).filter(({ code }) => code === "append_only_changed");
+    assert.deepEqual(issues.map(({ path: at, metadata }) => [at, metadata["base"]]).sort(), [["sql/a.sql", "main"], ["sql/b.sql", "HEAD"]]);
+  });
+});
+
 test("without a main branch to compare with, the run stops and says what to do", async () => {
   const stops = (repo: History, message: RegExp, base = "HEAD"): Promise<void> => assert.rejects(repo.found(base), (error: Error & { code: string }) => {
     assert.equal(error.code, "main_unavailable", error.message);
@@ -165,12 +254,18 @@ test("without a main branch to compare with, the run stops and says what to do",
   });
   const files: Files = { "sql/[name].sql.mjs": GROWS, "sql/a.sql": "a" };
   await history({ ...files, "espalier.config.yaml": config(null) }, (repo) => stops(repo, /`main: origin\/main` under `lint`/));
-  await history({ ...files, "espalier.config.yaml": config("origin/main") }, (repo) => stops(repo, /origin\/main/));
+  await history({ ...files, "espalier.config.yaml": config("origin/main") }, (repo) => stops(repo, /origin\/main.*fetch-depth: 0.*not pushed yet, push that branch first, or name a local one/));
   await history(files, async (repo) => {
     repo.git("checkout", "-q", "--orphan", "alone");
     repo.write({ "sql/b.sql": "b" });
     repo.commit();
     await stops(repo, /fetch-depth: 0/);
+  });
+  // A checkout in CI has the remote branch alone, and is told its name.
+  await history(files, async (repo) => {
+    repo.git("update-ref", "refs/remotes/origin/main", "main");
+    repo.git("branch", "-qD", "main");
+    await stops(repo, /^(?!.*fetch-depth).*while origin\/main is.*Write `main: origin\/main` under `lint`$/);
   });
   // With no collection nothing needs it, and plain lint never does.
   await history({ "sql/[name].sql.mjs": "", "sql/a.sql": "a", "espalier.config.yaml": config(null) }, async (repo) => assert.deepEqual(await repo.found(), []));

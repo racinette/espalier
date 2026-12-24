@@ -109,6 +109,8 @@ export interface LayerSource {
   file: string;
   /** True when this contribution comes from the consuming repository's own layer. */
   local: boolean;
+  /** A directory module with no guidance and no description, such as one that only protects. */
+  silent?: true;
 }
 
 /** One layer's executable lint check on a rule, constraint or grouping. */
@@ -1350,9 +1352,11 @@ export async function compile(root: string, espalierRoot: string, skip: string[]
       if (view.modules.has(directoryModule(at))) fail("malformed_node_description", `${at}: declare only one directory guidance source`);
 
       const file = path.join(layer.rulesDir, modulePath);
-      const sourceEntry: LayerSource = { layer: layer.label, file, local: layer.local };
       const baseDoc = nodes.get(at);
       const read = leaf === LEGACY_NODE_DESCRIPTION ? readLegacyLayerDoc(file, modulePath) : await readDirectoryLayerModule(file, modulePath, readingOf(layerIndex));
+      const { description, renderDescription, body, render } = read.doc;
+      const silent = description === null && renderDescription === undefined && body.trim() === "" && render === undefined;
+      const sourceEntry: LayerSource = { layer: layer.label, file, local: layer.local, ...(silent ? { silent } : {}) };
       view.modules.add(directoryModule(at));
       if (read.statement !== undefined) view.protection.set(directoryModule(at), read.statement);
       nodes.set(at, baseDoc === undefined

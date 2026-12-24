@@ -39,9 +39,9 @@ export function resolveRevision(root: string, revision: string): string {
   return spawned.stdout.trim();
 }
 
-/** The commit HEAD and another one last had in common, or null when the clone holds none. */
-export function mergeBase(root: string, commit: string): string | null {
-  const spawned = spawnSync("git", ["-C", root, "merge-base", "HEAD", commit], { encoding: "utf8" });
+/** The commit two others last had in common, or null when the clone holds none. */
+export function mergeBase(root: string, one: string, other: string): string | null {
+  const spawned = spawnSync("git", ["-C", root, "merge-base", one, other], { encoding: "utf8" });
   return spawned.status === 0 ? spawned.stdout.trim() : null;
 }
 

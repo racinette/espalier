@@ -55,11 +55,11 @@ says `appendOnly = true` on its pattern, or `appendOnly: true` on its grouping.
 `"frozen"` on a pattern is refused.
 
 Where `extends` names a base, the base is the shape of the project, and nothing
-outside it can exist here. Its rules have no file here. You may add guidance and
-checks to them, and declare members of their patterns. A new pattern, constraint or
-path belongs in the base or in a layer: an espalier that extends the base and that
-this project extends. Report what the work needs. `espalier help config` shows how to
-write a layer.
+outside it can exist here. Its rules have no file here. You may declare members of
+their patterns, and add guidance and checks to them, which changes a rule here and
+needs approval where it is locked. A new pattern, constraint or path belongs in the
+base or in a layer: an espalier that extends the base and that this project extends.
+Report what the work needs. `espalier help config` shows how to write a layer.
 
 In open rules, a change that follows directly from the task is part of the task:
 make it and report it. When the design is open, explain the gap, present

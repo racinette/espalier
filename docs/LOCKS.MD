@@ -132,6 +132,8 @@ it follows. These need approval:
 
 - a new pattern, or a new constraint;
 - a name no contract admits;
+- the project's first module on a rule its base wrote: it is no member, and changes
+  what that one rule says here;
 - an exception, `instanceOf = null`;
 - a `protection` looser than what the module would inherit.
 
@@ -213,21 +215,44 @@ lint:
   main: origin/main
 ```
 
-`lint --base` compares locked and frozen things with the revision it is given, which
-in a commit hook is the last commit. It compares append-only collections with the
-commit where `HEAD` left [`lint.main`](CONFIG.MD#lintmain), by the rules there. So a
-new migration is written, committed and corrected as often as its branch needs, and
-is fixed once it is merged. The tip of the main branch would not do: a branch behind
-it would seem to delete every member it has not seen.
+`lint --base` looks for old members, and for the rules that make them so, in the
+commit where `HEAD` left [`lint.main`](CONFIG.MD#lintmain). So a new migration is
+written, committed and corrected as often as its branch needs, and is fixed once it
+is merged. The tip of the main branch would not do: a branch behind it would seem to
+delete every member it has not seen.
 
 Without `lint.main`, with one that names no commit, or in a shallow clone that holds
 no commit the two have in common, `lint --base` stops with `main_unavailable`. It
 does not try another revision, since each gives a different answer.
 
+### What counts as a change
+
+**An old member is reported when it changed since the revision `--base` names**, as a
+frozen file is. The two questions are separate: the main branch says what is old, and
+`--base` says since when. Say that an edit to a merged migration was approved and
+committed on a branch:
+
+| Run | Reports |
+|---|---|
+| `lint --base HEAD`, in the hook of a later commit | nothing, until the migration changes again |
+| `lint --base origin/main`, on the pull request | the edit, for whoever approves the merge |
+
+A file that is again as the main branch had it is no change, whatever `--base` names,
+so undoing an approved edit is free. What the main branch has gained or changed since
+this one left it is never this one's change either. And where `--base` names something
+older, such as the last release, a merged member it does not know yet is still held.
+
+### What the check does not see
+
 **An edit pushed straight to the main branch is not seen by a later check.** `HEAD`
 is the main branch then, and is compared with itself. A commit hook that runs
 `lint --base HEAD` sees it before it is committed, and so does a check on a pull
 request before it is merged.
+
+**A project that moves to another folder of its repository starts again.** The commit
+the branch left the main branch at has nothing at the new path, so until the move is
+merged every member there counts as new, and a change to one is not reported. Merge
+the move by itself.
 
 ## Beneath a recursive directory
 
@@ -299,8 +324,8 @@ locked, since the answer for the rule is the same. An espalier with nothing
 protected and no base has one sentence instead: every rule is open.
 
 Under a base the map shows the project's own protection. It then names the base that
-gives the project its shape, and says what may be added to it and that anything else
-belongs in a layer.
+gives the project its shape, and says what may be added to it, what of that needs
+approval where rules are locked, and that anything else belongs in a layer.
 
 [Nested espaliers](CONFIG.MD#nested-espaliers) are named below the map. Each has a
 map of its own, and this one says nothing of their rules.
@@ -320,7 +345,8 @@ espalier lint --base HEAD          # what the working tree changes, while workin
 there and reports every protected thing that changed between it and the working
 tree, uncommitted edits included. Each change is judged by the settings at that
 revision, so a change cannot unlock what it edits. [Append-only
-collections](#what-counts-as-old) are compared with the main branch in the same run.
+collections](#what-counts-as-old) are checked in the same run, where the main branch
+says which members are old.
 Without `--base`, lint never consults git.
 
 | Issue | When |
@@ -332,7 +358,7 @@ Without `--base`, lint never consults git.
 | `frozen_file_changed` | a frozen file changed, was removed or renamed, or a file joined a frozen directory or group; `added` tells the last apart |
 | `append_only_changed` | a file of an old member of an append-only collection changed, was removed or renamed, or a file joined an old directory or group |
 
-They are errors. The first five name the revision as `base` in their metadata. A module
+They are errors, and name the revision as `base` in their metadata. A module
 issue sits on the module, with `module` and `lockedBy`, the module whose export
 decided it. A repository file that locked modules import is reported once, on
 that file, with `via`, the importing `modules`, and `lockedBy`. A file issue
@@ -376,14 +402,17 @@ protection:
 |---|---|
 | `extends` or `root` in a configuration that extends a base, whatever is protected | `locked_config_changed` |
 | `extends` where there was none | `locked_config_changed`, only while something is protected |
-| a module of the project, a note on a base's rule included | under the project's own protection, as without `extends` |
+| a module of the project, the first one on a base's rule included | under the project's own protection, as without `extends` |
 | a member of a base's append-only collection | `append_only_changed` |
 | anything in a base: its rules, configuration, addons, or the files they import | no |
 | the installed version of the package `extends` names | no |
 
 `extends` and `root` are what hold the project to its shape, so leaving it is never
 silent: removing `extends`, naming another base, and reading the rules from another
-folder all ask for approval.
+folder all ask for approval. So does putting a [layer](CONFIG.MD#a-layer-beside-a-project)
+between a project and its base, which changes the shape as well. The message gives the
+old value and the new one. Where the project's rules do not compile any more without
+the base, the change is reported beside the error that stops the run.
 
 A base is the source code of whoever develops it, however `extends` reaches it: a
 package, a linked workspace package, or a folder by a relative path. An
@@ -414,7 +443,9 @@ for a project, and refuses what it adds to its own bases as `outside_base`; one
 that names a `.gitignore` only its projects have in `ignoreFiles` stops with
 `ignore_file_missing`. The run with `--base` compiles the layer and the revision and
 reports by the layer's own protection: the locked rules that changed, and its
-configuration. It reads no project file, and says so. Freezes and append-only
+configuration. It reads no project file, runs no check and loads no
+[addon](CONFIG.MD#addons), and says so. A file outside the rules that a locked one
+imports is part of them, and is reported when it changes. Freezes and append-only
 collections are not checked, since the files are elsewhere. A rule module may import
 from the rest of the repository, as one inside a package often does.
 
@@ -513,7 +544,8 @@ against the first in the list that shows it. A revision further back than
 `--base` answers for everything since it, so a change approved since then,
 such as an approved edit to a frozen file, is reported on every later change until
 that revision moves past it; choosing the revisions decides how long an
-approval lasts. A module that fails to import, has no function as its default
+approval lasts. An approved edit to an append-only member is reported until it is
+merged, and not after. A module that fails to import, has no function as its default
 export, throws, or returns anything but a non-empty array of non-empty strings
 stops the run with `invalid_bases`. An empty list is refused rather than read
 as "check nothing": return `[base]` to check against the named revision alone.

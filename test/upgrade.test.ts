@@ -400,8 +400,8 @@ test("a stack is previewed whole, and what the project loses is said where it ca
     const [low, top, app] = real as [string[], string[], string[]];
     assert.deepEqual([low, top], [[], []]);
     assert.equal(app.length, 2, app.join("\n"));
-    assert.match(app[0]!, /add this to espalier\/ESPALIER\.mjs:\n {2}export const protection = "locked";\nThat covers src\/api\/ too, which stood open/);
-    assert.match(app[1]!, /lint and build refuse a rule of this project's own that \.\/top\/espalier\.config\.yaml has no place for.*`extends: "\.\.\/top\/espalier\.config\.yaml"`.*\n {2}src\/api\/a\.ts\.mjs$/s);
+    assert.match(app[1]!, /this project is no longer locked.*add this to espalier\/ESPALIER\.mjs:\n {2}export const protection = "locked";\nThat covers src\/api\/ too, which stood open/);
+    assert.match(app[0]!, /lint and build refuse a rule of this project's own that \.\/top\/espalier\.config\.yaml has no place for.*`extends: "\.\.\/top\/espalier\.config\.yaml"`.*\n {2}src\/api\/a\.ts\.mjs$/s);
     assert.match(at.run("lint").output, /src\/api\/a\.ts\.mjs.*outside_base/s);
 
     // The rule moves into a layer, and the project keeps its note.
@@ -450,7 +450,7 @@ test("the advice to lock a project again can be followed as it is written, which
 test("migrate names what a base held for the project, and the thaws that open nothing now", async () => {
   await project({
     ...PACKAGE, "espalier.config.yaml": PACKAGE["espalier.config.yaml"]!.replace(MAIN, ""),
-    ...base({ "ESPALIER.mjs": now("frozen"), "tsconfig.json.mjs": NOTE, "ci/ESPALIER.mjs": now("frozen"), "ci/run.sh.mjs": NOTE, "db/[n=00].sql.mjs": GROWS, "docs/ESPALIER.mjs": now("open"), "docs/a.md.mjs": NOTE }),
+    ...base({ "ESPALIER.mjs": now("frozen"), "tsconfig.json.mjs": NOTE, "ci/ESPALIER.mjs": now("frozen"), "ci/run.sh.mjs": NOTE, "compose.yaml.mjs": now("frozen") + "export const optional = true;\n", "gone/ESPALIER.mjs": now("frozen"), "gone/[name].md.mjs": NOTE, "db/[n=00].sql.mjs": GROWS, "docs/ESPALIER.mjs": now("open"), "docs/a.md.mjs": NOTE }),
     "docs/a.md.mjs": old("locked = false"), "tsconfig.json": "{}", "ci/run.sh": "", "docs/a.md": "",
   }, (at) => {
     at.commit();
@@ -472,6 +472,35 @@ test("migrate names what a base held for the project, and the thaws that open no
   });
 });
 
+test("an espalier with no string of its own takes the quotes of the bases it extends", async () => {
+  const files: Files = {
+    ":low/espalier.config.yaml": CONFIG, ":low/espalier/ESPALIER.mjs": "export const description = 'low';\nexport const protection = 'locked';\n",
+    ":low/espalier/a.md.mjs": "export const description = 'x';\n",
+    "espalier.config.yaml": `extends: ./low\n${CONFIG}`, ".espalierignore": ".git\nlow\n",
+    "ESPALIER.mjs": "export const guidance = `Prose.`;\nexport const locked = true;\n", ":a.md": "",
+  };
+  await project(files, (at) => {
+    at.migrate();
+    assert.equal(at.read("ESPALIER.mjs"), "export const guidance = `Prose.`;\nexport const protection = 'locked';\n");
+  });
+});
+
+test("a rule the base locked inside a folder it left open is named too, and following it all restores what asked approval", async () => {
+  await project({
+    ...PACKAGE, ...base({ "ESPALIER.mjs": now("locked"), "src/ESPALIER.mjs": now("open"), "src/[feature]/ESPALIER.mjs": now("locked"), "src/[feature]/index.ts.mjs": NOTE }),
+    "src/a/ESPALIER.mjs": NOTE, ":src/a/index.ts": "",
+  }, async (at) => {
+    const said = at.migrate().at(-1)!;
+    assert.match(said, /^espalier: this project is no longer locked/);
+    assert.match(said, /say protection = "open" in espalier\/src\/ESPALIER\.mjs\nThe base locked src\/\[feature\]\/ inside an open folder.*say protection = "locked" in espalier\/src\/\[feature\]\/ESPALIER\.mjs$/);
+    at.write({ "ESPALIER.mjs": now("locked"), "src/ESPALIER.mjs": now("open"), "src/[feature]/ESPALIER.mjs": now("locked") });
+    at.commit();
+    assert.deepEqual(at.migrate(), []);
+    at.write({ "src/[feature]/ESPALIER.mjs": now("locked") + 'export const guidance = "Mine.";\n', "src/a/ESPALIER.mjs": NOTE + NOTE.replace("description", "guidance") });
+    assert.deepEqual(await at.against(), ["src/[feature]/ESPALIER.mjs: locked_module_changed"]);
+  });
+});
+
 test("cover a base's lock gave is named by its places, and not once the project locks them", async () => {
   const stack = (own: Files): Files => ({
     ...PACKAGE, ...base({ "src/ESPALIER.mjs": now("locked"), "src/[name].ts.mjs": NOTE, "lib.ts.mjs": now("locked"), "db/[name].sql.mjs": NOTE }),
@@ -480,7 +509,7 @@ test("cover a base's lock gave is named by its places, and not once the project 
   await project(stack({}), (at) => {
     const said = at.migrate();
     assert.equal(said.length, 1, said.join("\n"));
-    assert.match(said[0]!, /add protection = "locked" to:\n {2}espalier\/src\/ESPALIER\.mjs\n {2}espalier\/lib\.ts\.mjs$/);
+    assert.match(said[0]!, /add protection = "locked" to:\n {2}espalier\/lib\.ts\.mjs\n {2}espalier\/src\/ESPALIER\.mjs$/);
     assert.equal(existsSync(path.join(at.root, "espalier/src/ESPALIER.mjs")), false, "it is reported and not written");
   });
   await project(stack({ "ESPALIER.mjs": now("locked") }), (at) => { assert.deepEqual(at.migrate(), []); });

@@ -286,11 +286,12 @@ test("a layer is checked by its rules alone, and any other command reads its fol
   await lints([], [{ "a.ts.mjs": "export const optional = true;\n" }, layer, {}], { "a.ts": "" }, (_, app) => {
     const run = cliIn(path.join(app, at));
     // Its addons work on a project's files, which it has none of.
-    writeFileSync(path.join(app, at, "addons.mjs"), 'export async function prepare({ files }) { if ((await files("**/*.ts")).length === 0) throw new Error("no files"); }\nexport const setup = () => ({});\n');
+    writeFileSync(path.join(app, at, "addons.mjs"), 'export async function prepare({ files }) { if ((await files("**/*.ts")).length === 0) throw new Error("no files"); return { n: 1 }; }\nexport const setup = (prepared) => ({ n: prepared.n });\n');
     const config = path.join(app, at, "espalier.config.yaml");
     writeFileSync(config, `${readFileSync(config, "utf8")}addons: ./addons.mjs\n`);
     const alone = run("lint", "espalier", "espalier.config.yaml");
     assert.equal(alone.status, 0, alone.out);
+    assert.equal(run("lint", "espalier.config.yaml").status, 0);
     for (const args of [["lint"], ["lint", "espalier"], ["build"], ["explain", "a.ts"]]) {
       const { status, out } = run(...args);
       assert.equal(status, 2, args.join(" "));

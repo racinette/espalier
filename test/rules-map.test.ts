@@ -93,11 +93,14 @@ test("under a base the map shows the project's own protection, and says the base
     assert.equal(map, "espalier/  open\n└─ db/     locked");
     const shape = /This project's shape comes from `\.\.\/base`.*\n?.*You\s+may\s+declare\s+members.*it belongs in a\s+layer/s;
     assert.match(at.read(GUIDE), shape);
+    const approval = /which\s+changes\s+a\s+rule\s+here\s+and\s+so\s+needs\s+approval\s+where\s+this\s+map\s+says\s+locked/;
+    assert.match(at.read(GUIDE), approval);
     // A base's own protection is not the project's, so with none of its own there is nothing to draw.
     at.write({ "espalier/db/ESPALIER.mjs": NOTE });
     at.map();
     assert.doesNotMatch(at.read(GUIDE).split("<!-- end of the rules map")[0]!, /```/);
     assert.match(at.read(GUIDE), /Every rule this project wrote is open\./);
+    assert.doesNotMatch(at.read(GUIDE), approval);
     assert.match(at.read(GUIDE), shape);
     assert.match(at.read("AGENTS.MD"), /read which rules may change in \[`espalier\/AGENTS\.MD`\]\(espalier\/AGENTS\.MD\)/);
   });

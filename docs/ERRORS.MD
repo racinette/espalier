@@ -166,7 +166,7 @@ See [CONFIG.MD](CONFIG.MD#addons).
 | `create_write_failed` | the rendered file or staged directory could not be written to its requested path |
 | `invalid_check_options` | programmatic check was passed the unsupported cache option |
 | `base_unreadable` | `lint --base` could not read the base revision: git is missing or fails, the revision is not a commit, or its configuration or a module there fails to load; `detail.cause` names the underlying code when there is one. See [LOCKS.MD](LOCKS.MD#checking-against-a-base-revision) |
-| `main_unavailable` | `lint --base` has an append-only collection to compare with the main branch, and cannot: `lint.main` is missing, names no commit, or names one with no commit in common with `HEAD`, as in a shallow clone, where the message names the fetch depth; `detail.main` is the revision named. See [LOCKS.MD](LOCKS.MD#what-counts-as-old) |
+| `main_unavailable` | `lint --base` has an append-only collection and cannot tell which members are on the main branch: `lint.main` is missing, names no commit, as `origin/main` before the first push, or names one with no commit in common with `HEAD`, as in a shallow clone, where the message names the fetch depth; `detail.main` is the revision named. See [LOCKS.MD](LOCKS.MD#what-counts-as-old) |
 | `invalid_bases` | the module `lint.bases` names, read at the `--base` revision, could not be imported, has no default export that is a function, threw or rejected, or returned something other than a non-empty array of non-empty strings; `detail.module` and `detail.revision` name it. See [LOCKS.MD](LOCKS.MD#choosing-the-bases) |
 
 ## Rule-module parse locations

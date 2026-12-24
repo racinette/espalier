@@ -159,10 +159,24 @@ export function gate(
   visibility: VisibilityRules[] = [],
   loadVisibility?: VisibilityLoader,
 ): Gate {
-  const ignored = (relative: string, asDirectory = false): boolean =>
-    excludedBy(rules, relative, asDirectory, observed) !== null;
+  const ignored = (relative: string, asDirectory = false, seen: Set<IgnoreRule> | null = observed ?? null): boolean =>
+    excludedBy(rules, relative, asDirectory, seen ?? undefined) !== null;
   const hidden = (relative: string, asDirectory = false): boolean =>
     hiddenBy(visibility, relative, asDirectory) !== null;
+
+  /**
+   * Whether a directory holds a file a clone would have too. Git keeps no empty
+   * directory, and one that cannot be read is taken to hold some.
+   */
+  const holdsFile = (absolute: string, relative: string): boolean => {
+    let entries: Dirent[];
+    try { entries = readdirSync(absolute, { withFileTypes: true }); } catch { return true; }
+    return entries.some((entry) => {
+      const inside = `${relative}/${entry.name}`;
+      if (hidden(inside, entry.isDirectory())) return false;
+      return !entry.isDirectory() || holdsFile(path.join(absolute, entry.name), inside);
+    });
+  };
 
   return {
     enter(absolute, prefix) {
@@ -182,7 +196,11 @@ export function gate(
     refuseDirectory(absolute, relative) {
       if (hidden(relative, true)) return "hidden";
       if (isLinkedWorktree(absolute)) return "worktree";
-      if (ignored(relative, true)) return "ignored";
+      if (ignored(relative, true, null)) {
+        // The build lists the rules that excluded something, and must list the same in every clone.
+        if (observed !== undefined && holdsFile(absolute, relative)) ignored(relative, true);
+        return "ignored";
+      }
       return null;
     },
     admitsFile(relative) {

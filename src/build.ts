@@ -215,21 +215,23 @@ function generatedReason(repository: Repository, point: Placement): string {
   const href = linkFrom(point.path, `${source}/${filename}`);
   const sources = point.doc?.sources ?? [];
   const baseSources = sources.filter((entry) => !entry.local);
-  const hasLocal = sources.some((entry) => entry.local);
+  const local = sources.find((entry) => entry.local);
+  const approval = ruleSetting(repository.espalier, directoryModule(point.at)).protection === "open" ? "" : "; it is locked, so that needs approval";
 
   if (baseSources.length > 0) {
     const baseLabel = baseSources.map((entry) => `\`${entry.layer}\``).join(", ");
-    if (!hasLocal) {
+    // A module that only protects, say, has no guidance to change.
+    if (local === undefined || local.silent === true) {
       return `${fixed} Guidance comes from read-only base architecture ${baseLabel}.`;
     }
-    return `${fixed} Base guidance comes from read-only ${baseLabel}; modify [\`${filename}\`](${href}) to change this project's persistent guidance.`;
+    return `${fixed} Base guidance comes from read-only ${baseLabel}; modify [\`${filename}\`](${href}) to change this project's persistent guidance${approval}.`;
   }
 
   if (point.doc === null || point.doc.implicit === true) {
     return `${fixed} Create [\`${filename}\`](${href}) to add persistent guidance to this document.`;
   }
-  const locked = ruleSetting(repository.espalier, directoryModule(point.at)).protection !== "open";
-  return `${fixed} Modify [\`${filename}\`](${href}) to change this document's persistent guidance${locked ? "; it is locked, so that needs approval" : ""}.`;
+  if (local?.silent === true) return `${fixed} Add persistent guidance to this document in [\`${filename}\`](${href})${approval}.`;
+  return `${fixed} Modify [\`${filename}\`](${href}) to change this document's persistent guidance${approval}.`;
 }
 
 function outsideAt(

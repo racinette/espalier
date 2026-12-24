@@ -161,7 +161,8 @@ An export is rewritten where it stands, so its comments stay. A name the
 module uses elsewhere is kept as a constant, and a computed value is written as
 the value it has now, with a warning. Export lists and re-exports lose the
 name, and gain a declaration beside them. What is written uses the quotes most
-strings of the module use, or of the espalier where it has none. A formatter's
+strings of the module use, or of the espalier where it has none, or of the bases it
+extends where that has none either. A formatter's
 other choices are not known here, so run the project's own afterwards.
 
 Every module that gains `instanceOf = null` is listed under the pattern it stands
@@ -199,11 +200,13 @@ and in a project that extends a base:
 - a base's lock alone asked approval for the project's notes on the base's rules. A lock covers
   the repository it is written in, so the project's own `espalier/ESPALIER.mjs` says
   `protection = "locked"` to keep asking. The line is reported and not written, since
-  it is the project's decision. Places that stood open are named with it: `"open"`
-  there keeps the rules and notes in them free to change, and can be left out, since
-  adding a member is free either way;
-- a base froze files in the project. A freeze is the repository's own too, so each
-  place is named, with the module that says `"frozen"` to keep holding it;
+  it is the project's decision, and the warning is the last one. Places that stood open
+  are named with it: `"open"` there keeps the rules and notes in them free to change,
+  and can be left out, since adding a member is free either way. So are the rules that
+  the base locked inside an open place, such as `[feature]/` in an open `features/`:
+  each needs `"locked"` of its own there;
+- a base froze files that are in the project. A freeze is the repository's own too, so
+  each place is named, with the module that says `"frozen"` to keep holding it;
 - a thaw of the project's opened something in a base. Nothing of the project's own is
   closed there, so `"open"` does nothing.
 

@@ -75,10 +75,11 @@ export function rulesMap(espalier: Espalier, espalierRoot: string, nested: reado
   };
 
   const lines = draw({ name: `${espalierRoot}/`, label: ownOf(""), children: beneath("") });
-  const own = lines.some((line) => line.endsWith("locked"))
+  const closed = lines.some((line) => line.endsWith("locked"));
+  const own = closed
     ? [`\`\`\`text\n${lines.join("\n")}\n\`\`\``, wrap("Anything that is not listed follows the folder above it. Changing a locked rule needs approval. Adding a member, with its first note, is free.")]
     : ["Every rule this project wrote is open."];
-  const shape = `This project's shape comes from \`${bases.at(-1)?.label}\`${bases.length > 1 ? " and what it extends" : ""}, whose rules have no file here. You may declare members of their patterns, and add guidance and checks to their rules. A new pattern, constraint or path is refused here: it belongs in a layer, which \`espalier help config\` describes. \`espalier explain <path>\` says which rule decides a path.`;
+  const shape = `This project's shape comes from \`${bases.at(-1)?.label}\`${bases.length > 1 ? " and what it extends" : ""}, whose rules have no file here. You may declare members of their patterns, and add guidance and checks to their rules${closed ? ", which changes a rule here and so needs approval where this map says locked" : ""}. A new pattern, constraint or path is refused here: it belongs in a layer, which \`espalier help config\` describes. \`espalier explain <path>\` says which rule decides a path.`;
   return [HEADING, ...own, ...(bases.length === 0 ? [] : [wrap(shape)]), ...ofNested(nested)].join("\n\n");
 }
 

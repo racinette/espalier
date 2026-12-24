@@ -4,7 +4,7 @@ import { statSync } from "node:fs";
 import path from "node:path";
 import { declaredGroups, groupDeclared, groupModulePath, groupName, isRecursiveReference, type Constraint, type GroupInstance, type StructuralRule } from "./compile.js";
 import { loadConfig, type Config } from "./config.js";
-import { fail } from "./errors.js";
+import { fail, OperationalError } from "./errors.js";
 import { startImplementations } from "./implementation.js";
 import { prepareAddons, snapshot, type Invocation, type Job, type SourceSnapshot } from "./execution.js";
 import { applyMarkers } from "./suppression.js";
@@ -17,7 +17,7 @@ import { matchSegment, segmentName, unquote } from "./pattern.js";
 import { openConfig, type Repository } from "./repository.js";
 import { excludedBy } from "./ignore.js";
 import { guardedModules } from "./guardMarks.js";
-import { appendOnlyViolations, baseRevisions, frozenViolations, loadBase, lockViolations, mainRevision, type Base } from "./locks.js";
+import { appendOnlyViolations, baseRevisions, configViolation, frozenViolations, loadBase, lockViolations, madeSince, mainRevision, type Base } from "./locks.js";
 import { resolveRevision } from "./git.js";
 
 export interface LintOptions {
@@ -75,7 +75,13 @@ export async function lint(options: LintOptions, reporter: Reporter): Promise<nu
   let here: number;
   try {
     const rulesAlone = ofTheRules(options, config);
-    repository = await openConfig(config, rulesAlone ? { topmost: "layer" } : {}, rulesAlone);
+    try {
+      repository = await openConfig(config, rulesAlone ? { topmost: "layer" } : {}, rulesAlone);
+    } catch (cause) {
+      // Rules that lost their base may not compile, so what the configuration changed is said beside why.
+      if (options.base !== undefined && cause instanceof OperationalError) await reportConfigChange(config, options, rulesAlone, reporter);
+      throw cause;
+    }
     here = await lintOne(repository, { ...options, paths: options.paths }, reporter, limit);
   } finally {
     implementations.close();
@@ -100,6 +106,41 @@ export async function lint(options: LintOptions, reporter: Reporter): Promise<nu
 
   return Math.max(here, below);
 }
+
+/** Reports what a change to the configuration needs approval for, where the current rules cannot be read. */
+async function reportConfigChange(config: Config, options: LintOptions, rulesAlone: boolean, reporter: Reporter): Promise<void> {
+  const base = options.base!;
+  const loaded: Base[] = [];
+  const at = async (revision: string): Promise<Base | null> => {
+    const read = await loadBase(config.root, revision, rulesAlone);
+    if (read !== null) loaded.push(read);
+    return read;
+  };
+  try {
+    const anchor = await at(base);
+    for (const revision of anchor === null ? [] : await baseRevisions(anchor, base, config.root)) {
+      const side = revision === base ? anchor : await at(revision);
+      const found = side === null ? null : await configViolation(side.side, config);
+      if (found === null) continue;
+      const { configFile, code, message, lockedBy } = found;
+      const named = path.join(config.root, configFile);
+      const inScope = options.paths.map((entry) => path.resolve(options.cwd, entry))
+        .some((entry) => entry === named || named.startsWith(entry === path.sep ? entry : `${entry}${path.sep}`));
+      if (options.paths.length === 0 || inScope) reporter.issue(finding(configFile, code, message, { lockedBy, base: revision }));
+      return;
+    }
+  } catch (cause) {
+    // The run already fails for the reason the caller reports.
+    if (!(cause instanceof OperationalError)) throw cause;
+  } finally {
+    for (const read of loaded) read.dispose();
+  }
+}
+
+/** An issue of espalier's own, which no rule module reported. */
+const finding = (target: string, code: string, message: string, metadata: Record<string, unknown>, severity: "error" | "warning" = "error"): Issue => ({
+  path: target, code, message, severity, rule: null, pattern: null, captures: {}, line: null, column: null, metadata, guidance: null,
+});
 
 /**
  * One espalier's run. Issues are held until every check has finished, because
@@ -169,19 +210,7 @@ async function collect(
     metadata: Record<string, unknown>,
     severity: "error" | "warning" = "error",
   ): void => {
-    record({
-      path: target,
-      code,
-      message,
-      severity,
-      rule: null,
-      pattern: null,
-      captures: {},
-      line: null,
-      column: null,
-      metadata,
-      guidance: null,
-    });
+    record(finding(target, code, message, metadata, severity));
   };
 
   const owned: {
@@ -244,7 +273,7 @@ async function collect(
 
   // A change is judged against its base revision, opt-in: the espalier by
   // the locks in force there, the files by what was frozen there, and the
-  // append-only collections by what the main branch has.
+  // append-only collections by what the main branch has too.
   // docs/LOCKS.MD "Checking against a base revision".
   if (options.base !== undefined) {
     const rulesAlone = ofTheRules(options, config);
@@ -256,13 +285,13 @@ async function collect(
     };
     try {
       const anchor = await at(options.base);
-      const revisions = anchor === null ? [] : await baseRevisions(anchor, options.base, config.root);
+      const revisions = anchor === null ? [options.base] : await baseRevisions(anchor, options.base, config.root);
       // A finding against several bases is reported once, against the first
       // that shows it. docs/LOCKS.MD "Choosing the bases".
       const reported = new Set<string>();
-      const once = (target: string, code: string, message: string, metadata: Record<string, unknown>): void => {
+      const once = (target: string, code: string, message: string, metadata: Record<string, unknown>, reaches = inScope(target)): void => {
         const key = `${code}\0${target}\0${String(metadata["added"] ?? "")}`;
-        if (reported.has(key) || !inScope(target)) return;
+        if (reported.has(key) || !reaches) return;
         reported.add(key);
         builtin(target, code, message, metadata);
       };
@@ -272,7 +301,9 @@ async function collect(
         for (const violation of await lockViolations(base.side, { config, espalier })) {
           const { code, message, lockedBy } = violation;
           if ("configFile" in violation) once(violation.configFile, code, message, { lockedBy, base: revision });
-          else if ("file" in violation) once(violation.file, code, message, { via: violation.file, modules: violation.modules, lockedBy, base: revision });
+          // A layer is named by its rules, and a helper they import is part of them wherever it lies.
+          else if ("file" in violation) once(violation.file, code, message, { via: violation.file, modules: violation.modules, lockedBy, base: revision },
+            inScope(violation.file) || (rulesAlone && violation.modules.some((module) => inScope(`${config.espalierRoot}/${module}`))));
           else once(`${config.espalierRoot}/${violation.module}`, code, message, { module: violation.module, lockedBy, base: revision });
         }
         for (const { path: file, frozenBy, deleted, added } of frozenViolations(base, repository, config.root)) {
@@ -286,12 +317,17 @@ async function collect(
       // one change does not end the comparison.
       const { main } = config.lint.main === null && anchor !== null ? anchor.side.config.lint : config.lint;
       if (!rulesAlone && (main !== null || hasAppendOnly(espalier) || (anchor !== null && hasAppendOnly(anchor.side.espalier)))) {
-        const base = await at(mainRevision(config.root, main));
-        for (const { path: file, unit, by, deleted, added } of base === null ? [] : appendOnlyViolations(base, repository, config.root)) {
-          const member = unit === "file" ? "this file is" : `this file ${added ? "joins" : "is in"} a ${unit} that is`;
-          once(file, "append_only_changed",
-            `${member} on ${main} already, and ${by} is append-only: ${added ? `a ${unit} there takes no new file` : `it ${deleted ? "was removed or renamed" : "changed"}`}; add a new ${unit} instead, or have this change approved`,
-            { appendOnlyBy: by, unit, deleted, added, main });
+        // Main says which members are old, and each revision whether one changed since.
+        const fork = mainRevision(config.root, main);
+        const old = await at(fork);
+        const changes = old === null ? [] : appendOnlyViolations(old, repository, config.root);
+        for (const revision of revisions) {
+          for (const { path: file, unit, by, deleted, added } of madeSince(config.root, revision, fork, changes)) {
+            const member = unit === "file" ? "this file is" : `this file ${added ? "joins" : "is in"} a ${unit} that is`;
+            once(file, "append_only_changed",
+              `${member} on ${main} already, and ${by} is append-only: ${added ? `a ${unit} there takes no new file` : `it ${deleted ? "was removed or renamed" : "changed"} since ${revision}`}; add a new ${unit} instead, or have this change approved`,
+              { appendOnlyBy: by, unit, deleted, added, main, base: revision });
+          }
         }
       }
     } finally {
@@ -350,8 +386,8 @@ async function collect(
 
   const sources = snapshot(config.root, repository.visible);
   run.sources = sources;
-  // A base checked by its rules alone has no files, and its addons may ask for one.
-  const prepared = await prepareAddons(repository.rulesOnly ? [] : config.addonPaths, sources, config.root);
+  // Rules checked alone have no files, so no check runs and no addon is loaded.
+  const prepared = repository.rulesOnly ? [] : await prepareAddons(config.addonPaths, sources, config.root);
   const jobs: Job[] = [];
   const checkFiles = (module: StructuralRule["module"], modulePath: string): string[] => {
     if (module.checks !== undefined) return module.checks.map((entry) => entry.file);
@@ -604,7 +640,7 @@ async function collect(
     }));
     if (aggJobs.length > 0) jobs.push(aggJobs);
   }
-  await runJobs({ root: config.root, addons: config.addonPaths, prepared, sources }, jobs, limit, record);
+  if (!repository.rulesOnly) await runJobs({ root: config.root, addons: config.addonPaths, prepared, sources }, jobs, limit, record);
 
   run.inScope = inScope;
   // A rule may attach an issue to any path, so a marker's issue can come from

@@ -209,3 +209,27 @@ test("Git metadata can be governed when the explicit exclusion is removed", () =
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("a directory git would not keep adds nothing to the generated documents", () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), "espalier-empty-directory-"));
+  try {
+    write(root, "espalier.config.yaml", "root: espalier\nignoreFiles: [.gitignore]\nskip: []\n");
+    write(root, ".gitignore", "local.json\n");
+    write(root, ".espalierignore", ".claude/\n");
+    write(root, "espalier/a.md.mjs", "export const optional = true;\n");
+    const built = (): string => {
+      const { status, stdout, stderr } = run(root, "build");
+      assert.equal(status, 0, stdout + stderr);
+      return readFileSync(path.join(root, "AGENTS.MD"), "utf8");
+    };
+    const without = built();
+    mkdirSync(path.join(root, ".claude/skills"), { recursive: true });
+    assert.equal(built(), without);
+    write(root, ".claude/local.json", "{}");
+    assert.equal(built(), without);
+    write(root, ".claude/skills/a.md", "");
+    assert.match(built(), /`\.claude\/`/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

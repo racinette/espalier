@@ -527,6 +527,10 @@ Comments in `.espalierignore` supply `Why`. Comments in `ignoreFiles` do not:
 they were written for another tool by somebody answering a different question,
 so their groups carry `—`. See [CONFIG.MD](../../CONFIG.MD#espalierignore).
 
+A declaration is listed when it excluded something a clone would have too. A
+directory that is empty, or holds only what `ignoreFiles` hides, does not count, since
+git keeps none, and the document would differ from one checkout to the next.
+
 The first cell quotes declarations, not their matches. An exact rooted path is
 therefore an exact path, a bare name remains a pattern that can match at any
 depth, and a glob appears whole as soon as one encountered entry matches it.
@@ -557,9 +561,12 @@ names its config, its espalier root, every `ignoreFiles` entry and
 `.espalierignore` when that file exists. Root folding has the root row only.
 
 The generated-file explanation always links to the placement point's
-`ESPALIER.mjs`. It says `Modify` when that file exists and `Create` when it does
-not, so a reader has one concrete place for persistent document guidance in
-either case. Links are relative to the generated document and their path
+`ESPALIER.mjs`. It says `Modify` when that file has guidance or a description, `Add`
+when it has neither, such as one that only says `protection`, and `Create` when it is
+not there, so a reader has one concrete place for persistent document guidance.
+Where the module is locked, it says that the change needs approval. Where a base
+writes the guidance, it names the base, and the project's own file only when that has
+guidance or a description too. Links are relative to the generated document and their path
 segments are percent-encoded.
 
 Table rows remain one physical line. Pipes in prose and code spans are escaped,
@@ -1068,9 +1075,10 @@ only where it applies. When the espalier extends a base:
 ```markdown
 This project extends a base, which is its shape: nothing outside it can exist
 here. Declare members of the base's patterns, and add guidance or checks to its
-rules. A new pattern, a new constraint or a path the base has no place for is
-refused, and belongs in the base or in a layer that extends it and that this
-project extends. When the work needs one, report the path and the role.
+rules; where this project's rules are locked, adding to a base's rule needs
+approval too. A new pattern, a new constraint or a path the base has no place
+for is refused, and belongs in the base or in a layer that extends it and that
+this project extends. When the work needs one, report the path and the role.
 Changing `extends` or `root` needs explicit approval.
 ```
 

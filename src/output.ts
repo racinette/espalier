@@ -357,7 +357,8 @@ class HumanReporter implements Reporter {
 
   finish(): void {
     // An operational failure here means the run produced nothing to summarize.
-    if (this.failedHere) {
+    // What it found before that is still shown, without a tally.
+    if (this.failedHere && this.issues.length === 0) {
       this.destination.close();
       return;
     }
@@ -459,8 +460,10 @@ class HumanReporter implements Reporter {
       ...(ignored > 0 ? [`${ignored} ignored`] : []),
     ].join(", ");
 
-    this.destination.write(`\n${summary === "" ? "no issues" : summary}\n`);
-    for (const warning of this.warnings) this.destination.write(`${warning}\n`);
+    if (!this.failedHere) {
+      this.destination.write(`\n${summary === "" ? "no issues" : summary}\n`);
+      for (const warning of this.warnings) this.destination.write(`${warning}\n`);
+    }
 
     this.destination.close();
   }

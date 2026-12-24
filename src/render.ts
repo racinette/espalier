@@ -117,9 +117,10 @@ a file to it, even to fix it: add a new one that corrects it.`;
 
 const BASE = `This project extends a base, which is its shape: nothing outside it can exist
 here. Declare members of the base's patterns, and add guidance or checks to its
-rules. A new pattern, a new constraint or a path the base has no place for is
-refused, and belongs in the base or in a layer that extends it and that this
-project extends. When the work needs one, report the path and the role.
+rules; where this project's rules are locked, adding to a base's rule needs
+approval too. A new pattern, a new constraint or a path the base has no place
+for is refused, and belongs in the base or in a layer that extends it and that
+this project extends. When the work needs one, report the path and the role.
 Changing \`extends\` or \`root\` needs explicit approval.`;
 
 /**

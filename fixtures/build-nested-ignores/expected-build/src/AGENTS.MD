@@ -24,7 +24,7 @@ These paths are part of the repository but serve specific purposes outside the p
 | `/src/generated/` | Source compiler output. |
 | `scratch/` | Source-local scratch data. |
 | `.espalierignore` | Sources used to generate and check this repository guidance. |
-| `AGENTS.MD` | Generated repository guidance; edits here will be overwritten. Modify [`ESPALIER.MD`](../espalier/src/ESPALIER.MD) to change this document's persistent guidance. |
+| `AGENTS.MD` | Generated repository guidance; edits here will be overwritten. Add persistent guidance to this document in [`ESPALIER.MD`](../espalier/src/ESPALIER.MD). |
 
 Every path under src/ must fit the project layout or a documented
 repository-specific purpose.

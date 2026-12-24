@@ -20,9 +20,9 @@ import { guardedModules, topLevelNames } from "./guardMarks.js";
 import { compileIgnore } from "./ignore.js";
 import { packagesAbove } from "./locks.js";
 import { hasAppendOnly } from "./match.js";
-import { quoteMask } from "./pattern.js";
+import { quoteMask, unquote } from "./pattern.js";
 import type { Refusal } from "./layers.js";
-import { directoryModule, directoryOf, isWildcard, moduleAbove, ruleSetting, thingSetting, type Protection } from "./protection.js";
+import { describesDirectory, directoryModule, directoryOf, isWildcard, moduleAbove, ruleSetting, thingSetting, type Protection } from "./protection.js";
 import { compileConfig } from "./repository.js";
 import type { Translation } from "./upgrade.js";
 
@@ -69,12 +69,15 @@ interface Node { type: string; start: number; end: number; [key: string]: unknow
 class Findings {
   private readonly parts: [string[], string[], string[]] = [[], [], []];
   private readonly modules = new Map<string, string[]>();
+  private last: string[] = [];
 
   constructor(private readonly at: string) {}
 
   done(message: string): void { this.parts[0].push(message); }
   changed(message: string): void { this.parts[1].push(message); }
   todo(message: string): void { this.parts[2].push(message); }
+  /** What nobody should miss, said after everything else. */
+  finally(message: string): void { this.last.push(`${this.at}: ${message}`); }
   on(module: string, message: string): void { this.modules.set(message, [...(this.modules.get(message) ?? []), module]); }
 
   say(warn: (message: string) => void): void {
@@ -84,7 +87,7 @@ class Findings {
       if (modules.length < 4) into.push(...modules.map((module) => `${this.at}/${module}: ${message}`));
       else into.push(`${this.at}: ${message}${listed(modules)}`);
     }
-    for (const message of [...done, ...changed, ...todo]) warn(message);
+    for (const message of [...done, ...changed, ...todo, ...this.last]) warn(message);
   }
 }
 
@@ -312,7 +315,10 @@ async function planWith(plan: ProtectionPlan, findings: Findings): Promise<void>
     }
     reviewLocked(sources, espalier, beneath, findings);
     let left = false;
-    const project = quoteOf(sources.values());
+    // An espalier with no string of its own takes the quotes of what it extends.
+    const beside = config.layers.filter((layer) => !layer.local && existsSync(layer.rulesDir)).flatMap((layer) =>
+      listEntries(layer.rulesDir, compileIgnore(layer.skip, "skip")).filter((entry) => entry.endsWith(".mjs")).map((entry) => readFileSync(path.join(layer.rulesDir, entry), "utf8")));
+    const project = quoteOf(sources.values(), quoteOf(beside));
     for (const [module, rewrite] of [...wanted].sort(([a], [b]) => a < b ? -1 : 1)) {
       const source = sources.get(module) ?? "";
       const { text, problems, unfinished } = rewriteModule(source, rewrite, quoteOf([source], project));
@@ -372,9 +378,9 @@ function mainFor({ root, configPath }: ProtectionPlan): string {
 function lostFreezes(espalier: Espalier, plan: ProtectionPlan, findings: Findings): void {
   const { layers } = espalier;
   const frozen = new Set(layers.slice(0, -1).flatMap((layer) => [...layer.protection].filter(([, protection]) => protection === "frozen").map(([module]) => module)));
-  const lost = [...frozen].filter((module) => !isWildcard(module) && thingSetting(espalier, module).protection !== "frozen").sort();
+  const place = (module: string): string => unquote(module.endsWith(NODE_DESCRIPTION) ? `${directoryOf(module) || "."}/` : declaration(module));
+  const lost = [...frozen].filter((module) => !isWildcard(module) && thingSetting(espalier, module).protection !== "frozen" && existsSync(path.join(plan.root, place(module)))).sort();
   if (lost.length === 0) return;
-  const place = (module: string): string => module.endsWith(NODE_DESCRIPTION) ? `${directoryOf(module) || "."}/` : declaration(module);
   findings.todo(`a base froze ${some(lost.map(place))} in this project, and a base's freeze holds its own files alone now, so nothing holds ${lost.length === 1 ? "it" : "them"} here. To keep holding one that this project finished, add protection = "frozen" to its module here:${listed(lost.map((module) => `${plan.espalierRoot}/${module}`))}`);
 }
 
@@ -392,25 +398,46 @@ function idleOpens(espalier: Espalier, findings: Findings): void {
 /**
  * Says what only a base's lock covered here, which no one module shows: it
  * guards the base's own source now, and nothing in a project that extends it.
+ * The places named are those where the answer changed, so that following the
+ * advice asks approval for what the base asked it for, and nothing else.
  */
 function lostLocks(espalier: Espalier, plan: ProtectionPlan, findings: Findings): void {
   const { layers } = espalier;
   const local = layers.length - 1;
   if (local === 0) return;
   const was = (module: string) => espalier.upgrade!.wasLocked(layers, module);
-  const directories = [...new Set(["", ...layers.flatMap((layer) => [...layer.directories])])].sort();
-  const topmost = (places: readonly string[]): string[] => places.filter((at) => !places.some((above) => above !== at && (above === "" || at.startsWith(`${above}/`))));
-  const covered = (module: string): boolean => { const before = was(module); return before.locked && before.layer < local && ruleSetting(espalier, module).protection === "open"; };
-  const lost = topmost(directories.filter((at) => covered(directoryModule(at))));
-  const alone = [...layers[local]!.modules].filter((module) => covered(module) && !lost.some((at) => at === "" || module.startsWith(`${at}/`))).sort();
-  if (lost.length === 0 && alone.length === 0) return;
-  const why = "a base's lock asked approval for this project's notes on the base's rules, and now speaks for the base alone";
-  if (lost[0] === "") {
-    const open = topmost(directories.filter((at) => at !== "" && !was(directoryModule(at)).locked && ruleSetting(espalier, directoryModule(at)).by === null));
-    findings.todo(`${why}. To keep asking for approval, add this to ${plan.espalierRoot}/${NODE_DESCRIPTION}:\n  export const protection = "locked";${open.length === 0 ? "" : `\nThat covers ${some(open.map((at) => `${at}/`))} too, which stood open. Adding members there is free either way; to keep changing the rules and notes that are there free as well, say protection = "open" in ${open.map((at) => `${plan.espalierRoot}/${directoryModule(at)}`).join(", ")}`}`);
-  } else {
-    findings.todo(`${why}. To keep asking for approval, add protection = "locked" to:${listed([...lost.map(directoryModule), ...alone].map((module) => `${plan.espalierRoot}/${module}`))}`);
+  const depth = (module: string): number => module.split("/").length + (describesDirectory(module) ? 0 : 1);
+  const places = [...new Set(["", ...layers.flatMap((layer) => [...layer.directories])].map(directoryModule).concat(layers.flatMap((layer) => [...layer.modules])))]
+    .sort((left, right) => depth(left) - depth(right) || (left < right ? -1 : 1));
+
+  /** Whether each place asks approval once the advice is followed. */
+  const advised = new Map<string, boolean>();
+  const locks: string[] = [];
+  const opens: string[] = [];
+  for (const module of places) {
+    let above = moduleAbove(module);
+    while (above !== null && !advised.has(above)) above = moduleAbove(above);
+    const follows = above !== null && advised.get(above)!;
+    const before = was(module);
+    const now = ruleSetting(espalier, module);
+    // What the project says or locks itself it goes on saying.
+    const lost = now.protection === "open" && now.by !== module && before.locked !== follows && (!before.locked || before.layer < local);
+    advised.set(module, lost ? before.locked : now.protection !== "open" || (now.by !== module && follows));
+    if (lost) (before.locked ? locks : opens).push(module);
   }
+  if (locks.length === 0) return;
+  const whole = locks[0] === NODE_DESCRIPTION;
+  const inside = (module: string): boolean => whole ? module !== NODE_DESCRIPTION : opens.some((at) => describesDirectory(at) && module.startsWith(`${directoryOf(at)}/`));
+  const again = locks.filter(inside);
+  const name = (module: string): string => describesDirectory(module) ? `${directoryOf(module)}/` : declaration(module);
+  const at = (module: string): string => `${plan.espalierRoot}/${module}`;
+  findings.finally([
+    `${whole ? "this project is" : "part of this project is"} no longer locked: a base's lock asked approval for this project's notes on the base's rules, and now speaks for the base alone. To keep asking for approval, ${whole
+      ? `add this to ${at(NODE_DESCRIPTION)}:\n  export const protection = "locked";`
+      : `add protection = "locked" to:${listed(locks.filter((module) => !inside(module)).map(at))}`}`,
+    ...(opens.length === 0 ? [] : [`That covers ${some(opens.map(name))} too, which stood open. Adding members there is free either way; to keep changing the rules and notes that are there free as well, say protection = "open" in ${opens.map(at).join(", ")}`]),
+    ...(again.length === 0 ? [] : [`The base locked ${some(again.map(name))} inside an open folder, so adding a note to one asked approval too. To keep that, say protection = "locked" in ${again.map(at).join(", ")}`]),
+  ].join("\n"));
 }
 
 /**

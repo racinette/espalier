@@ -15,7 +15,7 @@ These paths are part of the repository but serve specific purposes outside the p
 
 | Paths | Purpose |
 | --- | --- |
-| `AGENTS.MD` | Generated repository guidance; edits here will be overwritten. Modify [`ESPALIER.MD`](../espalier/docs/ESPALIER.MD) to change this document's persistent guidance. |
+| `AGENTS.MD` | Generated repository guidance; edits here will be overwritten. Add persistent guidance to this document in [`ESPALIER.MD`](../espalier/docs/ESPALIER.MD). |
 
 Every path under docs/ must fit the project layout or a documented
 repository-specific purpose.

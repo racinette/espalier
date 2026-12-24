@@ -52,8 +52,8 @@ export interface ImportViolation {
 }
 
 /**
- * A configuration change that leaves the shape of the project's base, or
- * could weaken or bypass locks in force at the base revision.
+ * A configuration change that decides the project's shape, or could weaken or
+ * bypass locks in force at the base revision.
  */
 export interface ConfigViolation {
   /** Repository-relative path of the config file. */
@@ -263,15 +263,15 @@ export interface FrozenViolation {
   added: boolean;
 }
 
-/** Those of some files tracked at the base that the working tree changed or removed. */
-function changedSince(base: Base, files: readonly string[], root: string): Map<string, { deleted: boolean }> {
+/** Those of some files tracked at a revision that the working tree changed or removed. */
+function changedSince({ tree }: Pick<Base, "tree">, files: readonly string[], root: string): Map<string, { deleted: boolean }> {
   const exists = (file: string): boolean => { try { lstatSync(path.join(root, file)); return true; } catch { return false; } };
   const present = new Set(files.filter(exists));
-  const isLink = (file: string): boolean => base.tree.get(file)!.mode === "120000";
+  const isLink = (file: string): boolean => tree.get(file)!.mode === "120000";
   const hashes = hashFiles(root, [...present].filter((file) => !isLink(file)));
-  const linked = readObjects(root, [...present].filter(isLink).map((file) => base.tree.get(file)!.object));
+  const linked = readObjects(root, [...present].filter(isLink).map((file) => tree.get(file)!.object));
   const differs = (file: string): boolean => {
-    const was = base.tree.get(file)!.object;
+    const was = tree.get(file)!.object;
     if (!isLink(file)) return hashes.get(file) !== was;
     try { return readlinkSync(path.join(root, file)) !== linked.get(was)!.toString("utf8"); } catch { return true; /* no longer a link */ }
   };
@@ -301,20 +301,24 @@ export interface AppendOnlyViolation extends Membership {
 }
 
 /**
- * The commit append-only collections are compared with: where HEAD left the
+ * The commit that says which members of append-only collections are old: where HEAD left the
  * main branch, not its tip, which may have members this branch has not seen.
  * There is no other revision to fall back to, since each gives a different
  * answer. docs/LOCKS.MD "What counts as old".
  */
 export function mainRevision(root: string, main: string | null): string {
-  const stop = (problem: string): never => fail("main_unavailable", `an append-only collection is compared with the main branch, and ${problem}`, { main });
-  if (main === null) return stop("espalier.config.yaml does not name it; add the revision that stands for it, such as `main: origin/main` under `lint`");
+  const stop = (problem: string): never => fail("main_unavailable", `an append-only collection holds what is on the main branch, and ${problem}`, { main });
+  if (main === null) return stop("espalier.config.yaml does not name it; add the revision that stands for it, such as `main: origin/main` under `lint`, or `main: main` in a repository without a remote");
   let commit: string;
   try { commit = resolveRevision(root, main); } catch (cause) {
     if (!(cause instanceof OperationalError)) throw cause;
-    return stop(`lint.main names ${main}, which is not a commit here; fetch it, in CI by checking out the full history (\`fetch-depth: 0\`), or correct the key`);
+    // Said and not used: another branch would give another answer without a word.
+    let remote = true;
+    try { resolveRevision(root, `refs/remotes/origin/${main}`); } catch { remote = false; }
+    if (remote) return stop(`lint.main names ${main}, which is not a commit here, while origin/${main} is: a checkout in CI has the remote branch alone. Write \`main: origin/${main}\` under \`lint\``);
+    return stop(`lint.main names ${main}, which is not a commit here; fetch it, in CI by checking out the full history (\`fetch-depth: 0\`), or correct the key. In a repository that was not pushed yet, push that branch first, or name a local one, such as main`);
   }
-  return mergeBase(root, commit)
+  return mergeBase(root, "HEAD", commit)
     ?? stop(`HEAD and ${main}, which lint.main names, have no commit in common here; if this clone is shallow, fetch the full history (\`fetch-depth: 0\` in CI, or git fetch --unshallow)`);
 }
 
@@ -334,6 +338,27 @@ export function appendOnlyViolations(main: Base, head: Pick<Repository, "visible
       return joined === undefined ? [] : [{ ...joined, path: file, deleted: false, added: true }];
     }),
   ];
+}
+
+/**
+ * Those of some changes to old members that were made since a revision, so one
+ * approved and committed before it is not reported again. A file that is as it was
+ * at the revision was still changed since, if the revision only had it from
+ * before the main branch changed it: an older release says nothing about what
+ * was merged later. docs/LOCKS.MD "What counts as a change".
+ */
+export function madeSince(root: string, revision: string, main: string, changes: readonly AppendOnlyViolation[]): AppendOnlyViolation[] {
+  if (changes.length === 0) return [];
+  const commit = resolveRevision(root, revision);
+  const tree = listTree(root, commit);
+  const differing = changedSince({ tree }, changes.map((change) => change.path).filter((file) => tree.has(file)), root);
+  const shared = mergeBase(root, commit, main);
+  const before = shared === null || shared === commit ? tree : listTree(root, shared);
+  return changes.filter(({ path: file, deleted }) => {
+    const there = tree.get(file);
+    const same = there === undefined ? deleted : !differing.has(file);
+    return !same || there?.object === before.get(file)?.object;
+  });
 }
 
 /**
@@ -454,6 +479,55 @@ function ownOf({ config, espalier }: Side): Own {
 }
 
 /**
+ * A change to the configuration that needs approval. It reads the revision's
+ * rules and never the current ones, so it is known where those do not compile,
+ * as after a project leaves its base.
+ */
+export async function configViolation({ config: was, espalier }: Side, now: Config): Promise<ConfigViolation | null> {
+  await init;
+  // `extends` and `root` hold a project to its base's shape, so where the
+  // revision extends a base a change to either is always reported. The other
+  // keys, and `extends` where there was none, are guarded while something is
+  // locked, so a change cannot alter what later ones are checked against. An
+  // append-only collection needs `lint.main` too. docs/LOCKS.MD "In a project
+  // with a base".
+  const baseLockHolders = [...statements(espalier)].filter(([, protection]) => protection !== "open").map(([module]) => module).sort();
+  const repointed = was.lint.main !== null && was.lint.main !== now.lint.main;
+  const fromTo = (from: string | null, to: string | null): string => ` from ${from ?? "nothing"} to ${to ?? "nothing"}`;
+  const moved = new Map<string, string>([
+    ...(was.extends !== now.extends ? [["extends", fromTo(was.extends, now.extends)] as const] : []),
+    ...(was.espalierRoot !== now.espalierRoot ? [["root", fromTo(was.espalierRoot, now.espalierRoot)] as const] : []),
+  ]);
+  const shape = [...moved.keys()];
+  const reshapes = was.extends !== null && shape.length > 0;
+  if (baseLockHolders.length === 0 && !reshapes && !(repointed && hasAppendOnly(espalier))) return null;
+  const changedKeys: string[] = [...(repointed ? ["lint.main"] : []), ...shape];
+  if (was.addons !== now.addons) changedKeys.push("addons");
+  // The bases module decides what later changes are judged against, so
+  // under locks it is guarded like the keys above, its imports included.
+  // One the project only inherits is its base's to change.
+  if (writesLint(was) || writesLint(now)) {
+    const bases = ({ root, lint }: Config): { at: string | null; files: Map<string, string> } =>
+      lint.bases === null ? { at: null, files: new Map() } : { at: path.relative(root, lint.bases), files: closure(root, [lint.bases]).files };
+    const chose = bases(was);
+    const chooses = bases(now);
+    if (chose.at !== chooses.at || chose.files.size !== chooses.files.size || [...chose.files].some(([file, source]) => chooses.files.get(file) !== source)) {
+      changedKeys.push("lint.bases");
+    }
+  }
+  if (changedKeys.length === 0) return null;
+  const configFile = path.relative(now.root, now.configPath).split(path.sep).join("/");
+  return {
+    configFile,
+    code: "locked_config_changed",
+    lockedBy: baseLockHolders,
+    message: `${configFile} changes ${changedKeys.map((key) => `\`${key}\`${moved.get(key) ?? ""}`).join(", ")}${reshapes
+      ? `; ${shape.length === 1 ? "that key decides" : "those keys decide"} the project's shape, so this needs approval whatever is locked`
+      : ` while the espalier has ${baseLockHolders.length > 0 ? "locks" : "append-only collections"} in force`}`,
+  };
+}
+
+/**
  * Every change between the base's espalier and this one that a base lock
  * covers.
  */
@@ -464,43 +538,8 @@ export async function lockViolations(base: Side, head: Side): Promise<Array<Lock
   const before = ownOf(base);
   const after = ownOf(head);
 
-  // `extends` and `root` hold a project to its base's shape, so where the
-  // revision extends a base a change to either is always reported. The other
-  // keys, and `extends` where there was none, are guarded while something is
-  // locked, so a change cannot alter what later ones are checked against. An
-  // append-only collection needs `lint.main` too. docs/LOCKS.MD "In a project
-  // with a base".
-  const baseLockHolders = [...statements(base.espalier)].filter(([, protection]) => protection !== "open").map(([module]) => module).sort();
-  const repointed = base.config.lint.main !== null && base.config.lint.main !== head.config.lint.main;
-  const shape = [...(base.config.extends !== head.config.extends ? ["extends"] : []), ...(base.config.espalierRoot !== head.config.espalierRoot ? ["root"] : [])];
-  const leaves = base.config.extends !== null && shape.length > 0;
-  if (baseLockHolders.length > 0 || leaves || (repointed && hasAppendOnly(base.espalier))) {
-    const changedKeys: string[] = [...(repointed ? ["lint.main"] : []), ...shape];
-    if (base.config.addons !== head.config.addons) changedKeys.push("addons");
-    // The bases module decides what later changes are judged against, so
-    // under locks it is guarded like the keys above, its imports included.
-    // One the project only inherits is its base's to change.
-    if (writesLint(base.config) || writesLint(head.config)) {
-      const bases = ({ config: { root, lint } }: Side): { at: string | null; files: Map<string, string> } =>
-        lint.bases === null ? { at: null, files: new Map() } : { at: path.relative(root, lint.bases), files: closure(root, [lint.bases]).files };
-      const were = bases(base);
-      const now = bases(head);
-      if (were.at !== now.at || were.files.size !== now.files.size || [...were.files].some(([file, source]) => now.files.get(file) !== source)) {
-        changedKeys.push("lint.bases");
-      }
-    }
-    if (changedKeys.length > 0) {
-      const configFile = path.relative(head.config.root, head.config.configPath).split(path.sep).join("/");
-      violations.push({
-        configFile,
-        code: "locked_config_changed",
-        lockedBy: baseLockHolders,
-        message: `${configFile} changes ${changedKeys.map((k) => `\`${k}\``).join(", ")}${leaves
-          ? `, and so leaves the shape of its base, ${base.config.extends}; that needs approval whatever is locked`
-          : ` while the espalier has ${baseLockHolders.length > 0 ? "locks" : "append-only collections"} in force`}`,
-      });
-    }
-  }
+  const configured = await configViolation(base, head.config);
+  if (configured !== null) violations.push(configured);
 
   // What is added is asked of the espalier at the base, by the classifier
   // that says what a project may add to its bases, so the two cannot disagree.

@@ -8,7 +8,7 @@ stays in the repository that wrote it. It is built, and specified in `docs/`:
 |---|---|
 | The four sentences, `protection`, and which setting applies | [LOCKS.MD](../docs/LOCKS.MD) |
 | Freezing one thing | [LOCKS.MD, Frozen files](../docs/LOCKS.MD#frozen-files) |
-| `appendOnly`, and what counts as old | [LOCKS.MD, Append-only collections](../docs/LOCKS.MD#append-only-collections) |
+| `appendOnly`, what counts as old, and what as a change | [LOCKS.MD, Append-only collections](../docs/LOCKS.MD#append-only-collections) |
 | The shape: what a project and a layer may add | [CONFIG.MD, Building on a base](../docs/CONFIG.MD#building-on-a-base) |
 | A layer in the project's own repository | [CONFIG.MD, A layer beside a project](../docs/CONFIG.MD#a-layer-beside-a-project) |
 | What `lint --base` reports, a change to `extends` or `root` included | [LOCKS.MD, In a project with a base](../docs/LOCKS.MD#in-a-project-with-a-base) |
@@ -70,6 +70,14 @@ the one way around it is to stop extending the base. A project that locks nothin
 would do that in silence, so a change to `extends` or `root` is reported whatever is
 locked. Taking a base only adds limits, so it is not. A new version of the same base
 is not either: the lockfile shows it, and what does not fit stops compiling.
+
+**Old and changed are two questions.** Asked of the main branch alone, an approved edit
+to a merged migration would be refused again at every later commit, and people would
+learn to pass by the hook. Asked of `--base` alone, a hook would fix a new migration at
+its first commit. So the main branch says what is old, and `--base` says since when.
+
+**Moves are not followed.** A project that changes folders has no old members until
+the move is merged. Finding them again would mean guessing at renames.
 
 **The main branch is named, not guessed.** Another revision would give another answer
 without a word, so `lint --base` stops until the key is there. `migrate` suggests a

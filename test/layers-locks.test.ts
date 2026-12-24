@@ -81,7 +81,7 @@ test("deleting extends in espalier.config.yaml is flagged as locked_config_chang
 
     const issues = await check({ cwd: dir, base: "HEAD", jobs: 1 });
     assert.equal(
-      issues.some((i) => i.code === "locked_config_changed" && i.path === "espalier.config.yaml" && /leaves the shape of its base, @scope\/fw\/espalier/.test(i.message)), true,
+      issues.some((i) => i.code === "locked_config_changed" && i.path === "espalier.config.yaml" && /changes `extends` from @scope\/fw\/espalier to nothing.*decides the project's shape/.test(i.message)), true,
       `expected locked_config_changed, got ${JSON.stringify(issues.map((i) => ({ path: i.path, code: i.code })))}`,
     );
   });
@@ -546,4 +546,50 @@ test("a revision that fails for a reason of its own still stops the run, and nam
       });
     });
   }
+});
+
+const lintIn = (cwd: string, ...args: string[]): { status: number | null; out: string } => {
+  const { status, stdout, stderr } = spawnSync(process.execPath, [cli, "lint", ...args], { cwd, encoding: "utf8" });
+  return { status, out: stdout + stderr };
+};
+
+test("a layer's check reports a changed helper of its locked rules, by itself and with the project", async () => {
+  const layer: Record<string, string> = {
+    "low/espalier.config.yaml": "ignoreFiles: []\nskip: []\n", "low/espalier/c.txt.mjs": "export const optional = true;\n",
+    "layer/espalier.config.yaml": "extends: ../low\nignoreFiles: [.only-projects]\n", "layer/espalier/ESPALIER.mjs": LOCKED,
+    "layer/espalier/a.txt.mjs": 'import "../lib/h.mjs";\nexport const optional = true;\n', "layer/espalier/b.txt.mjs": "export const optional = true;\n", "layer/lib/h.mjs": "export const m = 1;\n",
+  };
+  await withTemp(async (dir) => {
+    writeFiles(dir, { ...layer, "espalier.config.yaml": "extends: ./layer\nignoreFiles: []\nskip: []\n", ".espalierignore": ".git\n" });
+    initRepo(dir);
+    writeFiles(dir, { "layer/lib/h.mjs": "export const m = 2;\n" });
+    const at = path.join(dir, "layer");
+    const reported = /lib\/h\.mjs changed, and a\.txt\.mjs, which imports it, is locked by ESPALIER\.mjs/;
+    for (const [cwd, ...args] of [[at, "espalier", "espalier.config.yaml"], [at, "espalier/a.txt.mjs", "espalier.config.yaml"], [dir]] as [string, ...string[]][]) {
+      const { status, out } = lintIn(cwd, "--base", "HEAD", ...args);
+      assert.match(out, reported);
+      assert.equal(status, 1, out);
+    }
+    // A run on another rule is not about that helper.
+    assert.equal(lintIn(at, "--base", "HEAD", "espalier/b.txt.mjs", "espalier.config.yaml").status, 0);
+  });
+});
+
+test("leaving a base is reported where the project's rules no longer compile without it", async () => {
+  await withTemp(async (dir) => {
+    baseFrameworkPackage(dir);
+    writeFiles(dir, {
+      "espalier.config.yaml": 'extends: "@scope/fw/espalier"\n', "src/app/main.ts": "", "src/features/a/index.ts": "",
+      "espalier/src/features/a/ESPALIER.mjs": 'export const instanceOf = "../[feature]";\n',
+    });
+    initRepo(dir);
+    writeFiles(dir, { "espalier.config.yaml": "ignoreFiles: [.gitignore]\nskip: []\n" });
+    const { status, out } = lintIn(dir, "--base", "HEAD");
+    assert.equal(status, 2, out);
+    assert.match(out, /locked_config_changed.*changes `extends` from @scope\/fw\/espalier to nothing/);
+    assert.match(out, /invalid_instance/);
+    assert.doesNotMatch(out, /no issues|1 error/);
+    assert.doesNotMatch(lintIn(dir).out, /locked_config_changed/);
+    assert.doesNotMatch(lintIn(dir, "--base", "HEAD", "src").out, /locked_config_changed/);
+  });
 });

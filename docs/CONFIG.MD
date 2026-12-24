@@ -207,9 +207,9 @@ A project fills its shape in, and nothing outside the shape exists in it:
 |---|---|
 | create the files the tree admits | hold a path the tree does not admit |
 | declare members of its patterns, and describe them | add a pattern, a constraint, or a name no pattern admits |
-| add guidance and checks to a rule of the base | edit, replace or loosen one, or make an exception to it |
+| add guidance and checks to a rule of the base; with [approval](LOCKS.MD#what-locked-means) where the project is locked | edit, replace or loosen one, or make an exception to it |
 
-So the tree answers for every path, and an agent never has to guess which part of a project its template describes. The compiler enforces this: no lock is involved, no approval, and no revision to compare with. What a project adds outside the shape is `outside_base`, and what loosens or replaces a rule of the base is `layer_weakens_base`.
+So the tree answers for every path, and an agent never has to guess which part of a project its template describes. The compiler enforces this: no lock is involved in that, no approval, and no revision to compare with. What a project adds outside the shape is `outside_base`, and what loosens or replaces a rule of the base is `layer_weakens_base`.
 
 A module at a path the base declares merges with it. At a new path, a project may add one of these:
 
@@ -301,7 +301,7 @@ Ignored files are ungoverned, not exempt. No structural rule owns them, no const
 
 It also decides what is *not* a child espalier. See [Nested espaliers](#nested-espaliers).
 
-**An ignored directory is never entered.** The patterns are consulted during the filesystem walk, not after it, so `node_modules/` costs one `readdir` rather than forty thousand. This is the same behaviour git has, and it carries git's limitation with it: a negation cannot re-include something under a directory that was pruned. `!node_modules/keep/**` matches nothing, because nothing under `node_modules/` is ever looked at. Un-prune the parent first — see [the recipe below](#ignorefiles).
+**An ignored directory is never entered.** The patterns are consulted during the filesystem walk, not after it, so `node_modules/` costs one `readdir` rather than forty thousand. `build` looks inside one only as far as the first file, to list its pattern when there is one. This is the same behaviour git has, and it carries git's limitation with it: a negation cannot re-include something under a directory that was pruned. `!node_modules/keep/**` matches nothing, because nothing under `node_modules/` is ever looked at. Un-prune the parent first — see [the recipe below](#ignorefiles).
 
 **Only a pattern naming the directory prunes it.** `dist/` and `dist` do; `dist/**` does not, because it says what is inside is ignored rather than that the directory is. Both report the same paths and the difference is otherwise invisible, which is why it is worth stating: `dist/**` is the form a negation can reach into, and `dist/` is the form that costs nothing to skip. A path that cannot be read is the other place it shows — see [Symlinks](#symlinks).
 
@@ -511,8 +511,8 @@ it is not inherited by a nested project.
 
 ## `lint.main`
 
-The revision that stands for the main branch, which [append-only
-collections](LOCKS.MD#append-only-collections) are compared with:
+The revision that stands for the main branch, which says which members of [append-only
+collections](LOCKS.MD#append-only-collections) are old:
 
 ```yaml
 lint:
@@ -520,12 +520,22 @@ lint:
 ```
 
 A member of such a collection is old, and holds still, once it is in the commit
-where `HEAD` left this revision. Only `lint --base` reads the key. It is needed where
-the espalier, or a base it extends, has an append-only collection, and without it
-that run stops with `main_unavailable`. A base's own value is not inherited, since a
-branch name belongs to one repository, and a parent's does not reach a nested project.
-A repository without a remote names the branch itself, `main`. A value that is not a
-non-empty string fails with `config_invalid_value`.
+where `HEAD` left this revision. A change to it is reported when it was made [since the
+revision](LOCKS.MD#what-counts-as-a-change) `--base` names. Only `lint --base` reads
+the key. It is needed where the espalier, or a base it extends, has an append-only
+collection, and without it that run stops with `main_unavailable`. A base's own value
+is not inherited, since a branch name belongs to one repository, and a parent's does
+not reach a nested project.
+A value that is not a non-empty string fails with `config_invalid_value`.
+
+Which form to write depends on the remote:
+
+- **With a remote, `origin/main`.** Every clone has it, and a pull request's checkout in
+  CI has it alone: `main` names no branch there, whatever the fetch depth. The run
+  then stops, and the message names `origin/main`. Before the first push there is no
+  `origin/main`, so push the main branch first.
+- **Without one, `main`**, the branch itself. Change it when the repository gains a
+  remote.
 
 A clone in CI has to reach that commit. A shallow one, as `actions/checkout` makes
 by default, does not:
@@ -581,6 +591,9 @@ Without `prepare`, `setup` receives `undefined`. Setup may return an object
 or `undefined`; `undefined` and an absent setup hook both give rules an empty
 addon object. Arrays, `null`, and primitive return values are rejected.
 Prepared data is passed to setup, not automatically exposed as `context.addons`.
+
+A [layer checked by its rules alone](LOCKS.MD#a-change-to-a-base) has no files, so no
+check runs and neither function is called.
 
 Each participating worker calls `setup(prepared)` once. All workers must finish
 setup successfully before any lint invocation starts. Within a worker, jobs run

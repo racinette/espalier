@@ -65,6 +65,22 @@ function setupFramework(appDir: string): void {
   });
 }
 
+test("a module that only protects is not named as the place of guidance", () => {
+  for (const extended of [true, false]) withTemp((dir) => {
+    setupFramework(dir);
+    writeFiles(dir, { "espalier.config.yaml": extended ? `extends: "@scope/fw/espalier"\n` : "ignoreFiles: [.gitignore]\nskip: []\n", "espalier/ESPALIER.mjs": `export const protection = "locked";\n` });
+    const built = run(dir, ["build"]);
+    assert.equal(built.status, 0, built.stdout + built.stderr);
+    const document = readFileSync(path.join(dir, "AGENTS.MD"), "utf8");
+    assert.match(document, extended ? /Guidance comes from read-only base architecture `@scope\/fw\/espalier`\. \|/
+      : /Add persistent guidance to this document in \[`ESPALIER\.mjs`\]\(espalier\/ESPALIER\.mjs\); it is locked, so that needs approval\./);
+    assert.doesNotMatch(document, /to change this/);
+    writeFiles(dir, { "espalier/ESPALIER.mjs": `export const protection = "locked";\nexport const guidance = "Ours.";\n` });
+    assert.equal(run(dir, ["build"]).status, 0);
+    assert.match(readFileSync(path.join(dir, "AGENTS.MD"), "utf8"), /odify \[`ESPALIER\.mjs`\]\(espalier\/ESPALIER\.mjs\) to change this \w+'s persistent guidance; it is locked, so that needs approval\./);
+  });
+});
+
 test("espalier build emits accurate read-only base and merged provenance without node_modules links", () => {
   withTemp((dir) => {
     setupFramework(dir);
