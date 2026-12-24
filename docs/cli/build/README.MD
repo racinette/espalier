@@ -101,7 +101,7 @@ from anything an author writes.
 
 **Operational guidance** — the outer-root document introduces Espalier, explains how
 its generated guidance aids development, and gives the working loop. A nested
-Espalier root states its governance boundary and local architecture-change mode;
+Espalier root states its governance boundary and local architecture guidance;
 placement documents below either root use the applicable guidance. These sections
 are included when `build.espalierGuidance` is enabled. See
 [README.MD](../../../README.MD#who-changes-the-espalier).
@@ -365,9 +365,9 @@ Where the project has [no place for the map](#the-rules-map), the line names
 
 ### Suffixes
 
-Seven annotations need words, and stay in parentheses after the description,
-comma-joined inside one pair in the order below: `(literal
-name, instance of [route]/, optional)`.
+Six annotations need words, and stay in parentheses after the description,
+comma-joined inside one pair, `literal name` first and the rest in the order
+below: `(literal name, instance of [route]/, optional)`.
 
 **`instance of <contract>`** identifies a named specialization: `Flights/`
 can read `(instance of [feature]/)`, and `search.ts` can read `(instance of
@@ -516,7 +516,7 @@ authored order inside the first cell and the description is written once. A
 blank line ends the group. Groups are never merged merely because their
 descriptions are identical.
 
-Comments in `.espalierignore` supply `Why`. Comments in `ignoreFiles` do not:
+Comments in `.espalierignore` supply `Purpose`. Comments in `ignoreFiles` do not:
 they were written for another tool by somebody answering a different question,
 so their groups carry `—`. See [CONFIG.MD](../../CONFIG.MD#espalierignore).
 
@@ -1292,17 +1292,17 @@ Four kinds of line, tagged as such under `--format jsonl`:
 | `failure` | an operational failure; the run stopped |
 
 ```json
-{"kind":"written","path":"src/clients/AGENTS.MD"}
-{"kind":"deleted","path":"src/legacy/AGENTS.MD"}
-{"kind":"drift","path":"AGENTS.MD","state":"changed"}
-{"kind":"failure","code":"unmarked_documentation","message":"components/AGENTS.MD exists without a provenance marker"}
+{"espalier":null,"kind":"written","path":"src/clients/AGENTS.MD"}
+{"espalier":null,"kind":"deleted","path":"src/legacy/AGENTS.MD"}
+{"espalier":null,"kind":"drift","path":"AGENTS.MD","state":"changed"}
+{"kind":"failure","espalier":null,"code":"unmarked_documentation","message":"components/AGENTS.MD exists without a provenance marker; move its content into the corresponding ESPALIER.mjs and run again","detail":{"path":"components/AGENTS.MD"}}
 ```
 
 The `human` format prints one short line per changed file and a count. A
 successful build that writes and deletes nothing, or a passing `--check`, prints
 `Generated guidance is up to date (N files).` The count covers planned generated
-documents across the root and all included child espaliers. One document uses
-`1 file`. Completion is visible even when no files change; a failed or drifting
+documents across the root and all included child espaliers, and each guide that
+holds a [rules map](#the-rules-map). One file uses `1 file`. Completion is visible even when no files change; a failed or drifting
 check never prints this success line. JSONL remains the event stream described
 above, with no completion record; a successful unchanged run exits zero.
 
@@ -1400,7 +1400,7 @@ rule. When the contract's list includes a compact instance, it is followed by
 files."
 
 An instance says something of its own, and keeps its section and every entry
-beneath its row, when its directory module carries `guidance`, a
+beneath its row, when its directory module carries `guidance` or a
 `referenceImplementation`. It does
 too when the rule tree holds any module beneath it other than those of the
 deeper instances and levels it holds, such as a restated file, an independent

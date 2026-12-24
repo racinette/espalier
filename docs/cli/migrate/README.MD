@@ -308,7 +308,7 @@ A config that is already current is reported `skipped` and not written. The auth
 
 **It will not check or build the project.** It compiles the espalier, from a temporary copy, only to answer the questions of [`needsApproval`](#needsapproval), and imports the rule modules to do so. It reads none of the files they govern, runs no check and generates no document; `lint` and `build` do that afterwards.
 
-**Rule changes are limited to those above:** the `rule` to `guidance` rename, the literal cardinality conversion, `needsApproval` for a fixed guidance mode, the `A` and `X` mask renames, the `literalName` and apostrophe renames, and the `instanceOf` paths that name a renamed module. A new CLI version may change how rule
+**Rule changes are limited to those above:** the `rule` to `guidance` rename, the literal cardinality conversion, `needsApproval` for a fixed guidance mode, the `A` and `X` mask renames, the `literalName` and apostrophe renames, the `instanceOf` paths that name a renamed module, and the conversions under [`needsApproval`](#needsapproval). A new CLI version may change how rule
 filenames or selectors are interpreted, and the config alone cannot reveal the
 author's intended match set. Review the rules against [MATCHING.MD](../../MATCHING.MD)
 and [TYPES.MD](../../TYPES.MD) before relying on the new version. `--dry-run`

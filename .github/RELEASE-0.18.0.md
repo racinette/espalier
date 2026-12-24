@@ -45,8 +45,9 @@ The whole model of who may change what is three sentences:
   overlaps one, are refused.
 - **Leaving a base needs approval.** `lint --base` reports a change to `extends` or
   `root` in a project on a base, even where nothing else needs approval.
-- **Codes.** `approval_removed` and `released_unavailable` are new, and
-  these have new names:
+- **Codes.** `approval_removed`, `released_unavailable`, `not_migrated`,
+  `base_not_migrated`, `older_espalier`, `espalier_unreadable` and `rules_map_markers` are
+  new, and these have new names:
 
   | 0.17.0 | 0.18.0 |
   |---|---|
@@ -177,6 +178,10 @@ of a row and a section for each.
 workspace that names espalier, and every version pinned elsewhere: a commit hook, a CI
 step, an `npx espalier@...`. Releases before this one skip `needsApproval` as an export
 they do not know, so one left behind reports no issues when a rule or a file that needs
+- A project that sets only `lint.released` keeps the `lint.jobs` of its base. Any `lint` of
+  its own replaced the base's whole.
+- `espalier help` prints a long page whole into a pipe. The pages on matching and on
+  `build` were cut off at 64 KB.
 approval changes. `migrate` refuses to write while a project, or one nested in it, still
 installs or asks for an older version, but it cannot see a hook or a CI step. Install
 the packages your rules import too, since `migrate` compiles the espalier.

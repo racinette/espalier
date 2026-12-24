@@ -126,7 +126,7 @@ function writeAll(descriptor: number, text: string): void {
  * output and not the run: later writes are dropped, and the exit code still
  * reports the result.
  */
-function streamDestination(descriptor: number): Destination {
+export function streamDestination(descriptor: number): Destination {
   let open = true;
   return {
     write: (text) => {

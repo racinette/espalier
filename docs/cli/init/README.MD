@@ -92,7 +92,7 @@ Plus `espalier/`, holding a `.gitkeep` and the compact authoring contract at `AG
 
 `.espalierignore` is `ignores/_common.gitignore`, copied verbatim, comments and all. It holds what belongs to no language and to no `.gitignore`: version control directories, the repository metadata that is committed on purpose, CI definitions, licence files, and editor droppings. Every entry is a line you can read and delete.
 
-Verbatim includes the comments, and that now costs something to get wrong. `espalier build` writes each comment into the documentation for the directory the entry sits in — see [cli/build/README.MD](../build/README.MD#other-repository-paths) — so a shipped list is also the wording an agent reads beside materialized paths outside the project layout. The comments in `ignores/` are written to be read twice: once by the person editing the file, once by whoever the documents are for.
+Verbatim includes the comments, and that costs something to get wrong. `espalier build` writes each comment into the documentation for the directory the entry sits in — see [cli/build/README.MD](../build/README.MD#other-repository-paths) — so a shipped list is also the wording an agent reads beside materialized paths outside the project layout. The comments in `ignores/` are written to be read twice: once by the person editing the file, once by whoever the documents are for.
 
 The common list explicitly excludes `.git`, including both directories and
 gitfiles. Remove that entry to govern metadata.
@@ -168,15 +168,15 @@ espalier init --lang javascript --lang python
 # … the common block, as above …
 
 # javascript
+
+# Manifests and lockfiles.
 package.json
 package-lock.json
-yarn.lock
-pnpm-lock.yaml
-tsconfig.json
-tsconfig.*.json
 # …
 
 # python
+
+# Manifests and lockfiles.
 pyproject.toml
 setup.cfg
 requirements.txt

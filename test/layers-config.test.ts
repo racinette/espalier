@@ -244,3 +244,16 @@ test("nested espalier with extends stays independent from parent", () => {
     assert.equal(isDelegated(path.join(dir, "repo/packages/web")), true);
   });
 });
+
+test("a project that names its own release keeps the base's lint.jobs", () => {
+  withTemp((dir) => {
+    writeFiles(dir, {
+      "base/espalier.config.yaml": "ignoreFiles: []\nskip: []\nlint:\n  jobs: 2\n  released: base-v*\n",
+      "base/espalier/ESPALIER.mjs": "",
+      "app/espalier.config.yaml": "extends: ../base\nlint:\n  released: v*\n",
+    });
+    assert.deepEqual(loadConfig(undefined, path.join(dir, "app")).lint, { jobs: 2, released: "v*" });
+    writeFiles(dir, { "app/espalier.config.yaml": "extends: ../base\n" });
+    assert.deepEqual(loadConfig(undefined, path.join(dir, "app")).lint, { jobs: 2, released: null });
+  });
+});

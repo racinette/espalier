@@ -68,8 +68,8 @@ already declares something, so a module may export nothing at all: an empty
 `README.md.mjs` requires `README.md`, and a declaration exporting only
 `needsApproval = { files: true }` holds one member of a contract. A rule without a
 `description` has a map row with no description, and one without `guidance`
-adds no conventions. A declaration does not borrow its contract's
-`description`; its map row names the contract instead. Prose is what makes the
+adds no conventions. A declaration without a
+`description` keeps its contract's, and its map row names the contract too. Prose is what makes the
 generated documents useful to an agent, so leave it out only where the path
 and the contract say enough.
 
@@ -365,8 +365,9 @@ constraints reject `minMatches`.
 
 `instanceOf` is a nonempty contract reference on a named structural leaf, on a
 file named by back-references such as `{feature}.ts`, or on a static
-directory's module; see [Declaring a file](INSTANCES.MD#declaring-a-file). It
-is not valid on constraints. On a dynamic name it
+directory's module; see [Declaring a file](INSTANCES.MD#declaring-a-file).
+`null` makes the name an [exception](INSTANCES.MD#members-and-exceptions) to the
+pattern that admits it. It is not valid on constraints. On a dynamic name it
 declares one group of the named rule's files rather than a file; see
 [Declaring a group](INSTANCES.MD#declaring-a-group).
 Named structural rules keep their optional `description`, `guidance` and
@@ -612,8 +613,8 @@ See [Node kinds](MATCHING.MD#node-kinds). Its exports are:
 | `description` | absent | string or sync/async function returning the directory description for maps |
 | `guidance` | empty | Markdown string or function returning a string, synchronously or asynchronously |
 | `fold` | `false` | fold this subtree's generated documents into its enclosing document |
-| `instanceOf` | absent | a matching sibling dynamic directory contract, such as `"../[feature]"`, or a recursive directory by its segment alone, such as `"[segment]+"` or `"[segment](0..)"`, at any depth, or a child of one that leads back by its own segment, such as `"@[slot]"`, at the child's real path; see [Declaring an instance at depth](INSTANCES.MD#declaring-an-instance-at-depth). In the directory holding a `[name](0..)` contract, that contract's segment declares the directory its level of depth zero; see [Declaring the parent](INSTANCES.MD#declaring-the-parent) |
-| `optional` | `false` | permit a named directory instance to be absent; valid only with `instanceOf` |
+| `instanceOf` | absent | a matching sibling dynamic directory contract, such as `"../[feature]"`, or a recursive directory by its segment alone, such as `"[segment]+"` or `"[segment](0..)"`, at any depth, or a child of one that leads back by its own segment, such as `"@[slot]"`, at the child's real path; see [Declaring an instance at depth](INSTANCES.MD#declaring-an-instance-at-depth). In the directory holding a `[name](0..)` contract, that contract's segment declares the directory its level of depth zero; see [Declaring the parent](INSTANCES.MD#declaring-the-parent). `null` makes the directory an exception to the pattern that admits it |
+| `optional` | `false` | permit a named directory instance to be absent; valid only on one, which a level of a recursive directory is only with `instanceOf` or a structural rule module beneath it |
 | `literalName` | — | removed: a directory whose brackets are its name is quoted, as `'[slug]'/`; see [Literal names](MATCHING.MD#literal-names) |
 | `abstract` | `false` | on a dynamic directory, every matching directory must be a declared instance, and on a recursive directory every occupied one, under `[name](0..)` the directory holding it among them; inside a recursive directory, accepted only on a dynamic child that leads back to it; see [INSTANCES.MD](INSTANCES.MD) |
 | `needsApproval` | each key, that of the directory above | `{ rules, files }`, either or both, each a boolean, for this directory and, until a deeper module says otherwise, everything beneath it; `files: true` also admits no new file, and `files` is refused on a dynamic directory and beneath one; in a base, it is about the base's own source; see [APPROVAL.MD](APPROVAL.MD) |

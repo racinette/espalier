@@ -175,7 +175,8 @@ espalier it is run in. Run `guard` inside the child to guard it.
 
 ```bash
 espalier guard --close . --open src/components/Checkout/ --open src/router.ts
-git commit -am "Guard the checkout work"          # the guard commit
+git add -A                                        # guard creates modules too
+git commit -m "Guard the checkout work"           # the guard commit
 # the agent works, and checks with:
 espalier lint --base <guard commit>
 espalier unguard

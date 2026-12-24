@@ -18,8 +18,8 @@ This document also keeps the reason for each choice, what is left out under
 ## Why it has this shape
 
 **Every base is a complete espalier.** `extends` always points at an
-`espalier.config.yaml`, never a bare rule directory. Each layer declares its
-own `root`, `skip` and `addons` explicitly, and Node package `exports` resolve
+`espalier.config.yaml`, never a bare rule directory. Each layer has its
+own `root`, `skip` and `addons`, and Node package `exports` resolve
 files directly without directory-resolution hacks.
 
 **One linear chain.** `extends` takes a single string and is followed

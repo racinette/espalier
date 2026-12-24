@@ -217,7 +217,6 @@ A module at a path the base declares merges with it. At a new path, a project ma
 |---|---|
 | an [instance](INSTANCES.MD) of a base's contract | the contract still owns the path, and its checks run |
 | a module inside a directory instance, for a path the contract declares | it adds to the contract's rule |
-| a constraint inside one declared directory instance | it is a statement about that member |
 | a group declaration | it owns no file |
 | the module of a [named level](INSTANCES.MD#directories-on-the-way), or of a directory on the way to a declaration | the contract still owns the directory |
 | a directory module for a directory the base has without one | the directory already exists; `abstract = true` there only tightens |

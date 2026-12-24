@@ -2,6 +2,7 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { streamDestination } from "./output.js";
 import { PACKAGE_ROOT, VERSION } from "./version.js";
 
 export interface HelpPage {
@@ -73,6 +74,7 @@ export function help(page: string | undefined): number {
   }
 
   const text = readFileSync(at, "utf8");
-  process.stdout.write(text.endsWith("\n") ? text : `${text}\n`);
+  // A page can be longer than a pipe holds, and the process ends once this returns.
+  streamDestination(1).write(text.endsWith("\n") ? text : `${text}\n`);
   return 0;
 }

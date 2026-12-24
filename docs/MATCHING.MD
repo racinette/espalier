@@ -442,7 +442,7 @@ export const description = "a route with a parameter";
 ```
 
 It captures nothing of its own: an inherited `[route]` rule sees
-`route = "[slug]"`, and the quoted rule's own captures are empty. A segment
+`route = "[slug]"`, and so does the quoted rule, as that rule's instance. A segment
 with a quoted part beside a placeholder is dynamic, and takes part in
 ownership and in the [ambiguity checks](#ambiguity-is-rejected) by the names
 it matches: `'['[param@camel]']'` matches `[post]`, capturing
@@ -675,8 +675,8 @@ remaining directories. This applies to file leaves too: `test-[name].ts`
 owns `test-a.ts` beside `[file].ts`. The comparison uses the names the
 patterns can match, not their lengths, capture names, or declaration order.
 The winning directory alone declares its contents; a failed match inside it
-does not fall back to a broader sibling. A static name is the exception: it is
-an [instance](INSTANCES.MD#members-and-exceptions) of the pattern that admits
+does not fall back to a broader sibling. A static name, or a file
+named by back-references, is the exception: it is an [instance](INSTANCES.MD#members-and-exceptions) of the pattern that admits
 it, and inherits that contract, unless it says `instanceOf = null`.
 
 Given:
@@ -688,7 +688,7 @@ clients
    └─ [implementation].ts.mjs
 ```
 
-`clients/stripe/requestModels.ts` is owned by the static rule, not by `[implementation].ts`, even though both patterns match it. This is how a broad family gets a named exception without two rules running on the same file.
+`clients/stripe/requestModels.ts` is owned by the static rule, not by `[implementation].ts`, even though both patterns match it. It is an instance of `[implementation].ts`, whose checks run on it too, unless the static rule says `instanceOf = null`.
 
 The winning structural rule's `lint` runs, together with every contract it
 explicitly inherits. Unrelated matching siblings do not run. See
@@ -1030,8 +1030,9 @@ such as `espalier/routes/markets/'[address]'/candles/ESPALIER.mjs` exporting
 walk takes such a directory by its static name, and it is still a step: its
 name joins the capture, the contract's children are matched inside it, and a
 further step may follow. A static directory beside the contract that holds a
-structural rule module of its own is not a step: it owns its subtree and wins
-its name, as beside any dynamic directory. See
+structural rule module of its own is a declared instance. One whose module says
+`instanceOf = null` is not a step: it owns its subtree and wins its name, as
+beside any dynamic directory. See
 [Directories on the way](INSTANCES.MD#directories-on-the-way).
 
 ### What an instance requires
@@ -1097,7 +1098,8 @@ too, and keeps declarations of its own.
   contract's directory does not declare is `invalid_instance`. Beneath it
   nothing is a step, as beneath the contract's.
 - Any other module in the parent is the parent's alone, such as
-  `app/globals.css.mjs`. A static directory beside the contract is a declared
+  `app/globals.css.mjs`. A static file whose name one of the contract's
+  patterns admits must say `instanceOf = null`, or it is `invalid_instance`. A static directory beside the contract is a declared
   instance, a named level or independent, as under `[name]+`; see
   [Directories on the way](INSTANCES.MD#directories-on-the-way).
 - A dynamic leaf or directory of the parent and one of the contract's compete
@@ -1425,8 +1427,9 @@ narrows its rule and does not admit the file's name. The file is still owned
 by the rule; the declaration to widen is in `metadata.declared`. See
 [INSTANCES.MD](INSTANCES.MD#narrowing-a-group).
 
-Four more built-in codes do not come from matching. Three are warnings rather
-than errors: `guard_in_place`, a module still carrying a guard (see
+Six more built-in codes come from `lint --base`; see
+[APPROVAL.MD](APPROVAL.MD#checking-against-a-base-revision). Four others do not
+come from matching either. Three are warnings rather than errors: `guard_in_place`, a module still carrying a guard (see
 [cli/guard/README.MD](cli/guard/README.MD#one-guard-at-a-time)), and
 `malformed_ignore` and `unused_ignore`, a marker that ignores a warning at the
 site and does not parse or ignores nothing. The fourth, `forbidden_ignore`, is

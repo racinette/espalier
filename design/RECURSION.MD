@@ -57,12 +57,6 @@ A level is made mandatory by declaring it.
 subdirectory and the instance is the directory around it, which is what depth
 zero means.
 
-**One module speaks for every level.** Outside a recursive contract a
-directory and its contract's directory at that level speak in turn. Here the
-contract's module is the least specific statement beneath its parent, and
-comes after every real directory. Otherwise a sealed contract could be
-reopened only one directory at a time.
-
 **Brackets introduce a name; braces never do.** `{segment}+` is the contract
 named `segment`, used again, as `{provider}` is a captured text, used again.
 Its repetition says whether the child is a level; the contract's says whether
@@ -82,7 +76,7 @@ declaration at depth meeting a way back, and none has been needed:
 - a declaration or named level inside a named instance of an enclosing
   contract, or with a placeholder anywhere on the way;
 - `abstract` on a rule or a directory inside the contract, as opposed to on
-  the contract's own module.
+  the contract's own module or on a child that leads back.
 
 ## Deferred
 

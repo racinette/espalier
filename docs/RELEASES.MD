@@ -220,8 +220,8 @@ what [`check()`](API.MD) returns: every one of a `beforeRelease`, and those of
 codes, which goes stale in silence when a code is added:
 
 ```bash
-espalier lint --base HEAD --format jsonl > findings.jsonl
-jq -e -s 'all(.[]; .kind != "failure" and (.severity != "error" or .approvable))' findings.jsonl
+espalier lint --base HEAD --format jsonl > /tmp/findings.jsonl
+jq -e -s 'all(.[]; .kind != "failure" and (.severity != "error" or .approvable))' /tmp/findings.jsonl
 ```
 
 The second command succeeds where nothing failed and every error is one that a person

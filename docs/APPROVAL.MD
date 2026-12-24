@@ -453,7 +453,8 @@ guidance, while everything the feature has no business touching is closed.
 
 ```bash
 espalier guard --close . --open src/components/Checkout/ --open src/router.ts
-git commit -am "Guard the checkout work"
+git add -A
+git commit -m "Guard the checkout work"
 # the agent builds the feature, checking with:
 espalier lint --base <guard commit>
 espalier unguard

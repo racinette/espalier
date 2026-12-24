@@ -157,7 +157,7 @@ abstract contract counts its members as before; an undeclared member counts
 and is reported.
 
 In generated guidance an abstract contract differs from an ordinary one in
-three places: the map counts "declared" rather than "matching" members, the
+three places: the map marks it 📋, the
 closing "Adding new instances" note says every member here is declared and an
 undeclared one is reported, and with no instances yet the contract says so in
 place of the list. See [the build reference](cli/build/README.MD#contracts).

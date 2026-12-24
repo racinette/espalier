@@ -85,8 +85,8 @@ Example:
 
 Template options:
   --style <css|module|none>  Styling strategy (default: module, examples: module, css)
-  --with-story              Create a Storybook story
-  --tag <value>             Component tag (repeatable, examples: accessible, interactive)
+  --with-story               Create a Storybook story
+  --tag <value>              Component tag (repeatable, examples: accessible, interactive)
 ```
 
 String options provide `examples` as a non-empty array. Help shows every value;
@@ -227,7 +227,7 @@ routes/orders/history/x.ts is not a file `routes/[segment]+/` declares, and bene
 ```
 
 The command repeats `help` or `preview` when the refused one had it, and
-`metadata` carries `path`, `contract` and `directory`, the target with its
+`detail` carries `path`, `contract` and `directory`, the target with its
 trailing slash. With the trailing slash the directory is created as any other
 level, and its help prints its commands with the slash. Only the last name is
 asked about. A file the contract declares, such as

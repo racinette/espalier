@@ -9,5 +9,5 @@ translated by itself, since a base may be upgraded before or after the project
 that extends it. A freeze or a seal on a pattern becomes a \`beforeRelease\`, whose
 source \`migrateApproval.ts\` writes. The lock that
 covered a module before is answered here too, only so that \`migrate\` can say
-what a project loses. Rewriting source text is \`migrate.ts\`'s, never
+what a project loses. Rewriting source text is \`migrateApproval.ts\`'s, never
 done here. Specified in \`docs/cli/migrate/README.MD\` "\`needsApproval\`".`;

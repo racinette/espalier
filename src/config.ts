@@ -182,8 +182,8 @@ function asBoolean(value: unknown, key: string): boolean {
 export const isReleaseModule = (released: string): boolean => released.endsWith(".mjs");
 
 /** The configured limit stays unevaluated so each project sizes its own pool. */
-export function parseLintConfig(value: unknown, ignoreRemoved = false): Config["lint"] {
-  if (value === undefined) return { jobs: "auto", released: null };
+export function parseLintConfig(value: unknown, ignoreRemoved = false, inherited: Config["lint"]["jobs"] = "auto"): Config["lint"] {
+  if (value === undefined) return { jobs: inherited, released: null };
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
     fail("config_invalid_value", "lint must be a mapping");
   }
@@ -195,7 +195,7 @@ export function parseLintConfig(value: unknown, ignoreRemoved = false): Config["
     }
     if (key !== "jobs" && key !== "released") fail("config_unknown_key", `unknown configuration key "lint.${key}"`);
   }
-  const jobs = "jobs" in entries ? entries["jobs"] : "auto";
+  const jobs = "jobs" in entries ? entries["jobs"] : inherited;
   if (jobs !== "auto" && (typeof jobs !== "number" || !Number.isSafeInteger(jobs) || jobs < 1)) {
     fail("config_invalid_value", "lint.jobs must be a positive safe integer or auto");
   }
@@ -403,9 +403,7 @@ function loadConfigChain(
     }
   }
 
-  const lint = base !== null && values["lint"] === undefined
-    ? { ...base.lint, released: null }
-    : parseLintConfig(values["lint"], options.ignoreRemoved);
+  const lint = parseLintConfig(values["lint"], options.ignoreRemoved, base?.lint.jobs);
 
   const espalierAbsolute = path.join(root, espalierRoot);
   if (existsSync(espalierAbsolute)) {

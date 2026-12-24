@@ -8,8 +8,11 @@ That is the whole difference, and it is what makes rule modules testable. There 
 import {
   check,
   createAggregateLinter,
+  createAggregateReleaseCheck,
   createGroupLinter,
+  createGroupReleaseCheck,
   createLinter,
+  createReleaseCheck,
   createTemplate,
   runAggregate,
   runGroup,
@@ -26,7 +29,9 @@ Four entry points answer four questions. **Does this repository conform?** is
 `createTemplate` is the definition helper rule modules use for the separate
 `espalier create` command; it performs no filesystem operation itself.
 
-`createLinter`, `createAggregateLinter` and `createGroupLinter` are identity
+`createLinter`, `createAggregateLinter` and `createGroupLinter`, and for a
+`beforeRelease` `createReleaseCheck`, `createAggregateReleaseCheck` and
+`createGroupReleaseCheck`, are identity
 helpers that provide contextual types to rule callbacks. They do not run a rule or change its
 runtime contract; their complete type surface is documented in
 [TYPES.MD](TYPES.MD#typed-linter-helpers).
@@ -130,8 +135,8 @@ An issue a marker in the repository ignored is returned like any other, with
 an `ignored` field, `{ reason: string; line: number }`, holding the marker's
 reason and line; an issue no marker ignored has no such field. A caller
 counting warnings filters on it, as the human summary does. A warning or info
-its rule emitted with `ignorable: false` carries `ignorable: false`, and no
-other issue has the field. See
+that its rule emitted with `ignorable: false`, or that comes from a
+`beforeRelease`, carries `ignorable: false`, and no other issue has the field. See
 [Ignoring a warning](cli/lint/README.MD#ignoring-a-warning).
 
 An issue that a person may approve carries
@@ -221,8 +226,8 @@ strings, and `referenceImplementation` comes from its export. The API includes
 the description and reference fields even though
 [JSONL lint issues](cli/lint/README.MD#issues) omit them.
 Markers are not applied: the context is not a repository, so no issue these
-helpers return carries `ignored`. One carries `ignorable: false` when the rule
-emitted it so, exactly as `check` would return it.
+helpers return carries `ignored`. One carries `ignorable: false` where `check` would
+return it so.
 
 `emit` is the runner's own, with the same validation and per-invocation
 deduplication. A rule emitting an issue with no `code`, an unknown `severity`, an `ignorable` that is not a boolean, a `key` that is empty or comes from a `lint`, or an absolute `path` fails here for the same reason and with the same code it would fail for in production — which is most of the value of testing through this rather than by calling `lint` with a hand-written stub.

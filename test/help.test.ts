@@ -48,6 +48,16 @@ test("help prints a packed page verbatim", () => {
   }
 });
 
+// A shell's pipe holds less than the one Node opens for a child, so the shell makes it.
+test("help prints every page whole into a pipe whose reader starts late", { skip: process.platform === "win32" }, () => {
+  for (const page of PAGES) {
+    const piped = spawnSync("sh", ["-c", '"$0" "$1" help "$2" | (sleep 0.3; cat)', process.execPath, cli, page.name], { encoding: "utf8" });
+    const written = readFileSync(path.join(PACKAGE_ROOT, page.file), "utf8");
+    assert.equal(piped.stdout.length, written.length, page.name);
+    assert.equal(piped.stdout, written, page.name);
+  }
+});
+
 test("help no longer advertises a findings-cache page", () => {
   const printed = run(os.tmpdir(), ["help", "cache"]);
   assert.equal(printed.status, 2);

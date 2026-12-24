@@ -71,11 +71,11 @@ then writes nothing. `adopt --force` preserves each document verbatim in a
 source-tagged block in that `ESPALIER.mjs`. Existing source prose is retained,
 and rerunning the migration replaces the same block rather than duplicating it.
 The original document remains until `espalier build --force` replaces it.
-New guidance modules store the preserved text as a string export. Existing
-legacy Markdown and the serialized string exports produced by adoption or
-migration can be updated automatically. Other authored module forms, including
-computed guidance, require merging the document into the module manually;
-adoption reports the source and refuses before writing its planned changes.
+New guidance modules store the preserved text as one double-quoted string.
+Adoption can add to that form, and to legacy Markdown, by itself. Any other form
+is merged by hand: a template literal, which is what `migrate` writes, or computed
+guidance. Adoption then names the source and refuses before writing its planned
+changes.
 
 ## What it refuses
 
@@ -247,21 +247,23 @@ The value is in the prose you add afterwards, and prose is written per area. The
 
 ## Output
 
-Three kinds of line, tagged as such under `--format jsonl`:
+Five kinds of line, tagged as such under `--format jsonl`:
 
 | `kind` | |
 |---|---|
 | `written` | a stub rule module this run created |
 | `skipped` | a rule module that already existed and was left alone |
 | `migrated` | a build-owned document preserved in its durable `ESPALIER.mjs` source |
+| `warning` | after a migration, what to run next |
+| `failure` | an operational failure; the run stopped |
 
 A `written` line carries `optional` when the module it wrote declares the file optional, and `--format human` marks the same line:
 
 ```json
-{"kind":"written","path":"espalier/src/clients/[client]/client.ts.mjs"}
-{"kind":"written","path":"espalier/src/clients/[client]/webhook.ts.mjs","optional":true}
-{"kind":"skipped","path":"espalier/src/clients/[client]/requestModels.ts.mjs"}
-{"kind":"migrated","from":"src/AGENTS.MD","path":"espalier/src/ESPALIER.mjs"}
+{"espalier":null,"kind":"written","path":"espalier/src/clients/[client]/client.ts.mjs"}
+{"espalier":null,"kind":"written","path":"espalier/src/clients/[client]/webhook.ts.mjs","optional":true}
+{"espalier":null,"kind":"skipped","path":"espalier/src/clients/[client]/requestModels.ts.mjs"}
+{"espalier":null,"kind":"migrated","from":"src/AGENTS.MD","path":"espalier/src/ESPALIER.mjs"}
 ```
 
 ```text

@@ -107,7 +107,7 @@ lint never consults git. What each setting covers, and what the check can and ca
 
 Every module carrying a guard's marks is reported as `guard_in_place`, on the
 module's path under the espalier root with the `module` in metadata. It is a
-warning, the one built-in that is not an error: on the branch the guard is for
+warning: on the branch the guard is for
 it is expected. Where a guard must never land, such as the main branch, a CI
 step can fail on the code in `--format jsonl` output. See
 [cli/guard/README.MD](../guard/README.MD#one-guard-at-a-time).
@@ -206,6 +206,8 @@ A directory holding an `espalier.config.yaml` of its own is a child espalier, an
 **Paths are re-rooted.** A child reports paths relative to itself; the outer run rewrites them relative to where the command was invoked, so `packages/web/src/index.ts` reads the same whether it came from the root espalier or the one inside `packages/web`. The `espalier` field on the issue says which one spoke.
 
 **Scoping applies first.** A child whose directory does not intersect the path arguments is not run at all. `espalier lint packages/api` visits the espalier in `packages/api` and no other.
+
+**A base is checked by its rules alone.** `espalier lint <root> <config>`, naming an espalier's rule tree and its configuration, checks it as a layer that other espaliers extend. A layer inside a project's folder is checked this way by the project's own `lint`. See [APPROVAL.MD](../../APPROVAL.MD#a-change-to-a-base).
 
 **A child that fails does not stop its siblings.** The run reports the failure with its `espalier` field set, continues to the next child, and exits `2`. This is the one place a failure is not the end of the run, and the partition is why: the outer espalier and every sibling are complete without it, and a broken package hiding a violation in another package would be a worse report than the one that names both. What a `2` promises is unchanged — the output is partial, however much of it arrived.
 
@@ -528,11 +530,11 @@ One JSON object per line, nothing else. No header, no summary object, no wrappin
 Every line carries a `kind` — `issue`, `warning`, or `failure`. A reader dispatches on one field rather than inferring from which keys happen to be present, and a line whose `kind` it does not recognize is one it can skip rather than one it misreads.
 
 ```json
-{"kind":"issue","path":"clients/acme/random.ts","code":"unexpected_path","message":"…","severity":"error","espalier":null,"rule":null,"pattern":null,"captures":{},"line":null,"column":null,"metadata":{"recognized":"clients/[provider]","captures":{"provider":"acme"},"declared":["client.ts","requestModels.ts"]},"guidance":null}
-{"kind":"issue","path":"clients/stripe/client.ts","code":"missing_factory","message":"…","severity":"error","espalier":null,"rule":"clients/[provider]/client.ts.mjs","pattern":"clients/[provider]/client.ts","captures":{"provider":"stripe"},"line":12,"column":3,"metadata":{},"guidance":"…"}
-{"kind":"issue","path":"clients/acme/client.ts","code":"unbatched_fetch","message":"…","severity":"warning","espalier":null,"rule":"clients/[provider]/client.ts.mjs","pattern":"clients/[provider]/client.ts","captures":{"provider":"acme"},"line":4,"column":null,"metadata":{},"guidance":"…","ignored":{"reason":"the old client batches internally","line":4}}
+{"kind":"issue","path":"clients/acme/random.ts","espalier":null,"code":"unexpected_path","message":"…","severity":"error","rule":null,"pattern":null,"captures":{},"line":null,"column":null,"metadata":{"recognized":"clients/[provider]","captures":{"provider":"acme"},"declared":["client.ts","requestModels.ts"]},"guidance":null}
+{"kind":"issue","path":"clients/stripe/client.ts","espalier":null,"code":"missing_factory","message":"…","severity":"error","rule":"clients/[provider]/client.ts.mjs","pattern":"clients/[provider]/client.ts","captures":{"provider":"stripe"},"line":12,"column":3,"metadata":{},"guidance":"…"}
+{"kind":"issue","path":"clients/acme/client.ts","espalier":null,"code":"unbatched_fetch","message":"…","severity":"warning","rule":"clients/[provider]/client.ts.mjs","pattern":"clients/[provider]/client.ts","captures":{"provider":"acme"},"line":4,"column":null,"metadata":{},"guidance":"…","ignored":{"reason":"the old client batches internally","line":4}}
 {"kind":"warning","message":"partial run: 3 of 214 files checked. A scoped run cannot tell you the repository conforms."}
-{"kind":"failure","code":"ambiguous_siblings","message":"…"}
+{"kind":"failure","espalier":null,"code":"ambiguous_siblings","message":"…","detail":{"left":"[name]-page.ts","right":"get-[name].ts","name":"get-page.ts"}}
 ```
 
 ### Ordering and duplicates
