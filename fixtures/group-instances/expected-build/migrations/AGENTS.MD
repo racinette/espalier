@@ -31,7 +31,7 @@ Creates the users table. Step 01 is the `CREATE TABLE`.
 
 #### Adding new groups
 
-Every `set` group here is declared, and an undeclared one is reported. See `espalier help instances`.
+Declare a new `set` group before adding its files: write `espalier/migrations/<num>[ord=00]_<group>.sql.mjs` with `export const instanceOf = "[num=0000][ord=00]_[group=a+].sql.mjs";`, a `description` and, as `guidance`, what this group is for. An undeclared one is reported.
 
 ### Together, by `num` — one release's migrations
 

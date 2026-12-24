@@ -5,7 +5,7 @@
 // disk — a renderer that could read a file could produce output that depends
 // on something other than the espalier.
 
-import { LEGACY_NODE_DESCRIPTION, NODE_DESCRIPTION, constraintScopedDirectories, groupingAbstract, rootGrouping, type Constraint, type Espalier, type EspalierLayer, type GroupInstance, type LayerSource, type LoadedModule, type NodeDoc, type StructuralRule, type TrieNode } from "./compile.js";
+import { LEGACY_NODE_DESCRIPTION, NODE_DESCRIPTION, constraintScopedDirectories, groupDeclarationLine, groupModulePath, groupingAbstract, memberPath, rootGrouping, type Constraint, type Espalier, type EspalierLayer, type GroupInstance, type LayerSource, type LoadedModule, type NodeDoc, type StructuralRule, type TrieNode } from "./compile.js";
 import { asksApproval, directoryModule, settingOf, statements, type ApprovalKey } from "./approval.js";
 import path from "node:path";
 import { MANY_MEMBERS } from "./rulesMap.js";
@@ -1437,16 +1437,17 @@ function shownAt(espalier: Espalier, point: Placement, at: string): { text: stri
 }
 
 /**
- * How a contract's members are added. The mechanism is explained once, on
- * the instances page; the note says only whether a declaration is needed.
+ * How a contract's members are added. Where each must be declared, the note
+ * says which module to write and what goes in it, since whoever adds one
+ * cannot go on without; the rest is on the instances page.
  * docs/cli/build/README.MD "Contracts".
  */
-function addingInstances(name: string, directory: boolean, abstract: boolean, level: number): string[] {
+function addingInstances(name: string, at: string, directory: boolean, abstract: boolean, level: number, espalierRoot: string): string[] {
   const member = directory ? `${codeSpan(`${name}/`)} directory` : codeSpan(name);
   return [
     `${"#".repeat(level)} Adding new instances`,
     abstract
-      ? `Every ${member} here is declared, and an undeclared one is reported. ${HELP_INSTANCES}`
+      ? `Declare a new ${member} before creating it: write ${codeSpan(`${espalierRoot}/${memberPath(at)}${directory ? "/ESPALIER" : ""}.mjs`)}, with a ${codeSpan("description")} and, as ${codeSpan("guidance")}, what is particular to it. ${codeSpan(`espalier create ${unquote(memberPath(at))}${directory ? "/" : ""}`)} then creates it. An undeclared one is reported.`
       : `A ${member} needs no declaration. Declaring one gives it its own guidance; ${HELP_INSTANCES.toLowerCase()}`,
   ];
 }
@@ -1457,7 +1458,7 @@ function addingInstances(name: string, directory: boolean, abstract: boolean, le
  * and under an abstract contract each instance is declared first.
  * docs/cli/build/README.MD "Recursive directories".
  */
-function addingSteps(name: string, holder: string, abstract: boolean, level: number, zero = false, declared = false, requires = true): string[] {
+function addingSteps(name: string, at: string, espalierRoot: string, holder: string, abstract: boolean, level: number, zero = false, declared = false, requires = true): string[] {
   const where = holder === "" ? "in this project" : `beneath ${codeSpan(`${holder}/`)}`;
   const admitted = zero
     ? `${holder === "" ? "The project root" : codeSpan(`${holder}/`)} is a ${codeSpan(`${name}/`)} level itself${declared ? ", declared an instance of it" : ""}, and a directory at any depth ${where} that the layout does not name is one more.`
@@ -1466,12 +1467,14 @@ function addingSteps(name: string, holder: string, abstract: boolean, level: num
   // and `create` nothing to write but the directory.
   const instance = "One that holds any of the contract's files is an instance";
   const complete = `${instance} and needs every file the contract requires`;
+  const above = at.includes("/") ? `${memberPath(at.slice(0, at.lastIndexOf("/")))}/` : "";
+  const module = `${codeSpan(`${espalierRoot}/${above}<path>/ESPALIER.mjs`)} with ${codeSpan(`export const instanceOf = ${JSON.stringify(name)};`)}`;
   return [
     `${"#".repeat(level)} Adding new instances`,
     abstract
       ? requires
-        ? `${admitted} ${complete}, and every instance is declared: declare the directory at its own path first, then ${codeSpan("espalier create <directory>/")} writes its files together. An undeclared instance is reported; a directory that only leads to deeper ones needs no declaration. ${HELP_INSTANCES}`
-        : `${admitted} ${instance}, and every instance is declared at its own path. An undeclared instance is reported; a directory that only leads to deeper ones needs no declaration. ${HELP_INSTANCES}`
+        ? `${admitted} ${complete}, and every instance is declared: declare it first, in ${module}, then ${codeSpan("espalier create <directory>/")} writes its files together. An undeclared instance is reported; a directory that only leads to deeper ones needs no declaration. ${HELP_INSTANCES}`
+        : `${admitted} ${instance}, and every instance is declared first, in ${module}. An undeclared instance is reported; a directory that only leads to deeper ones needs no declaration. ${HELP_INSTANCES}`
       : requires
         ? `${admitted} It needs no declaration. ${complete}, so add them together: ${codeSpan("espalier create <directory>/")} writes them. Declaring an instance gives it its own guidance; ${HELP_INSTANCES.toLowerCase()}`
         : `${admitted} It needs no declaration. ${instance}; the contract requires none of them. Declaring an instance gives it its own guidance; ${HELP_INSTANCES.toLowerCase()}`,
@@ -1543,9 +1546,9 @@ function declaredHereSections(rule: StructuralRule, at: string, title: { text: s
  * under it as a contract's instances nest under the contract, named by the
  * rule's name with their values written in. docs/cli/build/README.MD "Groupings".
  */
-function groupingSections(module: LoadedModule, title: { text: string; captures: Record<string, CaptureValue> }, level: number, shown: Shown, rule: boolean): string[] {
+function groupingSections(rule: StructuralRule, title: { text: string; captures: Record<string, CaptureValue> }, level: number, shown: Shown, asks: boolean, espalierRoot: string): string[] {
   const directory = title.text.slice(0, title.text.lastIndexOf("/") + 1);
-  return module.groups.flatMap((grouping) => {
+  return rule.module.groups.flatMap((grouping) => {
     // Groups a named instance declares are stated in its own document.
     const instances = grouping.instances.filter((instance) => instance.directory === null);
     const abstract = groupingAbstract(grouping);
@@ -1564,7 +1567,7 @@ function groupingSections(module: LoadedModule, title: { text: string; captures:
     if (counted.length > 0) {
       blocks.push(countedLine({
         members: counted.map(({ segment }) => segmentName(segment)),
-        asking: counted.filter(({ module: own }) => own.statement?.files ?? rule).length,
+        asking: counted.filter(({ module: own }) => own.statement?.files ?? asks).length,
       }, "groups"));
     }
     // An addition to an inherited grouping lists only its own groups; the
@@ -1577,12 +1580,12 @@ function groupingSections(module: LoadedModule, title: { text: string; captures:
         ? "No groups are declared yet."
         : "Declared groups, each bound by this grouping and by its own section:");
     for (const instance of instances) {
-      if (!counted.includes(instance)) blocks.push(...groupInstanceBlocks(instance, directory, title.captures, level + 1, shown, rule));
+      if (!counted.includes(instance)) blocks.push(...groupInstanceBlocks(instance, directory, title.captures, level + 1, shown, asks));
     }
     blocks.push(
       `${"#".repeat(level + 1)} Adding new groups`,
       abstract
-        ? `Every ${codeSpan(grouping.name)} group here is declared, and an undeclared one is reported. ${HELP_INSTANCES}`
+        ? `Declare a new ${codeSpan(grouping.name)} group before adding its files: write ${codeSpan(`${espalierRoot}/${groupModulePath(rule, grouping, Object.fromEntries(grouping.by.map((name) => [name, `<${name}>`])))}`)} with ${codeSpan(groupDeclarationLine(rule))}, a ${codeSpan("description")} and, as ${codeSpan("guidance")}, what this group is for. An undeclared one is reported.`
         : `A ${codeSpan(grouping.name)} group needs no declaration. Declaring one gives it its own guidance; ${HELP_INSTANCES.toLowerCase()}`,
     );
     return blocks;
@@ -1595,6 +1598,8 @@ function groupingSections(module: LoadedModule, title: { text: string; captures:
  * constraints follow under one heading. docs/cli/build/README.MD "Rendering".
  */
 interface Documents {
+  /** The espalier's directory, which holds the modules a note names. */
+  espalierRoot: string;
   /** Placements below this document that get a document of their own. */
   below: readonly string[];
   filename: string;
@@ -1692,9 +1697,9 @@ function renderSections(espalier: Espalier, point: Placement, level: number, doc
         // docs/cli/build/README.MD "Folding subtrees".
         if (instances.some((at) => documents.compact.has(at))) blocks.push("An instance listed without a section of its own has exactly the contract's files.");
         if (recursive) {
-          blocks.push(...addingSteps(node!.display, holder, abstract, level + 1, node!.segment.zero === true, declaredLevel, requiresAnything(node!)));
+          blocks.push(...addingSteps(node!.display, section.at, documents.espalierRoot, holder, abstract, level + 1, node!.segment.zero === true, declaredLevel, requiresAnything(node!)));
         } else {
-          blocks.push(...addingInstances(node!.display, true, abstract, level + 1));
+          blocks.push(...addingInstances(node!.display, section.at, true, abstract, level + 1, documents.espalierRoot));
         }
       }
       continue;
@@ -1729,7 +1734,7 @@ function renderSections(espalier: Espalier, point: Placement, level: number, doc
     const title = shownAt(espalier, point, section.at);
     const asks = node !== null && nodeAsks(espalier, node, section.at);
     const groupings = [
-      ...(inherited ? [] : groupingSections(module, title, level + 1, documents.shown, asks)),
+      ...(inherited ? [] : groupingSections(section.rule, title, level + 1, documents.shown, asks, documents.espalierRoot)),
       ...declaredHereSections(section.rule, section.at, title, level + 1, documents.shown, asks),
     ];
     if (body.length === 0 && groupings.length === 0 && instances.length === 0 && !module.abstract) continue;
@@ -1755,9 +1760,10 @@ function renderSections(espalier: Espalier, point: Placement, level: number, doc
         documents.shown.names.push(...named.segments);
         const state = instanceNode !== null && nodeAsks(espalier, instanceNode, instance.at);
         blocks.push(`${hashes}# ${codeSpan(named.text)}${approvalMark(documents.shown, state, directoryAsks(espalier, above(instance.at)))}${described}`, ...own);
-        blocks.push(...groupingSections(instance.rule.module, named, level + 2, documents.shown, state));
+        blocks.push(...groupingSections(instance.rule, named, level + 2, documents.shown, state, documents.espalierRoot));
       }
-      blocks.push(...addingInstances(node!.display, false, module.abstract, level + 1));
+      // An inherited contract's note is stated with its guidance, where the section points.
+      if (!inherited || module.guidance.trim() === "" || renderedIn(documents, section.rule.pattern) === null) blocks.push(...addingInstances(node!.display, section.at, false, module.abstract, level + 1, documents.espalierRoot));
     }
     blocks.push(...groupings);
   }
@@ -2101,6 +2107,7 @@ function rulesPointer(espalier: Espalier, guide: string | null): string | null {
 /** The body every document shares: prose, project layout, sections and other paths. */
 function core(
   espalier: Espalier,
+  espalierRoot: string,
   point: Placement,
   level: number,
   named: string[],
@@ -2115,7 +2122,7 @@ function core(
   const blocks: string[] = [];
   const compact = compactPlacements(espalier, point, homes);
   const counted = countedIn(espalier, point);
-  const documents: Documents = { below: stopAt, filename, current: point.path, homes, shown: { names: [], marks: new Set() }, compact, counted };
+  const documents: Documents = { espalierRoot, below: stopAt, filename, current: point.path, homes, shown: { names: [], marks: new Set() }, compact, counted };
 
   blocks.push(...directoryProse(espalier, point, documents));
   if (espalierGuidance && nested && point.at === "") {
@@ -2192,7 +2199,7 @@ export function renderDocument(
   const blocks = [
     marker(espalierRoot, point.at, point.doc?.sources),
     ...heading(name, point.path),
-    ...core(espalier, point, 2, named, outside, stopAt, nested, espalierGuidance, filename, homes, guide),
+    ...core(espalier, espalierRoot, point, 2, named, outside, stopAt, nested, espalierGuidance, filename, homes, guide),
   ];
   if (espalierGuidance && point.at === "" && !nested) blocks.push(workingGuidance(espalier, guide));
   return `${blocks.join("\n\n")}\n`;

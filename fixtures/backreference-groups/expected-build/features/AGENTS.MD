@@ -46,7 +46,7 @@ Declared groups, each bound by this grouping and by its own section:
 
 #### Adding new groups
 
-Every `step` group here is declared, and an undeclared one is reported. See `espalier help instances`.
+Declare a new `step` group before adding its files: write `espalier/features/[feature]/steps/<step>_{feature}.[kind={up,down}].sql.mjs` with `export const instanceOf = "[step=0000]_{feature}.[kind={up,down}].sql.mjs";`, a `description` and, as `guidance`, what this group is for. An undeclared one is reported.
 
 ## `[feature]/[name=a+].ts` — a module
 

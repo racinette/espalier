@@ -65,7 +65,7 @@ G11 template-declared group guidance.
 
 #### Adding new groups
 
-Every `step` group here is declared, and an undeclared one is reported. See `espalier help instances`.
+Declare a new `step` group before adding its files: write `espalier/features/[feature]/steps/<step>_[t=a+].sql.mjs` with `export const instanceOf = "[step=0000]_[t=a+].sql.mjs";`, a `description` and, as `guidance`, what this group is for. An undeclared one is reported.
 
 ## `[feature]/[name=a+].ts` — a module
 

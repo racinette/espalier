@@ -74,7 +74,7 @@ Concrete instances:
 
 ### Adding new instances
 
-Every `[command]/` directory here is declared, and an undeclared one is reported. See `espalier help instances`.
+Declare a new `[command]/` directory before creating it: write `espalier/docs/cli/<command>/ESPALIER.mjs`, with a `description` and, as `guidance`, what is particular to it. `espalier create docs/cli/<command>/` then creates it. An undeclared one is reported.
 
 ## `[command]/README.MD` — the command's reference page
 

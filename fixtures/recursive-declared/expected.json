@@ -27,12 +27,12 @@
     {
       "path": "routes/markets/[address]/",
       "code": "undeclared_instance",
-      "message": "this directory matches the abstract contract `routes/[segment]+/` and is not declared; declare it in `espalier/routes/markets/'[address]'/ESPALIER.mjs`, or see `espalier help instances`"
+      "message": "this directory matches the abstract contract `routes/[segment]+/` and is not declared; declare it with `export const instanceOf = \"[segment]+\";` in `espalier/routes/markets/'[address]'/ESPALIER.mjs`, or see `espalier help instances`"
     },
     {
       "path": "routes/markets/[address]/trades/",
       "code": "undeclared_instance",
-      "message": "this directory matches the abstract contract `routes/[segment]+/` and is not declared; declare it in `espalier/routes/markets/'[address]'/trades/ESPALIER.mjs`, or see `espalier help instances`",
+      "message": "this directory matches the abstract contract `routes/[segment]+/` and is not declared; declare it with `export const instanceOf = \"[segment]+\";` in `espalier/routes/markets/'[address]'/trades/ESPALIER.mjs`, or see `espalier help instances`",
       "metadata": {
         "contract": "routes/[segment]+/"
       }

@@ -542,7 +542,7 @@ test("create refuses a directory an abstract recursive contract has not declared
       assert.equal(refused.status, 2, refused.stdout + refused.stderr);
       const said = refused.stdout + refused.stderr;
       assert.match(said, /\(invalid_create_target\)/);
-      assert.ok(said.includes("declare it in `espalier/routes/markets/'[address]'/trades/ESPALIER.mjs`"), said);
+      assert.ok(said.includes("declare it with `export const instanceOf = \"[segment]+\";` in `espalier/routes/markets/'[address]'/trades/ESPALIER.mjs`"), said);
     }
     assert.equal(existsSync(path.join(root, "routes/markets/[address]/trades")), false);
     // A declared instance is created whole.
@@ -1111,7 +1111,7 @@ test("under an abstract (0..) contract an occupied slot level is declared at its
       const linted = run(root, ["lint", "--format", "jsonl"]);
       return linted.stdout.trim().split("\n").filter(Boolean).map((line) => JSON.parse(line)).map((issue) => `${issue.path} ${issue.message}`).sort();
     };
-    const dashboard = "app/dashboard/ this directory matches the abstract contract `app/[segment](0..)/` and is not declared; declare it in `espalier/app/dashboard/ESPALIER.mjs`, or see `espalier help instances`";
+    const dashboard = "app/dashboard/ this directory matches the abstract contract `app/[segment](0..)/` and is not declared; declare it with `export const instanceOf = \"[segment](0..)\";` in `espalier/app/dashboard/ESPALIER.mjs`, or see `espalier help instances`";
     assert.deepEqual(undeclared(), [
       dashboard,
       'app/dashboard/@a/ this directory matches the abstract contract `app/[segment](0..)/` and is not declared; declare it with `export const instanceOf = "@[slot]";` in `espalier/app/dashboard/@a/ESPALIER.mjs`, or see `espalier help instances`',
@@ -1138,7 +1138,7 @@ test("create refuses a slot an abstract child has not declared, naming the modul
     for (const target of ["app/blog/[slug]/@new/", "app/blog/[slug]/@new/default.tsx"]) {
       const refused = run(root, ["create", target]);
       assert.equal(refused.status, 2, refused.stdout + refused.stderr);
-      assert.ok((refused.stdout + refused.stderr).includes("declare it in `espalier/app/blog/'[slug]'/@new/ESPALIER.mjs`"), refused.stdout + refused.stderr);
+      assert.ok((refused.stdout + refused.stderr).includes("declare it with `export const instanceOf = \"@[slot]\";` in `espalier/app/blog/'[slug]'/@new/ESPALIER.mjs`"), refused.stdout + refused.stderr);
     }
     // A declared slot is created whole.
     const created = run(root, ["create", "app/blog/[slug]/@team/"]);

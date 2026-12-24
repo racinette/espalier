@@ -25,7 +25,7 @@ Uses payment intents.
 
 ### Adding new instances
 
-Every `[provider].ts` here is declared, and an undeclared one is reported. See `espalier help instances`.
+Declare a new `[provider].ts` before creating it: write `espalier/clients/<provider>.ts.mjs`, with a `description` and, as `guidance`, what is particular to it. `espalier create clients/<provider>.ts` then creates it. An undeclared one is reported.
 
 ## Other repository paths
 

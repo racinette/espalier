@@ -13,7 +13,7 @@
       "code": "undeclared_instance",
       "severity": "error",
       "rule": null,
-      "message": "the set group `0003[ord=00]_audit.sql` of the abstract grouping in `migrations/[num=0000][ord=00]_[group=a+].sql` is not declared; declare it in `espalier/migrations/0003[ord=00]_audit.sql.mjs`, or see `espalier help instances`",
+      "message": "the set group `0003[ord=00]_audit.sql` of the abstract grouping in `migrations/[num=0000][ord=00]_[group=a+].sql` is not declared; declare it with `export const instanceOf = \"[num=0000][ord=00]_[group=a+].sql.mjs\";` in `espalier/migrations/0003[ord=00]_audit.sql.mjs`, or see `espalier help instances`",
       "metadata": { "contract": "migrations/[num=0000][ord=00]_[group=a+].sql", "group": "set", "captures": { "num": "0003", "group": "audit" } }
     },
     {

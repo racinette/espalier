@@ -187,6 +187,10 @@ of a row and a section for each.
   its own replaced the base's whole.
 - `espalier help` prints a long page whole into a pipe. The pages on matching and on
   `build` were cut off at 64 KB.
+- Where each member or group must be declared, "Adding new instances" and "Adding new groups"
+  name the module to write and what goes in it. What `lint` and `create` say of an undeclared
+  group, or of an instance in a recursive directory, gives the `instanceOf` it needs: without it the
+  module declares nothing.
 - `guard --open` takes a file that does not exist yet, and a guard with nothing to
   write says so.
 - An ignored directory that holds nothing git would keep adds no row to the generated

@@ -3,9 +3,11 @@
 // run options a fixture cannot express.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { check, runGroup } from "../src/api.js";
 
 const rule = {
@@ -265,5 +267,42 @@ test("a group of an inherited grouping is declared beside its rule or in one nam
     put("espalier/a/[feature]/0001_[t=a+].sql.mjs", `export const instanceOf = "[num=0000]_[t=a+].sql.mjs";\n`);
     await assert.rejects(check({ cwd: root, jobs: 1 }), (error: { code: string; message: string }) =>
       error.code === "invalid_instance" && /away from it/.test(error.message));
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("the notes on adding a member and a group say enough to add one", async () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), "espalier-adding-"));
+  const put = (name: string, contents: string) => {
+    mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
+    writeFileSync(path.join(root, name), contents);
+  };
+  const cli = (...args: string[]) => spawnSync(process.execPath, [fileURLToPath(new URL("../src/cli.js", import.meta.url)), ...args], { cwd: root, encoding: "utf8" });
+  const document = (name: string) => readFileSync(path.join(root, name), "utf8");
+  try {
+    put("espalier.config.yaml", "ignoreFiles: []\nskip: []\n");
+    put("espalier/features/[feature]/ESPALIER.mjs", "export const abstract = true;\n");
+    put("espalier/features/[feature]/update.ts.mjs", "");
+    put("espalier/docs/[chapter]+/ESPALIER.mjs", "export const abstract = true;\n");
+    put("espalier/docs/[chapter]+/index.md.mjs", "");
+    put("espalier/migrations/[num=0000][ord=00]_[name].sql.mjs", 'export const groups = { set: { by: ["num"], abstract: true } };\n');
+    const built = cli("build");
+    assert.equal(built.status, 0, built.stdout + built.stderr);
+
+    // Each note is followed as written, with only the names filled in.
+    const follow = (note: string, names: Record<string, string>, target: string) => {
+      const fill = (text: string) => text.replace(/<(\w+)>/g, (_, name: string) => names[name]!);
+      const module = /`(espalier\/[^`]+\.mjs)`/.exec(note)![1]!;
+      const line = /`(export const instanceOf = [^`]+)`/.exec(note)?.[1] ?? "";
+      put(fill(module), `${line}\nexport const description = "one more";\n`);
+      const created = cli("create", target);
+      assert.equal(created.status, 0, created.stdout + created.stderr);
+    };
+    const note = (name: string) => /### Adding new \w+\n\n(.+)/.exec(document(name))![1]!;
+    follow(note("features/AGENTS.MD"), { feature: "billing" }, "features/billing/");
+    follow(note("docs/AGENTS.MD"), { path: "guide/start" }, "docs/guide/start/");
+    follow(note("migrations/AGENTS.MD"), { num: "0001" }, "migrations/000101_users.sql");
+    assert.equal(cli("build").status, 0);
+    const linted = cli("lint");
+    assert.equal(linted.status, 0, linted.stdout + linted.stderr);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

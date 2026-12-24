@@ -33,10 +33,6 @@ Concrete instances, each bound by this contract and by its own section:
 
 G13 payment named file instance guidance.
 
-### Adding new instances
-
-A `[name=a+].ts` needs no declaration. Declaring one gives it its own guidance; see `espalier help instances`.
-
 ## Other repository paths
 
 These paths are part of the repository but serve specific purposes outside the project layout. Use them only for the purpose stated here.

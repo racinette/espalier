@@ -20,7 +20,7 @@ Concrete instances:
 
 ### Adding new instances
 
-Every `[route]/` directory here is declared, and an undeclared one is reported. See `espalier help instances`.
+Declare a new `[route]/` directory before creating it: write `espalier/app/<route>/ESPALIER.mjs`, with a `description` and, as `guidance`, what is particular to it. `espalier create app/<route>/` then creates it. An undeclared one is reported.
 
 ## `[route]/page.tsx` — the route's page
 

@@ -2,7 +2,7 @@
 
 import { statSync } from "node:fs";
 import path from "node:path";
-import { declaredGroups, groupDeclared, groupModulePath, groupName, type GroupInstance } from "./compile.js";
+import { declaredGroups, groupDeclared, groupDeclarationLine, groupModulePath, groupName, type GroupInstance } from "./compile.js";
 import { isReleaseModule, loadConfig, type Config } from "./config.js";
 import { fail, OperationalError } from "./errors.js";
 import { startImplementations } from "./implementation.js";
@@ -395,7 +395,7 @@ async function collectWith(
     if (group.grouping.abstract && !groupDeclared(group.chain, group.grouping, group.captures, group.directory)) {
       const name = groupName(group.rule.pattern.slice(group.rule.pattern.lastIndexOf("/") + 1), group.captures);
       builtin(at, "undeclared_instance",
-        `the ${group.grouping.name} group \`${name}\` of the abstract grouping in \`${group.rule.pattern}\` is not declared; ${declareHint(groupModulePath(group.rule, group.grouping, group.captures))}`,
+        `the ${group.grouping.name} group \`${name}\` of the abstract grouping in \`${group.rule.pattern}\` is not declared; ${declareHint(groupModulePath(group.rule, group.grouping, group.captures), groupDeclarationLine(group.rule))}`,
         { contract: group.rule.pattern, group: group.grouping.name, captures: group.captures });
     }
     // A declaration that narrows a placeholder of its rule admits fewer of the

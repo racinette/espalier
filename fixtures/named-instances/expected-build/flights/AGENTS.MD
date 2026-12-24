@@ -29,10 +29,6 @@ Offline lookup remains a module.
 
 Search contains DOMAIN.
 
-### Adding new instances
-
-A `[module].ts` needs no declaration. Declaring one gives it its own guidance; see `espalier help instances`.
-
 ## Other repository paths
 
 These paths are part of the repository but serve specific purposes outside the project layout. Use them only for the purpose stated here.

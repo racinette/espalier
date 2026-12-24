@@ -35,7 +35,7 @@
       "code": "undeclared_instance",
       "severity": "error",
       "rule": null,
-      "message": "the step group `0002_[t=a+].sql` of the abstract grouping in `features/checkout/steps/[num=0000]_[t=a+].sql` is not declared; declare it in `espalier/features/checkout/steps/0002_[t=a+].sql.mjs`, or see `espalier help instances`",
+      "message": "the step group `0002_[t=a+].sql` of the abstract grouping in `features/checkout/steps/[num=0000]_[t=a+].sql` is not declared; declare it with `export const instanceOf = \"[num=0000]_[t=a+].sql.mjs\";` in `espalier/features/checkout/steps/0002_[t=a+].sql.mjs`, or see `espalier help instances`",
       "metadata": {
         "contract": "features/checkout/steps/[num=0000]_[t=a+].sql",
         "group": "step",

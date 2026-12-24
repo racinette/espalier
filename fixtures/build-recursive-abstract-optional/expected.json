@@ -4,7 +4,7 @@
     {
       "path": "docs/drafts/",
       "code": "undeclared_instance",
-      "message": "this directory matches the abstract contract `docs/[chapter]+/` and is not declared; declare it in `espalier/docs/drafts/ESPALIER.mjs`, or see `espalier help instances`",
+      "message": "this directory matches the abstract contract `docs/[chapter]+/` and is not declared; declare it with `export const instanceOf = \"[chapter]+\";` in `espalier/docs/drafts/ESPALIER.mjs`, or see `espalier help instances`",
       "metadata": { "contract": "docs/[chapter]+/" }
     }
   ],

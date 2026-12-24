@@ -23,10 +23,10 @@ export interface UndeclaredDirectory {
    */
   module?: string;
   /**
-   * The statement that module would make, where it is not plain: the parent
-   * of a `[name](0..)` contract declares itself with `instanceOf` naming the
-   * contract, and a child that leads back with its own segment.
-   * docs/INSTANCES.MD "Declaring the parent".
+   * The statement that module would make, where the path alone does not
+   * make it one: an instance of a recursive contract names the contract, and
+   * a child that leads back its own segment.
+   * docs/INSTANCES.MD "Declaring an instance at depth".
    */
   line?: string;
 }
@@ -445,7 +445,7 @@ function walk(start: TrieNode, names: string[], initial: Record<string, CaptureV
     if (!leaf && kind.abstract === true && kind.segment.dynamic && kind.segment.repeat !== true && node.instanceOf === undefined) {
       undeclared.push(instance === undefined
         ? { path: here, contract: walked.join("/") }
-        : { path: here, contract: equivalent.join("/"), module: `${here.split("/").map(quoteName).join("/")}/${NODE_DESCRIPTION}` });
+        : { path: here, contract: equivalent.join("/"), module: `${here.split("/").map(quoteName).join("/")}/${NODE_DESCRIPTION}`, line: declaring(kind) });
     }
   }
   // An abstract recursive contract asks each instance to be declared. A path
@@ -460,16 +460,19 @@ function walk(start: TrieNode, names: string[], initial: Record<string, CaptureV
       : quoteName(entry.real.slice(entry.real.lastIndexOf("/") + 1)));
     const level = instance.node.levelOf === instance.contract
       ? instance.node.leadsBack === undefined ? instance.contract : instance.node.through ?? instance.node.refines ?? instance.node
-      : undefined;
+      : instance.contract;
     undeclared.push({
       path: instance.path,
       contract: contract!.at,
       module: [...contract!.walked, ...spelled, NODE_DESCRIPTION].join("/"),
-      ...(level === undefined ? {} : { line: `export const instanceOf = ${JSON.stringify(level.display)};` }),
+      line: declaring(level),
     });
   }
   return done(true);
 }
+
+/** What a module says to declare its directory an instance of `contract`. */
+const declaring = (contract: TrieNode): string => `export const instanceOf = ${JSON.stringify(contract.display)};`;
 
 /** Resolves the single structural owner of a path, or how far recognition got. */
 export function resolve(espalier: Espalier, filePath: string): Ownership | Recognition {

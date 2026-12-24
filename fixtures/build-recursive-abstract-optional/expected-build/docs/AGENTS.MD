@@ -32,7 +32,7 @@ Concrete instances:
 
 ### Adding new instances
 
-A directory at any depth beneath `docs/` that the layout does not name is one more `[chapter]+/` level. One that holds any of the contract's files is an instance, and every instance is declared at its own path. An undeclared instance is reported; a directory that only leads to deeper ones needs no declaration. See `espalier help instances`.
+A directory at any depth beneath `docs/` that the layout does not name is one more `[chapter]+/` level. One that holds any of the contract's files is an instance, and every instance is declared first, in `espalier/docs/<path>/ESPALIER.mjs` with `export const instanceOf = "[chapter]+";`. An undeclared instance is reported; a directory that only leads to deeper ones needs no declaration. See `espalier help instances`.
 
 ## Other repository paths
 

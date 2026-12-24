@@ -2018,6 +2018,20 @@ export function groupName(contract: string, values: Readonly<Record<string, Capt
     .join("");
 }
 
+/** An authored path with each name a member chooses in angle brackets: `features/<feature>/<feature>.ts`. */
+export function memberPath(at: string): string {
+  return at.split("/").map((name) => nameTokens(name)
+    .map(({ text, capture }) => capture === undefined ? text.replace(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g, "<$1>") : `<${capture}>`)
+    .join("")).join("/");
+}
+
+/**
+ * What the module that declares a group has to say. Without it the module is a
+ * narrower pattern, and takes the group's files from the rule.
+ */
+export const groupDeclarationLine = (rule: StructuralRule): string =>
+  `export const instanceOf = ${JSON.stringify(`${rule.pattern.slice(rule.pattern.lastIndexOf("/") + 1)}.mjs`)};`;
+
 /** Where a group of `rule` is declared, as an espalier-relative module path. */
 export function groupModulePath(rule: StructuralRule, grouping: Grouping, captures: Readonly<Record<string, CaptureValue>>): string {
   const cut = rule.pattern.lastIndexOf("/");

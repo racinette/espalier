@@ -27,7 +27,7 @@ No groups are declared here beyond the inherited `step` grouping's.
 
 #### Adding new groups
 
-Every `step` group here is declared, and an undeclared one is reported. See `espalier help instances`.
+Declare a new `step` group before adding its files: write `espalier/features/billing/steps/<step>_[t=a+].sql.mjs` with `export const instanceOf = "[step=0000]_[t=a+].sql.mjs";`, a `description` and, as `guidance`, what this group is for. An undeclared one is reported.
 
 ## Other repository paths
 

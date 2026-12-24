@@ -24,7 +24,7 @@ Concrete instances:
 
 ### Adding new instances
 
-Every `[provider]/` directory here is declared, and an undeclared one is reported. See `espalier help instances`.
+Declare a new `[provider]/` directory before creating it: write `espalier/clients/<provider>/ESPALIER.mjs`, with a `description` and, as `guidance`, what is particular to it. `espalier create clients/<provider>/` then creates it. An undeclared one is reported.
 
 ## `[provider]/client.ts` — the client
 

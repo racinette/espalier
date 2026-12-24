@@ -753,7 +753,7 @@ Schedule file and aggregate jobs only after every worker initializes. Report fin
 
 ### Adding new instances
 
-Every `[module].ts` here is declared, and an undeclared one is reported. See `espalier help instances`.
+Declare a new `[module].ts` before creating it: write `espalier/src/<module>.ts.mjs`, with a `description` and, as `guidance`, what is particular to it. `espalier create src/<module>.ts` then creates it. An undeclared one is reported.
 
 ## Constraints
 

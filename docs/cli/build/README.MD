@@ -638,8 +638,8 @@ under the contract. Each is headed by the name that declares it, with the
 grouping's captures written in, and a placeholder the declaration leaves bare
 shown with its rule's constraint, so the heading states what the group's files
 must match; its own guidance follows. A closing note
-says whether a new group needs a declaration and points at
-`espalier help instances`:
+says whether a new group needs a declaration and, where it does, which module to
+write and what goes in it:
 
 ```markdown
 ### Together, by `num` and `group` — a migration set
@@ -654,7 +654,7 @@ Creates the users table. Step 01 is the `CREATE TABLE`.
 
 #### Adding new groups
 
-Every `set` group here is declared, and an undeclared one is reported. See `espalier help instances`.
+Declare a new `set` group before adding its files: write `espalier/migrations/<num>[ord=00]_<group>.sql.mjs` with `export const instanceOf = "[num=0000][ord=00]_[group=a+].sql.mjs";`, a `description` and, as `guidance`, what this group is for. An undeclared one is reported.
 ```
 
 A grouping that is not abstract says a group needs no declaration, and that
@@ -680,8 +680,7 @@ A dynamic rule with declared instances beside it is a contract, and its
 instances read under it rather than beside it. The contract's guidance is
 stated once, a sentence introduces the instances, each instance is a
 sub-section carrying only what is specific to it, and a closing sub-section
-says whether a new member needs a declaration. The mechanism itself is on
-one help page, which the closing sentence names, so no document repeats it:
+says whether a new member needs a declaration, and how to write it where it does:
 
 ```markdown
 ## `[module].ts` — a shared module
@@ -699,17 +698,24 @@ Search contains DOMAIN.
 A `[module].ts` needs no declaration. Declaring one gives it its own guidance; see `espalier help instances`.
 ```
 
-An abstract contract closes with "Every `[module].ts` here is declared, and
-an undeclared one is reported. See `espalier help instances`.", or "Every
-`[route]/` directory here is declared, …" for a directory, and with no
-instances yet says "No instances are declared yet." in place of the
+An abstract contract, whose members cannot be added without one, closes with the module
+to write and what goes in it. A name in angle brackets is one the member chooses:
+
+```markdown
+### Adding new instances
+
+Declare a new `[route]/` directory before creating it: write `espalier/app/<route>/ESPALIER.mjs`, with a `description` and, as `guidance`, what is particular to it. `espalier create app/<route>/` then creates it. An undeclared one is reported.
+```
+
+With no instances yet it says "No instances are declared yet." in place of the
 introduction. A contract inherited into an
 instance directory gets this section in that directory's document when
 something there is declared an instance of it, so its instances have a
 section to nest under. The section does not repeat the contract's guidance.
 It says where that guidance is stated: "Inherited from
-`[group]/[module].ts`, whose guidance in `../AGENTS.MD` applies here." The
-instances appear in map order, static before dynamic, even though they read
+`[group]/[module].ts`, whose guidance in `../AGENTS.MD` applies here." Where
+that sentence points to a document, the closing sub-section is there too, and is
+left out here. The instances appear in map order, static before dynamic, even though they read
 under the contract.
 
 A dynamic directory with declared instances is a contract too. Its section
@@ -804,7 +810,8 @@ gives an instance nothing to complete, and the closing sentence about the
 instance says only: "One that holds any of the contract's files is an
 instance; the contract requires none of them.", with no `espalier create` to point to,
 and under an abstract contract "One that holds any of the contract's files is
-an instance, and every instance is declared at its own path."
+an instance, and every instance is declared first, in
+`espalier/routes/<path>/ESPALIER.mjs` with `export const instanceOf = "[segment]+";`."
 
 A parent [declared an instance](../../INSTANCES.MD#declaring-the-parent) of
 its contract is listed first in the contract's section, as "- `app/` — …, the
@@ -826,7 +833,8 @@ file the sentence ends after "it must exist" or "it may be absent".
 Under an abstract contract the closing sub-section reads: "… is one more
 `[segment]+/` level. One that holds any of the contract's files is an instance
 and needs every file the contract requires, and every instance is declared:
-declare the directory at its own path first, then `espalier create
+declare it first, in `espalier/routes/<path>/ESPALIER.mjs` with `export const
+instanceOf = "[segment]+";`, then `espalier create
 <directory>/` writes its files together. An undeclared instance is reported; a
 directory that only leads to deeper ones needs no declaration. See `espalier
 help instances`." With no instance declared, "No instances are declared yet."

@@ -33,10 +33,6 @@ Concrete instances, each bound by this contract and by its own section:
 
 Local flights/search.ts; path=flights/search.ts; captures={"group":"flights","module":"search"}; asks.
 
-### Adding new instances
-
-A `[module].ts` needs no declaration. Declaring one gives it its own guidance; see `espalier help instances`.
-
 ## Constraints
 
 ### policy

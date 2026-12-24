@@ -142,7 +142,7 @@ An instance listed without a section of its own has exactly the contract's files
 
 #### Adding new instances
 
-A directory at any depth beneath `routes/` that the layout does not name is one more `[segment@kebab]+/` level. One that holds any of the contract's files is an instance and needs every file the contract requires, and every instance is declared: declare the directory at its own path first, then `espalier create <directory>/` writes its files together. An undeclared instance is reported; a directory that only leads to deeper ones needs no declaration. See `espalier help instances`.
+A directory at any depth beneath `routes/` that the layout does not name is one more `[segment@kebab]+/` level. One that holds any of the contract's files is an instance and needs every file the contract requires, and every instance is declared: declare it first, in `espalier/routes/<path>/ESPALIER.mjs` with `export const instanceOf = "[segment@kebab]+";`, then `espalier create <directory>/` writes its files together. An undeclared instance is reported; a directory that only leads to deeper ones needs no declaration. See `espalier help instances`.
 
 ### `[segment@kebab]+/'['[param@camel]']'/`
 

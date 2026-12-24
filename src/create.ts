@@ -1,6 +1,6 @@
 // `espalier create`. docs/cli/create/README.MD.
 
-import { declaredGroups, groupDeclared, groupModulePath } from "./compile.js";
+import { declaredGroups, groupDeclared, groupDeclarationLine, groupModulePath } from "./compile.js";
 import {
   existsSync,
   mkdirSync,
@@ -673,7 +673,7 @@ export async function create(options: CreateOptions, reporter: Reporter): Promis
       for (const grouping of rule.module.groups) {
         if (!grouping.abstract || groupDeclared(chain.map((check) => check.rule), grouping, captures, path.posix.dirname(target).replace(/^\.$/, ""))) continue;
         const declare = groupModulePath(rule, grouping, captures);
-        fail("invalid_create_target", `${options.target} would be in the ${grouping.name} group \`${declare.slice(declare.lastIndexOf("/") + 1, -".mjs".length)}\`, which the abstract grouping in \`${rule.pattern}\` needs declared; declare it in \`${repository.config.espalierRoot}/${declare}\` first, or see \`espalier help instances\``, {
+        fail("invalid_create_target", `${options.target} would be in the ${grouping.name} group \`${declare.slice(declare.lastIndexOf("/") + 1, -".mjs".length)}\`, which the abstract grouping in \`${rule.pattern}\` needs declared; declare it with \`${groupDeclarationLine(rule)}\` in \`${repository.config.espalierRoot}/${declare}\` first, or see \`espalier help instances\``, {
           path: target, contract: rule.pattern, group: grouping.name, declare: `${repository.config.espalierRoot}/${declare}`,
         });
       }
