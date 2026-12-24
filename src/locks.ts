@@ -156,9 +156,12 @@ function collectRelativeExtendsDirs(
  * tracked files are written to a temporary directory, and the project's
  * installed packages are linked beside it, outside the copy, so the base's
  * rule modules import what the head's would and no walk wanders into them.
- * Null when the revision has no espalier, and so no locks.
+ * Null when the revision has no espalier, and so no locks. The copy holds the
+ * project and the bases it extends by path; where a rule module imports from
+ * elsewhere in the repository, as those of a base inside a package may, it is
+ * made again with the `whole` repository.
  */
-export async function loadBase(root: string, revision: string): Promise<Base | null> {
+export async function loadBase(root: string, revision: string, rulesOnly = false, whole = false): Promise<Base | null> {
   const commit = resolveRevision(root, revision);
   const tree = listTree(root, commit);
   if (!tree.has("espalier.config.yaml")) return null;
@@ -173,7 +176,7 @@ export async function loadBase(root: string, revision: string): Promise<Base | n
     const contents = readObjects(root, [...tree.values()].map((entry) => entry.object));
     const configText = contents.get(tree.get("espalier.config.yaml")!.object)!.toString("utf8");
     const { toplevel, prefix } = repoLocation(root);
-    const extraDirs = prefix === "" ? [] : collectRelativeExtendsDirs(toplevel, commit, prefix, configText);
+    const extraDirs = prefix === "" ? [] : whole ? [""] : collectRelativeExtendsDirs(toplevel, commit, prefix, configText);
     const mirror = extraDirs.length === 0
       ? mirrorRoot
       : path.join(mirrorRoot, ...prefix.split("/").filter(Boolean));
@@ -225,7 +228,7 @@ export async function loadBase(root: string, revision: string): Promise<Base | n
       // docs/LOCKS.MD "Reading a revision".
       const config = loadConfig(undefined, mirror, { ignoreRemoved: true });
       const read = (unmarked: "old" | "current"): Promise<Repository> =>
-        openConfig(config, { predatesDeclaringModules: true, locksLimitNothing: true, upgrading: { unmarked } });
+        openConfig(config, { predatesDeclaringModules: true, locksLimitNothing: true, upgrading: { unmarked } }, rulesOnly);
       try {
         repository = await read("current");
       } catch (cause) {
@@ -237,6 +240,10 @@ export async function loadBase(root: string, revision: string): Promise<Base | n
     } catch (cause) {
       // Said as the base's failure, so it is not mistaken for one in the change.
       if (!(cause instanceof OperationalError)) throw cause;
+      if (cause.code === "module_import_failed" && prefix !== "" && !whole) {
+        dispose();
+        return await loadBase(root, revision, rulesOnly, true);
+      }
       fail("base_unreadable", `${revision} could not be read: ${cause.message}`, { revision, cause: cause.code });
     }
     const { config } = repository;

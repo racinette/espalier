@@ -10,7 +10,7 @@ import type { Config, Layer } from "./config.js";
 import { fail, OperationalError } from "./errors.js";
 import { inspect, readEntries } from "./files.js";
 import { compileIgnore, ignores, type IgnoreRule } from "./ignore.js";
-import { checkOverlay } from "./layers.js";
+import { checkOverlay, type Refusal } from "./layers.js";
 import { structuralChecks } from "./match.js";
 import { Upgrade, type Upgrading } from "./upgrade.js";
 import { directoryModule, directorySetting, directorySpeakers, PROTECTIONS, settle, stricter, type Protection, type Setting, type Statements } from "./protection.js";
@@ -1025,6 +1025,13 @@ export interface CompileOptions {
    * What was read is in the espalier's `upgrade`. docs/LOCKS.MD "Reading a revision".
    */
   upgrading?: Upgrading;
+  /**
+   * `migrate`'s look at what it is about to write: what an overlay may not
+   * add is listed here rather than refused at the first, and guidance that
+   * reads what the context no longer has is given nothing rather than
+   * refused, since both are reported by name.
+   */
+  survey?: { refused: Refusal[] };
 }
 
 interface ExplicitDirectoryExports {
@@ -1053,9 +1060,9 @@ function composeDirectoryGuidance(
   return {
     body: "",
     render: async (context: DirectoryGuidanceContext): Promise<string> => {
-      const first = baseRender ? await baseRender(structuredClone(context)) : baseBody;
+      const first = baseRender ? await baseRender(handed(context)) : baseBody;
       if (typeof first !== "string") throw new TypeError("guidance must return a string");
-      const second = overRender ? await overRender(structuredClone(context)) : overBody;
+      const second = overRender ? await overRender(handed(context)) : overBody;
       if (typeof second !== "string") throw new TypeError("guidance must return a string");
       return joinGuidance(first, second);
     },
@@ -1644,7 +1651,7 @@ export async function compile(root: string, espalierRoot: string, skip: string[]
   markAbstract(trie, nodes);
   const refined = new Map<string, string>();
   materializeInstances(trie, nodes, steps, independents, levels, refined, silent);
-  for (const { at, modulePath } of undecided) if (nodes.get(at)!.instanceOf === undefined) optionalWithoutInstance(modulePath);
+  for (const { at, modulePath } of undecided) if (nodes.get(at)!.instanceOf === undefined) optionalWithoutInstance(modulePath, steps.get(at)?.contract);
   for (const [at, doc] of nodes) {
     // A directory that is an instance without a module has no record to keep.
     if (doc.implicit === true) continue;
@@ -1708,6 +1715,7 @@ export async function compile(root: string, espalierRoot: string, skip: string[]
           }
           return null;
         },
+        ...(options.survey === undefined ? {} : { refuse: (refusal: Refusal) => { options.survey!.refused.push(refusal); } }),
       });
       // A member the layers beneath require, declared there or only named, stays required.
       for (const [at, doc] of base.nodes) {
@@ -1728,13 +1736,20 @@ export async function compile(root: string, espalierRoot: string, skip: string[]
   checkSiblings(trie, "");
   if (options.predatesDeclaringModules !== true) checkInertDirectories(trie, nodes, ways, constraints);
 
+  // What guidance finds where it reads the context's removed `locked`.
+  const reading = <T extends { protection: Protection }>(context: T, modulePath: string): T => {
+    if (upgrade !== undefined) removedReads.set(context, () => { upgrade.lockedReads.add(modulePath); return context.protection !== "open"; });
+    else if (options.survey !== undefined) removedReads.set(context, () => undefined);
+    return context;
+  };
+
   // Cloned inherited rules share their declaration's prose, not the context of
   // whichever concrete instance happens to be visited first.
   const renderedRules = new Map<string, { guidance: string; description: string | null }>();
   const renderModule = async (modulePath: string, module: LoadedModule, constraint = false): Promise<void> => {
     if (!module.guidanceRenderer && !module.descriptionRenderer) return;
     if (!renderedRules.has(modulePath)) {
-      const context = ruleGuidanceContext(trie, config, declaration(modulePath), constraint, module.protection);
+      const context = reading(ruleGuidanceContext(trie, config, declaration(modulePath), constraint, module.protection), modulePath);
       renderedRules.set(modulePath, {
         guidance: (await renderRuleText(module.guidanceRenderer ?? module.guidance, context, modulePath))!,
         description: await renderRuleText(module.descriptionRenderer ?? module.description, context, modulePath, "description"),
@@ -1758,7 +1773,7 @@ export async function compile(root: string, espalierRoot: string, skip: string[]
   for (const { module } of groupDeclarations) {
     if (!module.guidanceRenderer && !module.descriptionRenderer) continue;
     const instance = groupInstances.get(module)!;
-    const context: RuleGuidanceContext = { config, pattern: instance.pattern, path: null, captures: instance.captures, protection: module.protection };
+    const context = reading<RuleGuidanceContext>({ config, pattern: instance.pattern, path: null, captures: instance.captures, protection: module.protection }, instance.modulePath);
     module.guidance = (await renderRuleText(module.guidanceRenderer ?? module.guidance, context, instance.modulePath))!;
     module.description = await renderRuleText(module.descriptionRenderer ?? module.description, context, instance.modulePath, "description");
   }
@@ -1783,12 +1798,13 @@ export async function compile(root: string, espalierRoot: string, skip: string[]
       repository.push(child.name);
       node = child;
     }
-    const context: DirectoryGuidanceContext = { config, pattern: at, path: concrete ? repository.join("/") : null, captures, protection: directorySetting(espalier, at).protection };
+    const context = reading<DirectoryGuidanceContext>({ config, pattern: at, path: concrete ? repository.join("/") : null, captures, protection: directorySetting(espalier, at).protection }, directoryModule(at));
     for (const [field, renderer] of [["description", doc.renderDescription], ["guidance", doc.render]] as const) {
       if (!renderer) continue;
       let result: unknown;
-      try { result = await renderer(structuredClone(context)); }
+      try { result = await renderer(handed(context)); }
       catch (cause) {
+        if (cause instanceof RemovedRead) fail("malformed_node_description", `${directoryModule(at)}: ${field} ${cause.message}`);
         fail("malformed_node_description", `${at}/${NODE_DESCRIPTION}: ${field} failed: ${cause instanceof Error ? cause.message : String(cause)}`);
       }
       if (typeof result !== "string") fail("malformed_node_description", `${at}/${NODE_DESCRIPTION}: ${field} must return a string`);
@@ -1875,6 +1891,30 @@ export interface RuleGuidanceContext {
   protection: Protection;
 }
 
+/** Guidance read a part of its context that no longer exists. */
+class RemovedRead extends Error {}
+
+/** What reading `locked` gives, for a context that is not to refuse it. */
+const removedReads = new WeakMap<object, () => boolean | undefined>();
+
+/**
+ * The copy of a context one callback is given. It answers for `locked`, which
+ * `protection` replaced: `undefined` there would turn the text around without
+ * a word, so a read of it, however it is spelled, is refused. It cannot be
+ * enumerated, so a copy of the context is made as before.
+ */
+function handed<T extends object>(context: T): T {
+  const copy = structuredClone(context);
+  const given = removedReads.get(context);
+  if (given !== undefined) removedReads.set(copy, given);
+  return Object.defineProperty(copy, "locked", {
+    enumerable: false,
+    get: given ?? (() => {
+      throw new RemovedRead("reads `locked` from its context, which no longer exists; read `protection`, which is \"open\", \"locked\" or \"frozen\": `protection !== \"open\"` is what `locked` was");
+    }),
+  });
+}
+
 function ruleGuidanceContext(root: TrieNode, config: Config, pattern: string, constraint: boolean, protection: Protection): RuleGuidanceContext {
   let node = root;
   let concrete = !constraint;
@@ -1900,8 +1940,9 @@ export async function renderRuleText(value: unknown, context: RuleGuidanceContex
   if (typeof value !== "function") return typeof value === "string" ? value : null;
   if (!context) fail("module_invalid_export", `${source}: a function-valued ${field} requires a guidance context`);
   let result: unknown;
-  try { result = await value(structuredClone(context)); }
+  try { result = await value(handed(context)); }
   catch (cause) {
+    if (cause instanceof RemovedRead) fail("rule_guidance_failed", `${source}: ${field} ${cause.message}`, { path: source });
     if (cause instanceof OperationalError) throw cause;
     fail("rule_guidance_failed", `${source}: ${field} guidance failed: ${cause instanceof Error ? cause.message : String(cause)}`, { path: source });
   }
@@ -1932,8 +1973,9 @@ function readLegacyLayerDoc(absolute: string, modulePath: string): { doc: NodeDo
   return { doc, explicit: { fold, optional: false, description, referenceImplementation: false } };
 }
 
-function optionalWithoutInstance(source: string): never {
-  return fail("malformed_node_description", `${source}: optional applies only to a named directory instance`);
+function optionalWithoutInstance(source: string, contract?: string): never {
+  const segment = contract?.slice(contract.lastIndexOf("/") + 1);
+  return fail("malformed_node_description", `${source}: optional applies only to a named directory instance${segment === undefined ? "" : `, and a directory module beneath ${contract}/ describes one of its levels, which nothing requires, until it says instanceOf = ${JSON.stringify(segment)}`}`);
 }
 
 async function readDirectoryLayerModule(

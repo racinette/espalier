@@ -25,11 +25,12 @@ import { parseSegment, parseStructuralLeaf, quoteMask, quoteName, unquote } from
 import { fail, OperationalError } from "./errors.js";
 import { collectCandidates } from "./files.js";
 import { compileIgnore, ignores } from "./ignore.js";
+import { olderEspaliers, PROTECTION_RELEASE } from "./installed.js";
 import { eachChild } from "./nested.js";
-import { planProtection, type Change } from "./migrateProtection.js";
+import { planProtection, quoteOf, type Change } from "./migrateProtection.js";
 import type { Reporter } from "./output.js";
-import { readIgnoreFile } from "./repository.js";
-import { guidePath, guidePredatesMap, shippedGuide } from "./rulesMap.js";
+import { missingIgnoreFiles, readIgnoreFile } from "./repository.js";
+import { BASE_RULES, guideHasMap, guidePath, guidePredatesMap, shippedGuide } from "./rulesMap.js";
 import { compileVisibility } from "./visibility.js";
 
 const CURRENT_KEYS = new Set([
@@ -122,13 +123,15 @@ function legacyGuidanceMode(values: Record<string, unknown>): "evolving" | "fixe
  * A fixed guidance mode is a lock on the whole espalier: `protection = "locked"`
  * on its root directory module, created when there is none. docs/LOCKS.MD.
  */
-function lockRoot(root: string, espalierRoot: string, changes: Change[]): void {
+function lockRoot(root: string, espalierRoot: string, changes: Change[], others: readonly string[]): void {
   const destination = path.join(root, espalierRoot, "ESPALIER.mjs");
   const planned = changes.find((change) => change.path === destination);
   const declares = (source: string): boolean => /\bexport\s+const\s+protection\b/.test(sourceCode(source));
   // Set apart from what the module already says, by one blank line.
-  const appended = (source: string): string =>
-    `${source}${source === "" || source.endsWith("\n\n") ? "" : source.endsWith("\n") ? "\n" : "\n\n"}export const protection = "locked";\n`;
+  const appended = (source: string): string => {
+    const quote = quoteOf([source], quoteOf(others));
+    return `${source}${source === "" || source.endsWith("\n\n") ? "" : source.endsWith("\n") ? "\n" : "\n\n"}export const protection = ${quote}locked${quote};\n`;
+  };
   if (planned !== undefined) {
     if (!declares(planned.contents)) planned.contents = appended(planned.contents);
     return;
@@ -136,6 +139,11 @@ function lockRoot(root: string, espalierRoot: string, changes: Change[]): void {
   const current = existsSync(destination) ? readFileSync(destination, "utf8") : null;
   if (current !== null && declares(current)) return;
   changes.push({ path: destination, contents: appended(current ?? "") });
+}
+
+/** The modules of a rule tree, as written. */
+function moduleSources(directory: string, skip: string[]): string[] {
+  return existsSync(directory) ? listEntries(directory, compileIgnore(skip, "skip")).filter((entry) => entry.endsWith(".mjs")).map((entry) => readFileSync(path.join(directory, entry), "utf8")) : [];
 }
 
 /** Validate the obsolete setting before planning either migration write. */
@@ -287,7 +295,7 @@ async function planOne(options: MigrateOptions, into: Reporter): Promise<{ root:
     unreviewed = reviewDotEntries(path.join(root, espalierRoot), espalierRoot, skip, reporter);
   }
   const changes = planGrammarMigration(root, espalierRoot, skip, inline === true);
-  if (legacyGuidanceMode(values) === "fixed") lockRoot(root, espalierRoot, changes);
+  if (legacyGuidanceMode(values) === "fixed") lockRoot(root, espalierRoot, changes, moduleSources(path.join(root, espalierRoot), skip));
   // Every config before 0.11.0 records its version, and this run removes it,
   // so masks are rewritten exactly once.
   if ("pin" in values || "version" in values) {
@@ -296,7 +304,6 @@ async function planOne(options: MigrateOptions, into: Reporter): Promise<{ root:
     }
   }
   planQuotedNames(root, espalierRoot, skip, changes, reporter);
-  reviewGuidanceMode(path.join(root, espalierRoot), espalierRoot, skip, reporter);
   // A config that records what older releases wrote dates its espalier.
   const dated = "pin" in values || "version" in values || inline !== undefined || legacyGuidanceMode(values) !== undefined;
   const guideAt = guidePath({ root, espalierRoot, skip });
@@ -304,10 +311,10 @@ async function planOne(options: MigrateOptions, into: Reporter): Promise<{ root:
   const within = path.relative(options.from ?? root, root).split(path.sep).join("/");
   const warn = (message: string): void => reporter.warning(within === "" ? message : `${within}/${message}`);
   await planProtection({
-    root, espalierRoot, skip, configPath, configText: wanted, changes, warn, unreviewed,
-    predates: dated || guidePredatesMap(guide),
-    report: (module, message) => warn(`${espalierRoot}/${module}: ${message}`),
+    root, espalierRoot, skip, configPath, configText: wanted, changes, warn, unreviewed, dryRun: options.dryRun,
+    predates: dated || guidePredatesMap(guide), mapped: guideHasMap(guide),
   });
+  reviewGuidanceMode(path.join(root, espalierRoot), espalierRoot, skip, reporter);
   for (const change of changes) {
     if (!change.drop) planned.writes.push({ path: change.path, contents: change.contents });
     if (change.remove) planned.removes.push(change.remove);
@@ -328,9 +335,10 @@ async function planOne(options: MigrateOptions, into: Reporter): Promise<{ root:
     reporter.record({ kind: "written", path: IGNORE_FILENAME });
   }
   // An old guide is what shows that this espalier is old, so it stays until
-  // the upgrade it waits for is done.
-  if (guideAt !== null && !(unreviewed && guidePredatesMap(guide))) {
-    const wantedGuide = shippedGuide(guide, guideAt);
+  // the upgrade it waits for is done. An absent one is the first build's to
+  // write: a base's rules are published as they stand, and may never be built.
+  if (guide !== null && guideAt !== null && !(unreviewed && guidePredatesMap(guide))) {
+    const wantedGuide = shippedGuide(guide, guideAt, isUnbuiltBase(configPath, root) ? BASE_RULES : undefined);
     if (wantedGuide !== null && wantedGuide !== guide) {
       planned.writes.push({ path: path.join(root, guideAt), contents: wantedGuide });
       reporter.record({ kind: "written", path: guideAt });
@@ -424,6 +432,16 @@ function reviewDotEntries(root: string, source: string, skip: string[], reporter
   return found;
 }
 
+/** Whether the configuration names an ignore file only the projects that extend it have, so nothing is built here. */
+function isUnbuiltBase(configPath: string, root: string): boolean {
+  try {
+    return missingIgnoreFiles(loadConfig(configPath, root, { ignoreRemoved: true })).length > 0;
+  } catch (cause) {
+    if (!(cause instanceof OperationalError)) throw cause;
+    return false;
+  }
+}
+
 /** The skip patterns a project that lists none takes from its base, or the shipped ones where that cannot be read. */
 function inheritedSkip(configPath: string, root: string): string[] {
   try {
@@ -453,10 +471,12 @@ function skipAfterRewrite(values: Record<string, unknown>): string[] {
 
 export async function migrate(options: MigrateOptions, reporter: Reporter): Promise<number> {
   const plans: Planned[] = [];
+  const older: string[] = [];
   const collect = async (one: MigrateOptions, into: Reporter): Promise<number> => {
     const { root, children, planned } = await planOne(one, into);
     plans.push(planned);
     const from = one.from ?? root;
+    for (const found of olderEspaliers(root)) older.push(`${path.relative(from, root).split(path.sep).join("/") || "."}: ${found}`);
     // A project that cannot be planned is reported and the walk carries on,
     // so a run that writes nothing still names all of what is wrong.
     return await eachChild(root, children, into, (childRoot, childReporter) =>
@@ -464,8 +484,15 @@ export async function migrate(options: MigrateOptions, reporter: Reporter): Prom
   };
   const failed = await collect(options, reporter);
   if (failed !== 0) return failed;
+  // An older release skips an export it does not know, so it would pass every
+  // change to what the migrated rules protect. It says nothing, so this does.
+  const release = `Releases before ${PROTECTION_RELEASE} skip \`protection\` and report nothing when a locked rule or a frozen file changes. Install ${PROTECTION_RELEASE} or later in every place named here, all at once`;
+  if (older.length > 0 && !options.dryRun) {
+    fail("older_espalier", `an older espalier would check what this run converts, so nothing was written:\n  ${older.join("\n  ")}\n${release}, then run espalier migrate again`, { found: older });
+  }
   if (!options.dryRun) apply(plans);
   for (const { report } of plans) for (const say of report) say();
+  if (older.length > 0) reporter.warning(`espalier migrate will refuse to write here while an older espalier is in use:\n  ${older.join("\n  ")}\n${release}`);
   return 0;
 }
 

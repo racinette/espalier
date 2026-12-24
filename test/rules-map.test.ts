@@ -19,6 +19,7 @@ const OPEN = 'export const protection = "open";\n';
 const GUIDE = "espalier/AGENTS.MD";
 
 interface Project {
+  root: string;
   run(...args: string[]): { status: number | null; output: string };
   write(files: Record<string, string>): void;
   read(file: string): string;
@@ -31,6 +32,7 @@ function project(files: Record<string, string>, body: (at: Project) => void): vo
   const top = mkdtempSync(path.join(os.tmpdir(), "espalier-rules-map-"));
   const root = path.join(top, "app");
   const at: Project = {
+    root,
     run(...args) {
       const result = spawnSync(process.execPath, [cli, ...args], { cwd: root, encoding: "utf8" });
       return { status: result.status, output: result.stdout + result.stderr };
@@ -88,11 +90,56 @@ test("a base's places are the base's, whatever the project says beside them", ()
   }, (at) => {
     const map = at.map();
     assert.match(map, /^espalier\/ +base; the project's own rules are open$/m);
-    assert.match(map, /─ lib\/ +base$/m);
+    assert.doesNotMatch(map, /lib\//);
     assert.match(map, /─ db\/ +base; the project's own rules are locked$/m);
     assert.match(map, /─ own\/ +open$/m);
     assert.match(at.read(GUIDE), /A base's rules come from `\.\.\/base`/);
     assert.match(at.read("AGENTS.MD"), /read which rules may change in \[`espalier\/AGENTS\.MD`\]\(espalier\/AGENTS\.MD\)/);
+  });
+});
+
+test("declaring an ordinary member leaves the guide as it is, and one that answers otherwise is listed", () => {
+  const members = (name: string): Record<string, string> => ({
+    [`espalier/docs/${name}.md.mjs`]: 'export const guidance = "A note.";\n',
+    [`espalier/src/${name}/ESPALIER.mjs`]: NOTE,
+    [`espalier/src/${name}/api/ESPALIER.mjs`]: NOTE,
+    [`espalier/src/${name}/index.ts.mjs`]: NOTE,
+    [`espalier/routes/a/${name}/ESPALIER.mjs`]: 'export const instanceOf = "[segment]+";\n',
+    [`docs/${name}.md`]: "", [`src/${name}/index.ts`]: "", [`src/${name}/api/a.ts`]: "", [`routes/a/${name}/page.ts`]: "",
+  });
+  const rules = {
+    "ESPALIER.mjs": LOCKED, "docs/[name].md.mjs": OPEN,
+    "src/ESPALIER.mjs": OPEN, "src/[feature]/ESPALIER.mjs": LOCKED, "src/[feature]/index.ts.mjs": NOTE,
+    "src/[feature]/api/ESPALIER.mjs": OPEN, "src/[feature]/api/[file].ts.mjs": NOTE, "routes/[segment]+/page.ts.mjs": NOTE, "routes/[segment]+/ESPALIER.mjs": OPEN,
+  };
+  const at = (root: string) => Object.fromEntries(Object.entries(rules).map(([module, text]) => [`${root}/${module}`, text]));
+  const base = { "espalier.config.yaml": `extends: ../base\n${CONFIG}`, "../base/espalier.config.yaml": CONFIG, ...at("../base/espalier") };
+  for (const files of [at("espalier"), base, { ...base, "espalier/ESPALIER.mjs": LOCKED }] as Record<string, string>[]) {
+    project({ ...files, ...members("a") }, (made) => {
+      made.map();
+      const guide = made.read(GUIDE);
+      assert.match(guide, /A member follows its pattern/);
+      for (const name of ["b", "c", "d", "e"]) {
+        made.write(members(name));
+        made.map();
+        assert.equal(made.read(GUIDE), guide);
+      }
+      const own = files["espalier/ESPALIER.mjs"] === undefined ? LOCKED : OPEN;
+      made.write({ "espalier/src/b/ESPALIER.mjs": files === base ? LOCKED : own === LOCKED ? LOCKED : OPEN });
+      if (files === base) assert.match(made.map(), /─ b\/ +locked$/m);
+    });
+  }
+});
+
+test("the map names the espaliers nested in this one, and leaves their rules to them", () => {
+  project({ "espalier/c.ts.mjs": NOTE, "packages/web/espalier.config.yaml": CONFIG, "packages/web/espalier/a.ts.mjs": LOCKED, "packages/web/a.ts": "" }, (at) => {
+    at.map();
+    const guide = at.read(GUIDE);
+    assert.match(guide, /Every rule here is open.*A nested espalier has rules and a map of\sits own: `packages\/web\/`\./s);
+    assert.match(at.read("packages/web/espalier/AGENTS.MD"), /a\.ts\.mjs +locked/);
+    at.write({ "packages/web/espalier/b.ts.mjs": LOCKED, "packages/web/b.ts": "" });
+    at.map();
+    assert.equal(at.read(GUIDE), guide);
   });
 });
 
@@ -172,7 +219,14 @@ test("members that only say they are frozen are counted from the fourth on, and 
     assert.match(at.read("notes/AGENTS.MD"), /─ 00\.md ❄️/);
     at.write(release(6));
     at.write({ "espalier/notes/05.md.mjs": `export const guidance = "Read this one.";\n${FROZEN}` });
-    assert.match(at.map(), /─ 6 members of \[n=00\]\.md\.mjs +locked$/m);
+    const map = at.map();
+    assert.match(map, /─ members of \[n=00\]\.md\.mjs that say so +locked$/m);
+    at.write({ "espalier/notes/06.md.mjs": FROZEN });
+    assert.equal(at.map(), map, "freezing one more finished file leaves the map as it is");
+    at.write({ "espalier/notes/06.md.mjs": NOTE });
+    assert.equal(at.map(), map);
+    rmSync(path.join(at.root, "espalier/notes/06.md.mjs"));
+    at.map();
     const document = at.read("notes/AGENTS.MD");
     assert.doesNotMatch(document, /00\.md/);
     assert.match(document, /\(5 frozen members declared\)/);

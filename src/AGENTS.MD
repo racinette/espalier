@@ -76,6 +76,9 @@ place is a list that stops matching the modules.
     │
     ├─ init.ts               the init command (instance of [module].ts)
     │
+    ├─ installed.ts          which espalier release a project installs or asks
+    │                        for (instance of [module].ts)
+    │
     ├─ layers.ts             whether a module added to an espalier leaves its
     │                        rules holding (instance of [module].ts)
     │
@@ -426,6 +429,12 @@ with `migrate`, so its sentinel and `skip` conditions are one rule for both
 commands (`docs/AUTHORING.MD`). It neither loads a repository nor imports rule
 modules. The command is specified in `docs/cli/init/README.MD`.
 
+### `installed.ts` — which espalier release a project installs or asks for
+
+Finds an install or a pinned version too old to read `protection`, for `migrate` to
+refuse. It reads manifests and never runs what it finds. The version of the
+running package is `version.ts`'s.
+
 ### `layers.ts` — whether a module added to an espalier leaves its rules holding
 
 Answers one question about an espalier and a module added to it: whether every
@@ -515,7 +524,8 @@ What it rewrites and refuses is specified in `docs/cli/migrate/README.MD`.
 Rewrites the exports `protection` replaced, and writes `instanceOf = null` where
 a name was a rule of its own. What a module says now is `upgrade.ts`'s to
 decide, from an espalier compiled as it was written; this file only turns the
-answer into source text and into words for a person. It compiles a temporary
+answer into source text and into words for a person: what was done first, what a
+person has to do last, and one thing about many modules once. It compiles a temporary
 copy holding the changes planned so far and writes nothing itself: `migrate.ts`
 writes, once every project check has passed. A source is edited by the
 positions the parser gives, never by a pattern over the text, and what cannot
@@ -670,8 +680,9 @@ module it reads when asked to, and takes the translated settings back; so
 `lint --base`, which reads a revision this way, and `migrate`, which rewrites
 modules by what was found, follow the same table. A layer is judged by itself,
 since a base may be upgraded before or after the project that extends it.
-Whether a lock, a freeze or a seal covered a module is asked along the order
-`protection.ts` gives today. Rewriting source text is `migrate.ts`'s, never
+A setting is translated along the order `protection.ts` gives today. The order
+locks had before is kept here too, only so that `migrate` can say where the two
+differ. Rewriting source text is `migrate.ts`'s, never
 done here. Specified in `docs/cli/migrate/README.MD` "`protection`".
 
 ### `version.ts` — the running package version

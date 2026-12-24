@@ -3,7 +3,7 @@
 import { statSync } from "node:fs";
 import path from "node:path";
 import { declaredGroups, groupDeclared, groupModulePath, groupName, isRecursiveReference, type Constraint, type GroupInstance, type StructuralRule } from "./compile.js";
-import { loadConfig } from "./config.js";
+import { loadConfig, type Config } from "./config.js";
 import { fail } from "./errors.js";
 import { startImplementations } from "./implementation.js";
 import { prepareAddons, snapshot, type Invocation, type Job, type SourceSnapshot } from "./execution.js";
@@ -49,6 +49,13 @@ function admittedBy(instance: GroupInstance, file: { path: string; captures: Rec
   return !instance.narrows || matchSegment(instance.segment, file.path.slice(file.path.lastIndexOf("/") + 1), file.captures) !== null;
 }
 
+/** Whether every path asked about is the espalier's own: its rules or its configuration. */
+function ofTheRules({ cwd, paths }: LintOptions, config: Config): boolean {
+  const rules = path.join(config.root, config.espalierRoot);
+  return paths.length > 0 && paths.map((entry) => path.resolve(cwd, entry))
+    .every((at) => at === config.configPath || at === rules || at.startsWith(`${rules}${path.sep}`));
+}
+
 export async function lint(options: LintOptions, reporter: Reporter): Promise<number> {
   const config = loadConfig(options.config, options.cwd);
   const limit = jobLimit(options.jobs === undefined ? config.lint.jobs : options.jobs);
@@ -56,7 +63,7 @@ export async function lint(options: LintOptions, reporter: Reporter): Promise<nu
   let repository: Repository;
   let here: number;
   try {
-    repository = await openConfig(config);
+    repository = await openConfig(config, {}, ofTheRules(options, config));
     here = await lintOne(repository, { ...options, paths: options.paths }, reporter, limit);
   } finally {
     implementations.close();
@@ -226,7 +233,7 @@ async function collect(
   // the locks in force there, the files by what was frozen there.
   // docs/LOCKS.MD "Checking against a base revision".
   if (options.base !== undefined) {
-    const anchor = await loadBase(config.root, options.base);
+    const anchor = await loadBase(config.root, options.base, ofTheRules(options, config));
     const loaded = new Map<string, Base>();
     if (anchor !== null) loaded.set(options.base, anchor);
     try {
@@ -243,7 +250,7 @@ async function collect(
       for (const revision of revisions) {
         let base = loaded.get(revision);
         if (base === undefined) {
-          const opened = await loadBase(config.root, revision);
+          const opened = await loadBase(config.root, revision, ofTheRules(options, config));
           if (opened === null) continue;
           loaded.set(revision, base = opened);
         }
@@ -594,6 +601,7 @@ async function collect(
   // a rule invoked on another file. Only a run where every rule ran over every
   // file can say no rule reported it.
   run.complete = scope === null && options.rule === undefined;
-  run.partial = scope === null ? null :
+  run.partial = scope === null ? null : repository.unread.length > 0 ?
+    `partial run: the rules alone were checked, since ignoreFiles names ${repository.unread.join(", ")}, which is not here.` :
     `partial run: ${considered} of ${repository.visible.length} file${repository.visible.length === 1 ? "" : "s"} checked. A scoped run cannot tell you the repository conforms.`;
 }

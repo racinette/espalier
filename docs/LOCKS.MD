@@ -249,14 +249,20 @@ espalier/              locked
 ```
 
 It lists the places where the answer changes and the directories on the way to
-them. What is not listed follows the folder above it. A frozen rule is listed as
-locked, since the answer for the rule is the same. Four or more members of one
-contract with the same answer are one row. An espalier with nothing protected
-and no base has one sentence instead: every rule is open.
+them. A member follows its pattern, and is listed only where its answer differs,
+so declaring one leaves the file as it is. Four or more members of one pattern
+that differ in the same way are one row, `members of [n=00].md.mjs that say so`,
+which does not count them: freezing one more finished file leaves the map alone
+too. Anything else that is not listed follows the folder above it. A frozen rule
+is listed as locked, since the answer for the rule is the same. An espalier with
+nothing protected and no base has one sentence instead: every rule is open.
 
-Under a base, a place the project adds nothing to is `base`, and one both hold
-reads `base; the project's own rules are open`, or `locked`. A base's rules have
-no file in the project and cannot be changed there.
+Under a base, a place the base has reads `base; the project's own rules are open`,
+or `locked`, and one only the project has reads `open` or `locked`. A base's
+rules have no file in the project and cannot be changed there.
+
+[Nested espaliers](CONFIG.MD#nested-espaliers) are named below the map. Each has a
+map of its own, and this one says nothing of their rules.
 
 The guide around it is the same text in every project; see
 [AUTHORING.MD](AUTHORING.MD) for who writes which part, and for a project whose
@@ -332,9 +338,9 @@ A base is the source code of whoever develops it. Its settings speak to the
 projects that use it, which cannot escape its rules; they do not ask those
 projects to approve its development. That holds however `extends` reaches it: a
 package, a linked workspace package, or a folder by a relative path. An
-espalier that develops a base runs a `lint --base` of its own. A repository
-that wants a second reader for changes to its base requires a review on that
-folder.
+espalier that develops a base runs [a `lint --base` of its
+own](#a-change-to-a-base). A repository that wants a second reader for changes to
+its base requires a review on that folder.
 
 What the project's own locked modules import is the project's wherever it lies
 under the project's root, a base's folder there included. A file outside the
@@ -343,6 +349,24 @@ root is not followed.
 Starting or stopping to extend a base is one change, to `extends`; the modules
 that arrive or leave with it are not reported one by one.
 
+### A change to a base
+
+Many bases are rules and nothing else: the files they govern, and the
+`.gitignore` they name in `ignoreFiles`, are in the projects that extend them. Such
+a base has no project to lint and is not built, and both commands stop with
+`ignore_file_missing`. A change to its rules is checked by naming only its rule
+tree and its configuration, from the base's folder:
+
+```bash
+espalier lint --base main rules espalier.config.yaml
+```
+
+The run compiles the base and the revision and reports the locked rules that
+changed, and the configuration's own lock. It reads no project file, and says so.
+Freezes are not checked, since the files are elsewhere. A rule module may import
+from the rest of the repository, as one inside a package often does. Run it once
+for each layer that has a configuration.
+
 ### Reading a revision
 
 The revision's tracked files are written to a temporary directory and read as a
@@ -350,7 +374,8 @@ repository of their own. The project's installed packages, every `node_modules`
 at or above it, are linked around them, and so are the working tree's other
 git-ignored top-level entries, such as build output a package imports by its own
 name. A base that a relative `extends` reaches in the same repository is read
-from the same commit; one extended by package name is the installed one on both
+from the same commit, and so is the rest of the repository where a rule module
+imports from it; one extended by package name is the installed one on both
 sides.
 
 Both sides are read by the installed espalier, which reads an older revision as

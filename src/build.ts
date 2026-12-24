@@ -297,7 +297,7 @@ function outsideAt(
  * own when it was written, and writing the guide would remove what shows that,
  * so such a build is refused. docs/cli/build/README.MD "The rules map".
  */
-async function planGuide({ config, espalier }: Repository): Promise<Plan["guide"]> {
+async function planGuide({ config, espalier, children }: Repository): Promise<Plan["guide"]> {
   const at = guidePath(config);
   if (at === null) return null;
   const found = read(path.join(config.root, at));
@@ -307,7 +307,7 @@ async function planGuide({ config, espalier }: Repository): Promise<Plan["guide"
       fail("not_migrated", `${at} is from a release in which a name beside a pattern was a rule of its own, and ${silent.join(", ")} ${silent.length === 1 ? "is one that does" : "are ones that do"} not say so; run espalier migrate first, which writes instanceOf = null there`, { modules: silent });
     }
   }
-  return { path: at, contents: guideWith(rulesMap(espalier, config.espalierRoot), found, at), found };
+  return { path: at, contents: guideWith(rulesMap(espalier, config.espalierRoot, children), found, at), found };
 }
 
 /** The project's own names that were rules of their own beside a pattern, read as an older release read them. */

@@ -7,11 +7,12 @@
 ```text
 espalier/                                                         open
 └─ .github/
-   └─ 23 members of RELEASE-[major=0+].[minor=0+].[patch=0+].md.mjs  locked
+   └─ members of RELEASE-[major=0+].[minor=0+].[patch=0+].md.mjs that say so  locked
 ```
 
-What is not listed follows the folder above it. Changing a locked rule needs
-approval. Adding a member of a pattern, with its first note, is free.
+A member follows its pattern and is listed only where its answer differs.
+Anything else that is not listed follows the folder above it. Changing a
+locked rule needs approval. Adding a member, with its first note, is free.
 
 <!-- end of the rules map -->
 
@@ -50,8 +51,8 @@ hide the gap in a catch-all. A frozen file never changes once it is merged: add 
 new one where a pattern admits it. `espalier help locks` has the details.
 
 Where `extends` names a base, its rules have no file here and cannot be edited.
-You may add guidance and checks to them, and declare members. Where the map says
-the base is all there is, report what the work needs: it belongs in the base.
+You may add guidance and checks to them, and declare members. What they do not
+admit where the base is locked belongs in the base: report what the work needs.
 
 In open rules, a change that follows directly from the task is part of the task:
 make it and report it. When the design is open, explain the gap, present

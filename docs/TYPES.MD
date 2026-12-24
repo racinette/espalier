@@ -123,7 +123,10 @@ export function guidance({ protection }) {
   and recursive placeholders are absent.
 - `protection` is the setting that applies to the declaring module, its own or
   one it follows: `"open"`, `"locked"` or `"frozen"`. See
-  [LOCKS.MD](LOCKS.MD#which-setting-applies).
+  [LOCKS.MD](LOCKS.MD#which-setting-applies). Reading `locked`, which it
+  replaced, in any spelling is an error that names `protection`, since
+  `undefined` there would turn the text around. The name cannot be enumerated,
+  so `{ ...context }` holds the parts above alone.
 
 Each authored declaration's function runs once during repository compilation,
 before lint workers start, including when no source file matches it. Inherited
@@ -619,7 +622,8 @@ export function guidance({ protection }) {
 
 Both `description` and `guidance` functions receive `DirectoryGuidanceContext`:
 `{ config, pattern, path, captures, protection }`, where `protection` is the setting
-that [applies](LOCKS.MD#which-setting-applies) to this directory's rules. `config` has the same resolved shape
+that [applies](LOCKS.MD#which-setting-applies) to this directory's rules, and
+`locked` is refused as there. `config` has the same resolved shape
 described for [`RuleGuidanceContext`](#guidance), including `build` and `lint`
 settings. `pattern` is the authored directory path, relative to the rule-tree
 root. `path` is the concrete repository-relative path when known at compile

@@ -99,8 +99,11 @@ owns the names both admit, and needs no `instanceOf = null`.
 
 Beneath a [recursive contract](#declaring-an-instance-at-depth), the instance
 is the deepest directory on the path in which the contract declares the rule
-found beneath it. One above it is a [named level](#directories-on-the-way).
-Three declarations need `instanceOf` written, because without it they mean
+found beneath it. One above it is a [named level](#directories-on-the-way), and
+so is a directory that has only an `ESPALIER.mjs` without `instanceOf`: the
+contract admits every directory on the way to its files, so a name alone does not
+say that this one holds them.
+Three more declarations need `instanceOf` written, because without it they mean
 something else: a [group](#declaring-a-group), whose module is a pattern; a
 [child that leads back](#through-a-child-that-leads-back); and the
 [directory that holds](#declaring-the-parent) a `[segment](0..)` contract.
@@ -232,9 +235,10 @@ contract's files occupy it, and an undeclared instance after. It needs no
 module. It may have a directory module without `instanceOf`, which states
 things about that one repository directory: `description` and `guidance`, and
 `protection` and `fold`. Such a module declares no
-membership. The directory is not required, and under an abstract contract an
-occupied one is still undeclared. `optional` or `abstract` on it is
-`malformed_node_description`. Its document, when it has one, opens by calling
+membership. The directory is not required, so nothing reports one that does not
+exist, and under an abstract contract an occupied one is still undeclared.
+`optional` or `abstract` on it is `malformed_node_description`. To require the
+directory, or to say `optional`, declare it with `instanceOf = "[segment]+"`. Its document, when it has one, opens by calling
 it a named level of the contract and naming the document that states the
 contract's guidance. Folded into the contract's document, one that says
 nothing of its own has no section there. The layout above it marks it

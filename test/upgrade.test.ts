@@ -191,7 +191,9 @@ test("migrate rewrites every setting, and what depends on the whole espalier as 
     assert.deepEqual(at.modules(), before, "a dry run writes nothing");
     const real = at.run("migrate", "--format", "jsonl").output;
     assert.equal(dry.split("\n").filter((line) => !line.includes("Dry run")).join("\n"), real);
-    assert.doesNotMatch(real, /"kind":"warning"/);
+    const said = real.split("\n").filter((line) => line.includes('"kind":"warning"')).map((line) => (JSON.parse(line) as { message: string }).message);
+    assert.equal(said.length, 1, said.join("\n"));
+    assert.match(said[0]!, /says so now with instanceOf = null.*:\n {2}beside src\/features\/\[feature\]\/: src\/features\/shared\/ESPALIER\.mjs\n {2}beside src\/\[name\]\.ts: src\/index\.ts\.mjs$/s);
     assert.deepEqual(at.modules(), {
       "ESPALIER.mjs": now("locked"),
       "scripts/ESPALIER.mjs": now("frozen"), "scripts/[name].mjs.mjs": now("frozen"),
@@ -261,6 +263,7 @@ test("migrate wants a base upgraded first, and removes a thaw the base's freeze 
 
     const said = at.migrate();
     assert.equal(at.read("db/01.sql.mjs"), old('instanceOf = "[n=00].sql.mjs"'));
+    assert.match(said.shift()!, /beside lib\/\[name\]\.ts: lib\/a\.ts\.mjs/);
     assert.match(said[0]!, /^espalier\/db\/01\.sql\.mjs: stricter: `frozen = false` is removed, since db\/\[n=00\]\.sql\.mjs says "frozen" for this in a base/);
     // It replaced a base's rule, which it now follows; beside its own pattern it stays an exception.
     assert.match(said[1]!, /^espalier\/src\/index\.ts\.mjs: src\/index\.ts had a rule of its own in place of src\/\[name\]\.ts, which a base declares/);
@@ -305,7 +308,7 @@ test("migrate that cannot read an espalier writes nothing, so the next run still
     assert.doesNotMatch(failed.output, /"kind":"written"/);
     assert.deepEqual([everything(), at.modules()], before);
     at.write({ ":node_modules/absent-package/index.js": "", ":node_modules/absent-package/package.json": '{"name":"absent-package","type":"module","main":"index.js"}' });
-    assert.match(at.migrate().join("\n"), /src\/app\.ts\.mjs now says instanceOf = null/);
+    assert.match(at.migrate().join("\n"), /says so now with instanceOf = null.*src\/app\.ts\.mjs/s);
     assert.equal(at.read("src/app.ts.mjs"), NULL + NOTE);
   });
 });
@@ -336,7 +339,7 @@ test("a build before the migration is refused while it would hide what is old, a
     at.write({ ":espalier.config.yaml": null });
     at.run("init", "--no-ignore-file");
     assert.equal(at.read("AGENTS.MD"), OLD_GUIDE);
-    assert.match(at.migrate().join("\n"), /src\/app\.ts\.mjs now says instanceOf = null/);
+    assert.match(at.migrate().join("\n"), /says so now with instanceOf = null.*src\/app\.ts\.mjs/s);
     assert.equal(at.run("build").status, 0);
     assert.equal(at.read("src/app.ts.mjs"), NULL + NOTE);
   });
@@ -367,6 +370,241 @@ test("migrate rewrites a child project and names its modules from here", async (
   });
 });
 
+/** Two bases and a project, each in a folder of its own; `at.root` is the project. */
+const STACK: Files = {
+  "espalier.config.yaml": `extends: ./top/espalier.config.yaml\n${CONFIG}`, ".espalierignore": ".git\nlow\ntop\n",
+  ":top/espalier.config.yaml": `extends: ../low/espalier.config.yaml\n${CONFIG}`, ":top/espalier/ESPALIER.mjs": old("locked = true"),
+  ":low/espalier.config.yaml": CONFIG, ":low/espalier/src/api/ESPALIER.mjs": "export const description = 'api';\nexport const locked = false;\n",
+  ":low/espalier/src/app.ts.mjs": NOTE, "src/app.ts.mjs": "export const guidance = 'Mine.';\n", "src/api/a.ts.mjs": NOTE, ":src/api/a.ts": "", ":src/app.ts": "",
+};
+
+test("a stack is previewed whole, and what each layer loses is said where it can be mended", async () => {
+  await project(STACK, (at) => {
+    const layers = ["low", "top", "."];
+    const run = (layer: string, ...args: string[]): string[] => at.migrate("--config", `${layer}/espalier.config.yaml`, ...args);
+    const refused = at.run("migrate");
+    assert.equal(refused.status, 2);
+    assert.match(refused.output, /migrate --dry-run/);
+    const files = ["low/espalier/src/api/ESPALIER.mjs", "top/espalier/ESPALIER.mjs"].map((file) => path.join(at.root, file));
+    const before = files.map((file) => readFileSync(file, "utf8"));
+    const previews = layers.map((layer) => run(layer, "--dry-run").filter((message) => !message.includes("Dry run")));
+    assert.deepEqual(files.map((file) => readFileSync(file, "utf8")), before);
+    assert.match(previews[1]![0]!, /this preview reads .*low\/espalier\.config\.yaml as espalier migrate would leave it/);
+    assert.match(previews[2]![0]!, /low\/espalier\.config\.yaml, then .*top\/espalier\.config\.yaml as espalier migrate/);
+    const real = layers.map((layer) => run(layer));
+    assert.deepEqual(real, previews.map((said) => said.filter((message) => !message.includes("this preview reads"))));
+    assert.equal(readFileSync(files[0]!, "utf8"), "export const description = 'api';\nexport const protection = 'open';\n", "in the file's own quotes");
+
+    const [low, top, app] = real as [string[], string[], string[]];
+    assert.deepEqual(low, []);
+    assert.equal(top.length, 1);
+    assert.match(top[0]!, /src\/api\/ESPALIER\.mjs in .*low.* opens a place that a lock here covers now.*protection = "open" in the same module here/);
+    assert.equal(app.length, 3, app.join("\n"));
+    assert.match(app[0]!, /src\/api\/ESPALIER\.mjs in .*low.* no longer opens a place for this project, since .*top/);
+    assert.match(app[1]!, /add this to espalier\/ESPALIER\.mjs:\n {2}export const protection = "locked";$/, "a place a base locks now cannot be opened here");
+    assert.match(app[2]!, /lint and build refuse these.*its own src\/api\/ESPALIER\.mjs.*:\n {2}src\/api\/a\.ts\.mjs$/s);
+    assert.match(at.run("lint").output, /src\/api\/a\.ts\.mjs.*locked_base_directory/s);
+
+    at.write({ ":top/espalier/src/api/ESPALIER.mjs": now("open"), "ESPALIER.mjs": now("locked"), "src/api/ESPALIER.mjs": now("open") });
+    assert.equal(at.run("lint").status, 0, at.run("lint").output);
+    assert.equal(at.run("build").status, 0);
+    assert.deepEqual(at.migrate(), []);
+  });
+});
+
+test("the advice to lock a project again can be followed as it is written", async () => {
+  const stack: Files = {
+    ...STACK,
+    ":low/espalier/src/api/[name].ts.mjs": NOTE, "src/api/b.ts.mjs": old('instanceOf = "[name].ts.mjs"'), ":src/api/b.ts": "",
+    ":low/espalier/db/[name].sql.mjs": NOTE, ":top/espalier/db/ESPALIER.mjs": old("locked = false"), "db/a.sql.mjs": old('instanceOf = "[name].sql.mjs"'), ":db/a.sql": "",
+  };
+  delete stack["src/api/a.ts.mjs"];
+  delete stack[":src/api/a.ts"];
+  // Once with src/api/ opened by the lower base alone, and once by both.
+  for (const [more, opened] of [[{}, ["db"]], [{ ":top/espalier/src/api/ESPALIER.mjs": old("locked = false") }, ["db", "src/api"]]] as [Files, string[]][]) {
+    await project({ ...stack, ...more }, async (at) => {
+      for (const layer of ["low", "top"]) at.migrate("--config", `${layer}/espalier.config.yaml`);
+      const said = at.migrate().join("\n");
+      assert.equal(said.includes("no longer opens a place"), opened.length === 1, said);
+      const advice = /add this to espalier\/(\S+):\n {2}(.*;)\nThat covers (.*) too, which stood open\. Adding members there is free either way.*say protection = "open" in (.*)$/m.exec(said);
+      assert.ok(advice !== null, said);
+      assert.equal(advice[3], opened.map((place) => `${place}/`).join(", "));
+      const places = advice[4]!.split(", ").map((module) => module.replace(/^espalier\//, ""));
+      assert.deepEqual(places, opened.map((place) => `${place}/ESPALIER.mjs`));
+      at.write({ [advice[1]!]: `${advice[2]!}\n`, ...Object.fromEntries(places.map((module) => [module, now("open")])) });
+      const lint = at.run("lint");
+      assert.equal(lint.status, 0, lint.output);
+      // What the advice says of the opened places: a merged note there stays free, and elsewhere asks.
+      at.commit();
+      at.write({ "db/a.sql.mjs": `// edited\n${at.read("db/a.sql.mjs")}`, "src/app.ts.mjs": `// edited\n${at.read("src/app.ts.mjs")}` });
+      assert.deepEqual(await at.against(), ["src/app.ts.mjs: locked_module_changed"]);
+      // Left out, the note asks too, and a new member is free.
+      at.write({ "db/ESPALIER.mjs": null });
+      at.commit();
+      at.write({ "db/a.sql.mjs": `// again\n${at.read("db/a.sql.mjs")}`, "db/b.sql.mjs": NOTE, ":db/b.sql": "" });
+      assert.deepEqual(await at.against(), ["db/a.sql.mjs: locked_module_changed"]);
+    });
+  }
+});
+
+test("cover a base's lock gave is named by its places, and not once the project locks them", async () => {
+  const stack = (own: Files): Files => ({
+    ...PACKAGE, ...base({ "src/ESPALIER.mjs": now("locked"), "src/[name].ts.mjs": NOTE, "lib.ts.mjs": now("locked"), "db/[name].sql.mjs": NOTE }),
+    "src/a.ts.mjs": old('instanceOf = "[name].ts.mjs"'), "lib.ts.mjs": 'export const guidance = "Mine.";\n', "db/a.sql.mjs": old('instanceOf = "[name].sql.mjs"'), ...own,
+  });
+  await project(stack({}), (at) => {
+    const said = at.migrate();
+    assert.equal(said.length, 1, said.join("\n"));
+    assert.match(said[0]!, /add protection = "locked" to:\n {2}espalier\/src\/ESPALIER\.mjs\n {2}espalier\/lib\.ts\.mjs$/);
+    assert.equal(existsSync(path.join(at.root, "espalier/src/ESPALIER.mjs")), false, "it is reported and not written");
+  });
+  await project(stack({ "ESPALIER.mjs": now("locked") }), (at) => { assert.deepEqual(at.migrate(), []); });
+});
+
+test("a member whose pattern's lock reaches it now is reported by pattern, and one its pattern opens too", async () => {
+  const features = Object.fromEntries(["a", "b", "c", "d", "e", "f"].flatMap((name) => [
+    [`src/${name}/ESPALIER.mjs`, old('instanceOf = "../[feature]"')], [`src/${name}/index.ts.mjs`, NOTE],
+  ]));
+  await project({
+    "ESPALIER.mjs": old("locked = true"), "src/ESPALIER.mjs": old("locked = false"), "src/[feature]/ESPALIER.mjs": old("locked = true"), "src/[feature]/index.ts.mjs": NOTE, ...features,
+    "docs/[name].md.mjs": old("locked = false"), "docs/a.md.mjs": old('instanceOf = "[name].md.mjs"'),
+  }, (at) => {
+    const said = at.migrate();
+    assert.equal(said.length, 2, said.join("\n"));
+    assert.match(said[0]!, /stricter: src\/a\/, src\/b\/, src\/c\/, src\/d\/ and 2 more were free to change and now ask approval.*src\/\[feature\]\/ESPALIER\.mjs says "locked"/);
+    assert.match(said[1]!, /looser: docs\/a\.md\.mjs asked approval and no longer does.*docs\/\[name\]\.md\.mjs says "open"/);
+  });
+});
+
+test("guidance that reads the context's `locked` is named by migrate, and refused by lint and build however it reads it", async () => {
+  const reads: Record<string, string> = {
+    "a destructured parameter": "export const guidance = ({ locked }) => `${locked}`;\n",
+    "a default": "export const guidance = ({ locked = false }) => `${locked}`;\n",
+    "an alias": "export const guidance = (context) => { const { locked: shut } = context; return `${shut}`; };\n",
+    "a member": 'export const description = (context) => `${context["locked"]}`;\nexport const guidance = "x";\n',
+    "a name apart": "const say = (it) => `${it.locked}`;\nexport { say as guidance };\n",
+  };
+  for (const [what, source] of Object.entries(reads)) {
+    for (const module of ["ESPALIER.mjs", "src/a.ts.mjs"]) {
+      await project({ [module]: source, ":src/a.ts": "" }, (at) => {
+        const said = at.migrate();
+        assert.equal(said.length, 1, `${what}: ${said.join("\n")}`);
+        assert.match(said[0]!, new RegExp(`reads \`locked\`.*:\\n {2}${module.replaceAll(".", "\\.")}$`, "s"), what);
+        for (const command of ["lint", "build"]) {
+          const refused = at.run(command);
+          assert.equal(refused.status, 2, what);
+          assert.match(refused.output, /reads `locked` from its context, which no longer exists; read `protection`/, what);
+        }
+      });
+    }
+  }
+  // What only running it shows, and names that are not the context's.
+  await project({
+    ":fw/say.mjs": 'export const say = (context) => `${context["loc" + "ked"]}`;\n', "ESPALIER.mjs": 'import { say } from "../fw/say.mjs";\nexport const guidance = (context) => say(context);\n',
+    "a.ts.mjs": 'export const guidance = ({ protection, ...rest }) => `${protection} ${Object.keys({ ...rest }).length}`;\nexport async function lint(it) { return it.locked; }\n', ":a.ts": "",
+    "b.ts.mjs": old("locked = true"), ":b.ts": "",
+  }, (at) => {
+    const said = at.migrate();
+    assert.equal(said.length, 1);
+    assert.match(said[0]!, /reads `locked`.*:\n {2}ESPALIER\.mjs$/s);
+    at.write({ "ESPALIER.mjs": NOTE });
+    assert.equal(at.run("lint").status, 0, at.run("lint").output);
+  });
+});
+
+test("a revision whose guidance reads `locked` is still read", async () => {
+  await project({ "ESPALIER.mjs": `${old("locked = true")}export const guidance = ({ locked }) => { if (locked !== true) throw new Error("open"); return "x"; };\n` }, async (at) => {
+    at.commit();
+    at.write({ "ESPALIER.mjs": now("locked") });
+    assert.deepEqual(await at.against(), ["ESPALIER.mjs: locked_module_changed"]);
+  });
+});
+
+test("what a person has to do comes last, and one thing about many modules is said once", async () => {
+  await project({
+    ...Object.fromEntries(["a", "b", "c", "d"].map((name) => [`${name}/ESPALIER.mjs`, old("sealed = true")])),
+    "docs/ESPALIER.mjs": old("frozen = true"), "docs/x.md.mjs": NOTE, "src/[name].ts.mjs": NOTE, "src/a.ts.mjs": NOTE,
+  }, (at) => {
+    const said = at.migrate();
+    assert.equal(said.length, 3, said.join("\n"));
+    assert.match(said[0]!, /instanceOf = null/);
+    assert.match(said[1]!, /stricter/);
+    assert.match(said[2]!, /^espalier: decide: .*\n {2}a\/ESPALIER\.mjs\n {2}b\/ESPALIER\.mjs\n {2}c\/ESPALIER\.mjs\n {2}d\/ESPALIER\.mjs$/s);
+  });
+});
+
+test("a base whose ignore file is its projects' gets no guide, and a change to its rules can still be checked", async () => {
+  await project({
+    ":pkg/shared/note.mjs": 'export const note = "x";\n', ":pkg/base/espalier.config.yaml": CONFIG.replace("[]", "[.gitignore]").replace("ignoreFiles", "root: rules\nignoreFiles"),
+    ":pkg/base/rules/ESPALIER.mjs": old("locked = true"), ":pkg/base/rules/src/app.ts.mjs": 'import { note } from "../../../shared/note.mjs";\nexport const description = note;\n',
+    ":pkg/guided/espalier.config.yaml": CONFIG.replace("[]", "[.gitignore]"), ":pkg/guided/espalier/a.ts.mjs": NOTE, ":pkg/guided/espalier/AGENTS.MD": OLD_GUIDE,
+  }, (at) => {
+    at.commit();
+    const migrated = at.run("migrate", "--config", "pkg/base/espalier.config.yaml");
+    assert.equal(migrated.status, 0, migrated.output);
+    assert.equal(existsSync(path.join(at.root, "pkg/base/rules/AGENTS.MD")), false);
+    assert.equal(at.run("migrate", "--config", "pkg/guided/espalier.config.yaml").status, 0);
+    const guide = readFileSync(path.join(at.root, "pkg/guided/espalier/AGENTS.MD"), "utf8");
+    assert.match(guide, /This espalier is a base, and is not built here/);
+    assert.doesNotMatch(guide, /to write the map/);
+    at.commit();
+    const lint = (...args: string[]) => at.run("lint", "--config", "pkg/base/espalier.config.yaml", ...args);
+    const whole = lint("--base", "HEAD");
+    assert.equal(whole.status, 2);
+    assert.match(whole.output, /espalier lint --base <revision> rules espalier\.config\.yaml.*ignore_file_missing/);
+    const rules = ["--base", "HEAD", "pkg/base/rules", "pkg/base/espalier.config.yaml"];
+    const clean = lint(...rules);
+    assert.equal(clean.status, 0, clean.output);
+    assert.match(clean.output, /the rules alone were checked, since ignoreFiles names \.gitignore/);
+    at.write({ ":pkg/base/rules/src/app.ts.mjs": NOTE });
+    const changed = lint(...rules);
+    assert.equal(changed.status, 1, changed.output);
+    assert.match(changed.output, /src\/app\.ts\.mjs is locked by ESPALIER\.mjs and changed/);
+  });
+});
+
+test("a directory module alone beneath a recursive contract describes a level, and says how to require it", async () => {
+  const route = { "routes/[segment]+/page.ts.mjs": NOTE, "routes/a/page.ts.mjs": NOTE, ":routes/a/page.ts": "" };
+  await project({ ...route, "routes/health/ESPALIER.mjs": NOTE }, (at) => {
+    assert.equal(at.run("lint").status, 0, "a level nothing occupies is not required");
+    at.write({ "routes/health/ESPALIER.mjs": old("optional = false") });
+    const refused = at.run("lint");
+    assert.equal(refused.status, 2);
+    assert.match(refused.output, /routes\/health\/ESPALIER\.mjs: optional applies only to a named directory instance, and a directory module beneath routes\/\[segment\]\+\/ describes one of its levels.*until it says instanceOf = "\[segment\]\+"/);
+    at.write({ "routes/health/ESPALIER.mjs": old('instanceOf = "[segment]+"') });
+    assert.match(at.run("lint").output, /routes\/health\n +error +missing_required_directory/);
+  });
+});
+
+test("migrate writes nothing where an older espalier would check the result, in a child project too", async () => {
+  const installed = (at: string, version: string): Files => ({ [`:${at}node_modules/espalier/package.json`]: JSON.stringify({ name: "espalier", version }) });
+  const web: Files = { ":packages/web/espalier.config.yaml": CONFIG, ":packages/web/espalier/a.ts.mjs": old("locked = true"), "b.ts.mjs": old("locked = true"), ":.gitignore": "node_modules\n", "espalier.config.yaml": CONFIG.replace("[]", "[.gitignore]") };
+  const cases: [Files, RegExp | null][] = [
+    [installed("", "0.18.0"), null],
+    [{ ...installed("", "0.18.0"), ...installed("packages/web/", "0.17.0") }, /\n {2}packages\/web: node_modules\/espalier is 0\.17\.0\n/],
+    [installed("", "0.17.0"), /\n {2}\.: node_modules\/espalier is 0\.17\.0\n {2}packages\/web: \.\.\/\.\.\/node_modules\/espalier is 0\.17\.0\n/],
+    [{ ...installed("", "0.18.1"), ":packages/web/package.json": '{"devDependencies":{"espalier":"^0.17.0"}}' }, /\n {2}packages\/web: package\.json asks for \^0\.17\.0 in devDependencies\n/],
+    [{ ":package.json": '{"devDependencies":{"espalier":">=0.16.0"}}', ":packages/web/package.json": '{"dependencies":{"espalier":"workspace:*"}}' }, null],
+  ];
+  for (const [files, refusal] of cases) {
+    await project({ ...web, ...files }, (at) => {
+      const modules = (): string[] => [at.read("b.ts.mjs"), readFileSync(path.join(at.root, "packages/web/espalier/a.ts.mjs"), "utf8")];
+      const dry = at.migrate("--dry-run").at(-1)!;
+      const run = at.run("migrate");
+      if (refusal === null) {
+        assert.equal(run.status, 0, run.output);
+        assert.deepEqual(modules(), [now("locked"), now("locked")]);
+        return;
+      }
+      assert.match(dry, refusal);
+      assert.equal(run.status, 2, run.output);
+      assert.match(run.output, refusal);
+      assert.match(run.output, /older_espalier/);
+      assert.deepEqual(modules(), [old("locked = true"), old("locked = true")]);
+    });
+  }
+});
+
 /** Rewrites one module that says `frozen` and perhaps more, as a compile that found them would. */
 function rewritten(source: string, replaced: { locked?: boolean; frozen?: boolean; sealed?: boolean }, protection: Protection | null, exception = false): { text: string; problems: string[] } {
   const { text, problems } = rewriteModule(source, { translation: { module: "x.mjs", layer: 0, replaced: { ...replaced, groupings: [] }, protection, effects: [] }, exception });
@@ -387,7 +625,8 @@ test("each way to write an export is rewritten in place, and the rest keeps its 
     "a list of exports": ["const frozen = true;\nconst a = 1;\nexport { a, frozen };\n", frozen, "frozen", 'const frozen = true;\nconst a = 1;\nexport { a };\nexport const protection = "frozen";\n'],
     "a list with nothing else": ['const x = true;\nexport { x as frozen };', frozen, "frozen", 'const x = true;\nexport const protection = "frozen";'],
     "from another module": ['export { frozen } from "./lib.mjs";\n', frozen, "frozen", 'export const protection = "frozen";\n'],
-    "used elsewhere": ["export const frozen = true;\nexport const guidance = frozen ? 'a' : 'b';\n", frozen, "frozen", `const frozen = true;\nexport const protection = "frozen";\nexport const guidance = frozen ? 'a' : 'b';\n`],
+    "used elsewhere": ["export const frozen = true;\nexport const guidance = frozen ? 'a' : 'b';\n", frozen, "frozen", `const frozen = true;\nexport const protection = 'frozen';\nexport const guidance = frozen ? 'a' : 'b';\n`],
+    "a parameter of the same name": ["export const frozen = true;\nexport const guidance = ({ frozen }) => `${frozen}`;\n", frozen, "frozen", 'export const protection = "frozen";\nexport const guidance = ({ frozen }) => `${frozen}`;\n'],
     "a name taken": ['import { protection } from "./lib.mjs";\nexport const frozen = true;\nexport const guidance = protection;\n', frozen, "frozen",
       'import { protection } from "./lib.mjs";\nconst exportedProtection = "frozen";\nexport { exportedProtection as protection };\nexport const guidance = protection;\n'],
   };

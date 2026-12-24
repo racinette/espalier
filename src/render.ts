@@ -7,8 +7,8 @@
 
 import { LEGACY_NODE_DESCRIPTION, NODE_DESCRIPTION, constraintScopedDirectories, groupingAbstract, rootGrouping, type Constraint, type Espalier, type EspalierLayer, type GroupInstance, type LayerSource, type LoadedModule, type NodeDoc, type StructuralRule, type TrieNode } from "./compile.js";
 import { directorySpeakers, settle } from "./protection.js";
-import { MANY_MEMBERS } from "./rulesMap.js";
 import path from "node:path";
+import { MANY_MEMBERS } from "./rulesMap.js";
 import { PROVENANCE } from "./files.js";
 import { CASE_STYLES, bindSegment, literalLooking, optionalCaptureNames, segmentName, specificity, matchSegment, unquote, type CaptureValue, type CaseStyle, backrefNames, isStrictSubset, type Part, type Segment } from "./pattern.js";
 import { admissionGlobs, perInstance } from "./targets.js";

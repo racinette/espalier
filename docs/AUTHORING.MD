@@ -6,9 +6,9 @@ How to write a rule module.
 so an agent editing the tree picks it up by directory convention. Nested
 `AGENTS.MD` files are the project's: local notes for that family of rules, not
 a second copy of the contract. The shipped source is `authoring/AGENTS.MD`.
-[`espalier migrate`](cli/migrate/README.MD) writes the root copy when it is
-absent or still the marked shipped text, and only when `skip` would actually
-skip `AGENTS.MD`. A customized file — sentinel removed — is left alone.
+[`espalier migrate`](cli/migrate/README.MD) replaces the root copy while it is
+still the marked shipped text, and only when `skip` would actually skip
+`AGENTS.MD`. A customized file — sentinel removed — is left alone.
 [`espalier build`](cli/build/README.MD#the-rules-map) keeps it current, and writes
 [the map of which rules may change](LOCKS.MD#the-rules-map) at its top, in a
 customized file too.

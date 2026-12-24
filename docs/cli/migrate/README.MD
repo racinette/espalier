@@ -38,7 +38,8 @@ espalier migrate [--dry-run]
 A successful `--dry-run` simulates the normal file records and summary, including
 `written` and `skipped`, and adds one notice:
 “Dry run: no migration files will be changed.”
-Human output places the notice after the summary; JSONL emits it as a `warning`
+A dry run also previews a project whose [base is not migrated
+yet](#protection). Human output places the notice after the summary; JSONL emits it as a `warning`
 record. The notice appears once per invocation, including when child espaliers
 are visited or no changes are needed. It follows `--out` like the other output.
 
@@ -157,9 +158,14 @@ writes nothing.
 An export is rewritten where it stands, so its comments stay. A name the
 module uses elsewhere is kept as a constant, and a computed value is written as
 the value it has now, with a warning. Export lists and re-exports lose the
-name, and gain a declaration beside them.
+name, and gain a declaration beside them. What is written uses the quotes most
+strings of the module use, or of the espalier where it has none. A formatter's
+other choices are not known here, so run the project's own afterwards.
 
-A warning names a module, and says what to do, when:
+Every module that gains `instanceOf = null` is listed under the pattern it stands
+beside. Warnings come in three groups: what was done, what is stricter or
+looser, and last what a person has to do or decide. One thing said of four
+modules or more is one warning with a list. A warning says what to do when:
 
 - a frozen directory or declared group was not sealed. Files could join it, and
   `"frozen"` admits none;
@@ -171,17 +177,55 @@ A warning names a module, and says what to do, when:
 - `sealed` stands without `frozen`, or on a grouping. It has no translation and
   is left, and lint refuses it until a person decides;
 - a name had a rule of its own in place of a base's rule, which it now follows;
-- the export is destructured, or comes through `export *`.
+- the export is destructured, or comes through `export *`;
+- a member was free to change, or was locked, by the directory it stands in, and
+  its pattern says otherwise. A member answers to its pattern first now. These
+  are grouped by pattern;
+- a base opened a place with `locked = false`, and a layer above it locks around
+  that place. Each layer's setting holds by itself now, so the place is closed
+  until the layer that locks says `"open"` there too. It is reported where that
+  layer is migrated, and in the project that extends it;
+- a module of the project is a rule of its own where a base locks, so lint and
+  build refuse it. Each one is listed, with the base's lock;
+- a base's lock alone asked approval for what the project adds, and for its notes
+  on the base's rules. A base's lock speaks for the base only, so the project's
+  own `espalier/ESPALIER.mjs` says `protection = "locked"` to keep asking. The
+  line is reported and not written, since it is the project's decision. Places
+  that stood open and that no base locks now are named with it: `"open"` there
+  keeps the rules and notes in them free to change, and can be left out, since
+  adding a member is free either way. This is
+  said until a build writes the rules map;
+- `guidance` or `description` is a function that reads `locked` from its context.
+  Rendering it fails now, in lint and build, as [TYPES.MD](../../TYPES.MD)
+  describes. A read is found by running the function on the old espalier, and in
+  the source, so one on a path not taken is named as well.
 
 A project whose base still has the old exports is refused as
 `base_not_migrated`, with nothing written: what the project may say depends on
 the base. Install the base's version for this release, or migrate it where it
 is developed, the lowest first, naming its configuration with `--config`. The
-ignore files it names need not be there. An espalier with a guard in place is
+ignore files it names need not be there. A dry run is not refused: it reads the
+old bases as this command would leave them and says so, so a stack is previewed
+by a dry run in each layer, in any order, before anything is written. An espalier with a guard in place is
 refused as `already_guarded`, since `unguard` would bring the old exports back;
 run `espalier unguard --no-build` first.
 
 A second run changes nothing.
+
+#### An older espalier
+
+An espalier before 0.18.0 skips `protection` as an export it does not know, so it
+reports nothing when a locked rule or a frozen file changes. `migrate` refuses
+with `older_espalier`, and writes nothing in any project, when for this project
+or a child:
+
+- the `node_modules/espalier` its folder resolves is older; or
+- the nearest `package.json` that names espalier asks for a version, or a `^` or
+  `~` range, that ends before 0.18.0.
+
+Each is named with its project. Install the new version in all of them, then run
+`migrate` again. A dry run lists them and goes on. A version pinned anywhere
+else, such as a commit hook or a CI step that downloads one, is not seen.
 
 #### Which espaliers are old
 
@@ -190,7 +234,7 @@ shows it before it writes `instanceOf = null`:
 
 | It finds | A name beside a pattern that says nothing |
 |---|---|
-| the old exports and no `protection`; or neither, and a shipped guide without a [rules map](../../LOCKS.MD#the-rules-map), or a configuration key that this command removes | was a rule of its own, and now says so; a warning lists those that nothing but the guide or the configuration dates |
+| the old exports and no `protection`; or neither, and a shipped guide without a [rules map](../../LOCKS.MD#the-rules-map), or a configuration key that this command removes | was a rule of its own, and now says so |
 | old exports, or such a guide, beside `protection` | is listed in a warning, one line each, with what to write if it is an exception and if it is a member |
 | none of these | is listed in the same way |
 | `protection` or `instanceOf = null`, and nothing old | follows its pattern, and one line counts and names them |
@@ -223,15 +267,15 @@ anything is written. When one cannot be migrated, each problem is reported, no
 file of any project changes, and the command exits `2`. A write that fails puts
 back what the run wrote.
 
-**Root `espalier/AGENTS.MD`.** When `skip` would skip `AGENTS.MD` — the shipped list, or a list that already names it — and the espalier root exists, `migrate` writes the compact authoring contract there if the file is absent or still starts with the shipped sentinel. It keeps the [rules map](../../LOCKS.MD#the-rules-map) that is in it, or writes a line saying that `espalier build` writes one. A customized copy (sentinel removed) is left alone. Nested `AGENTS.MD` files are the project's; migrate never creates or overwrites those. `skip: []` is an explicit decline, and no authoring file is written. See [AUTHORING.MD](../../AUTHORING.MD).
+**Root `espalier/AGENTS.MD`.** When `skip` would skip `AGENTS.MD` — the shipped list, or a list that already names it — and the espalier root holds a guide that still starts with the shipped sentinel, `migrate` replaces it with this release's. An absent one is left to the first `build`, so the rules of a published base gain no file they did not have. It keeps the [rules map](../../LOCKS.MD#the-rules-map) that is in it, or writes a line saying that `espalier build` writes one. A base that names an [ignore file only its projects have](../../LOCKS.MD#a-change-to-a-base) is never built, and its guide says that instead. A customized copy (sentinel removed) is left alone. Nested `AGENTS.MD` files are the project's; migrate never creates or overwrites those. `skip: []` is an explicit decline, and no authoring file is written. See [AUTHORING.MD](../../AUTHORING.MD).
 
 Nothing else is inserted. Optional keys with defaults — `root`, `build.filename` — stay omitted if they were omitted. Dumping those defaults into every file would fight the rule that they are optional.
 
-A config that is already current is reported `skipped` and not written. The authoring file is considered separately: a current config whose root `AGENTS.MD` is still missing can still be written.
+A config that is already current is reported `skipped` and not written. The authoring file is considered separately: a current config whose root `AGENTS.MD` is from an older release still has it replaced.
 
 ## What it will not do
 
-**It will not compile the espalier.** An older config may already hold an `AGENTS.MD` the current compiler would reject until `skip` is present. The rewrite is the whole of the command; `lint` and `build` run afterwards.
+**It will not check or build the project.** It compiles the espalier, from a temporary copy, only to answer the questions of [`protection`](#protection), and imports the rule modules to do so. It reads none of the files they govern, runs no check and generates no document; `lint` and `build` do that afterwards.
 
 **Rule changes are limited to those above:** the `rule` to `guidance` rename, the literal cardinality conversion, `locked = true` for a fixed guidance mode, the `A` and `X` mask renames, the `literalName` and apostrophe renames, and the `instanceOf` paths that name a renamed module. A new CLI version may change how rule
 filenames or selectors are interpreted, and the config alone cannot reveal the
@@ -255,6 +299,9 @@ A migrate at the root visits each child the way `lint` and `build` do: its own c
 ## After `migrate`
 
 1. Run [`espalier lint`](../lint/README.MD) and [`espalier build`](../build/README.MD), as any version change requires.
-2. Review the generated documents before committing the upgrade.
+2. Run the project's formatter over the rule modules, if it has one.
+3. Review the generated documents. Commit the upgrade together with every manifest,
+   commit hook and CI step that names an espalier version or reads an export this
+   command rewrites.
 
 Every operational failure code is listed in [ERRORS.MD](../../ERRORS.MD).

@@ -4,7 +4,7 @@
 // `migrate` rewrites one from it, so both follow one table.
 // docs/cli/migrate/README.MD "`protection`".
 
-import type { EspalierLayer, ModuleRecord, RuleModule } from "./compile.js";
+import { NODE_DESCRIPTION, type EspalierLayer, type ModuleRecord, type RuleModule } from "./compile.js";
 import { fail } from "./errors.js";
 import { quoteMask } from "./pattern.js";
 import type { Protection } from "./protection.js";
@@ -83,6 +83,8 @@ export class Upgrade {
   /** Silent names in an espalier written since `protection`: members, which nothing states. */
   readonly members: SilentException[] = [];
   readonly translations: Translation[] = [];
+  /** The modules whose guidance read `locked` from its context, by path. */
+  readonly lockedReads = new Set<string>();
   private readonly found: Map<string, Replaced>[] = [];
   private readonly current: boolean[] = [];
 
@@ -112,6 +114,30 @@ export class Upgrade {
   isOld(layer: number): boolean {
     const written = this.written(layer);
     return written === "old" || written === "mixed" || (written === "unmarked" && this.options.unmarked === "old");
+  }
+
+  /**
+   * The lock that covered a module before `protection`: its own export, else
+   * that of the nearest directory above it on the path, whichever pattern it
+   * followed; of two layers that said it of one module, the upper. `by` is
+   * null where nothing locked or opened it. A `"frozen"` says nothing here,
+   * since it does not tell which of the old exports it was.
+   */
+  wasLocked(layers: readonly EspalierLayer[], module: string): { locked: boolean; by: string | null; layer: number } {
+    const views = layers as readonly Layer[];
+    let at = module;
+    for (;;) {
+      for (let layer = views.length - 1; layer >= 0; layer -= 1) {
+        const stated = views[layer]!.protection.get(at);
+        const replaced = this.found[layer]?.get(at);
+        const locked = replaced !== undefined ? replaced.locked : stated === undefined || stated === "frozen" ? undefined : stated === "locked";
+        if (locked !== undefined) return { locked, by: at, layer };
+      }
+      if (at === NODE_DESCRIPTION) return { locked: false, by: null, layer: -1 };
+      const directory = at.slice(0, Math.max(0, at.lastIndexOf("/")));
+      const above = at.endsWith(`/${NODE_DESCRIPTION}`) ? directory.slice(0, Math.max(0, directory.lastIndexOf("/"))) : directory;
+      at = above === "" ? NODE_DESCRIPTION : `${above}/${NODE_DESCRIPTION}`;
+    }
   }
 
   /**

@@ -11,7 +11,7 @@
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { parse } from "acorn";
+import { parse, tokenizer } from "acorn";
 import { declaration, listEntries, NODE_DESCRIPTION, reimportModules, sourceCode, type Espalier } from "./compile.js";
 import { loadConfig, type Config } from "./config.js";
 import { fail, OperationalError } from "./errors.js";
@@ -19,7 +19,8 @@ import { guardedModules, topLevelNames } from "./guardMarks.js";
 import { compileIgnore } from "./ignore.js";
 import { packagesAbove } from "./locks.js";
 import { quoteMask } from "./pattern.js";
-import { settle, type Protection } from "./protection.js";
+import type { Refusal } from "./layers.js";
+import { directoryModule, directorySpeakers, settle, type Protection } from "./protection.js";
 import { compileConfig } from "./repository.js";
 import type { Translation } from "./upgrade.js";
 
@@ -41,10 +42,12 @@ export interface ProtectionPlan {
   configText: string;
   /** Changes planned already, extended here. */
   changes: Change[];
-  /** What a person decides or should know, on one module. */
-  report(module: string, message: string): void;
-  /** What concerns the whole espalier. */
+  /** Says one thing about this project. */
   warn(message: string): void;
+  /** Whether nothing will be written, so a base may be read as if it were upgraded. */
+  dryRun: boolean;
+  /** Whether `build` has written a rules map here, so what the upgrade changed was said before. */
+  mapped: boolean;
   /** Whether something beside its modules shows that it was written before `protection`. */
   predates: boolean;
   /** Whether rule-tree entries wait for a review, so none is imported. */
@@ -53,6 +56,56 @@ export interface ProtectionPlan {
 
 type Key = "locked" | "frozen" | "sealed";
 interface Node { type: string; start: number; end: number; [key: string]: unknown }
+
+/**
+ * What a run has to say, held until all of it is known: what was done, then
+ * what is stricter or looser than it was, then what a person has to do or
+ * decide. The same thing about many modules is said once.
+ */
+class Findings {
+  private readonly parts: [string[], string[], string[]] = [[], [], []];
+  private readonly modules = new Map<string, string[]>();
+
+  constructor(private readonly at: string) {}
+
+  done(message: string): void { this.parts[0].push(message); }
+  changed(message: string): void { this.parts[1].push(message); }
+  todo(message: string): void { this.parts[2].push(message); }
+  on(module: string, message: string): void { this.modules.set(message, [...(this.modules.get(message) ?? []), module]); }
+
+  say(warn: (message: string) => void): void {
+    const [done, changed, todo] = this.parts.map((messages) => messages.map((message) => `${this.at}: ${message}`)) as [string[], string[], string[]];
+    for (const [message, modules] of this.modules) {
+      const into = /^(?:stricter|looser):/.test(message) ? changed : todo;
+      if (modules.length < 4) into.push(...modules.map((module) => `${this.at}/${module}: ${message}`));
+      else into.push(`${this.at}: ${message}${listed(modules)}`);
+    }
+    for (const message of [...done, ...changed, ...todo]) warn(message);
+  }
+}
+
+const listed = (items: readonly string[]): string => items.map((item) => `\n  ${item}`).join("");
+
+/** Some of many names, where which ones matters less than how many. */
+const some = (names: readonly string[]): string => names.length > 5 ? `${names.slice(0, 4).join(", ")} and ${names.length - 4} more` : names.join(", ");
+
+type Quote = "'" | '"';
+
+/** The quote most strings of some modules are written in. */
+export function quoteOf(sources: Iterable<string>, otherwise: Quote = '"'): Quote {
+  let single = 0;
+  let double = 0;
+  for (const source of sources) {
+    try {
+      for (const token of tokenizer(source, { ecmaVersion: "latest", sourceType: "module" })) {
+        if (token.type.label !== "string") continue;
+        if (source[token.start] === "'") single += 1;
+        else double += 1;
+      }
+    } catch { /* a module that does not parse is reported where it is read */ }
+  }
+  return single === double ? otherwise : single > double ? "'" : '"';
+}
 
 const directoryOf = (at: string): string => at.includes("/") ? at.slice(0, at.lastIndexOf("/")) : "";
 
@@ -64,7 +117,7 @@ function worthCompiling(sources: ReadonlyMap<string, string>): boolean {
   const patterns = new Set<string>();
   const names = new Set<string>();
   for (const [module, source] of sources) {
-    if (/\b(?:locked|frozen|sealed)\b|\bexport\s*\*/.test(sourceCode(source))) return true;
+    if (/\b(?:locked|frozen|sealed)\b|\bexport\s*\*/.test(sourceCode(source)) || readsLocked(source)) return true;
     const parts = declaration(module).split("/");
     if (parts.some((part) => quoteMask(part).includes("[..."))) continue;
     for (const [index, part] of parts.entries()) {
@@ -129,7 +182,14 @@ function copyOf(root: string, espalierRoot: string, changes: readonly Change[]):
 
 /** Plans the rewrite of every module that predates `protection`. */
 export async function planProtection(plan: ProtectionPlan): Promise<void> {
-  const { root, espalierRoot, changes, report, warn } = plan;
+  const findings = new Findings(plan.espalierRoot);
+  await planWith(plan, findings);
+  findings.say(plan.warn);
+}
+
+async function planWith(plan: ProtectionPlan, findings: Findings): Promise<void> {
+  const { root, espalierRoot, changes } = plan;
+  const report = (module: string, message: string): void => findings.on(module, message);
   const directory = path.join(root, espalierRoot);
   const skip = compileIgnore(plan.skip, "skip");
   const sources = new Map<string, string>();
@@ -144,7 +204,7 @@ export async function planProtection(plan: ProtectionPlan): Promise<void> {
   const extended = loadable(plan)?.extends ?? null;
   if (extended === null && !worthCompiling(sources)) return;
   if (plan.unreviewed) {
-    warn(`${espalierRoot}: \`locked\`, \`frozen\` and \`sealed\` became \`protection\`, and names beside a pattern now follow it; reading them imports every module, so review the entries above, then run espalier migrate again`);
+    findings.todo(`\`locked\`, \`frozen\` and \`sealed\` became \`protection\`, and names beside a pattern now follow it; reading them imports every module, so review the entries above, then run espalier migrate again`);
     return;
   }
 
@@ -175,9 +235,11 @@ export async function planProtection(plan: ProtectionPlan): Promise<void> {
     const upgrade = espalier.upgrade!;
     const local = espalier.layers.length - 1;
     const outdated = config.layers.filter((_, index) => index < local && upgrade.replacedIn(index).length > 0);
-    if (outdated.length > 0) {
+    if (outdated.length > 0 && plan.dryRun) {
+      findings.done(`this preview reads ${outdated.map(shown).join(", then ")} as espalier migrate would leave ${outdated.length === 1 ? "it" : "them"}; upgrade ${outdated.length === 1 ? "it" : "them, in that order,"} before this espalier`);
+    } else if (outdated.length > 0) {
       const names = outdated.map(shown).join(", then ");
-      fail("base_not_migrated", `this espalier extends ${names}, written before \`protection\`, and what a project may say depends on its bases; upgrade ${outdated.length === 1 ? "it" : "them, in that order,"} first: install a version written for this release, or run espalier migrate --config <path> where it is developed. Then run espalier migrate here again`, {
+      fail("base_not_migrated", `this espalier extends ${names}, written before \`protection\`, and what a project may say depends on its bases; upgrade ${outdated.length === 1 ? "it" : "them, in that order,"} first: install a version written for this release, or run espalier migrate --config <path> where it is developed. Then run espalier migrate here again. \`espalier migrate --dry-run\` shows now what it would do here`, {
         bases: outdated.map((layer) => layer.configPath),
       });
     }
@@ -188,7 +250,7 @@ export async function planProtection(plan: ProtectionPlan): Promise<void> {
     for (const [index, layer] of config.layers.slice(0, local).entries()) {
       const silent = upgrade.written(index) === "unmarked" ? upgrade.exceptions.filter(({ module }) => declaredIn(module) === index).map(({ module }) => module) : [];
       if (silent.length > 0) {
-        warn(`${espalierRoot}: ${silent.join(", ")} in ${shown(layer)} follow the pattern beside them and do not say so. If that base was written before \`protection\` they were rules of their own, so run espalier migrate there first`);
+        findings.todo(`${silent.join(", ")} in ${shown(layer)} follow the pattern beside them and do not say so. If that base was written before \`protection\` they were rules of their own, so run espalier migrate there first`);
       }
     }
 
@@ -214,7 +276,7 @@ export async function planProtection(plan: ProtectionPlan): Promise<void> {
     // A project may add to what a base declares, so its names there are members plainly.
     const following = upgrade.members.filter(({ overBase }) => !overBase)
       .map(({ module }) => module.endsWith(`/${NODE_DESCRIPTION}`) ? `${directoryOf(module)}/` : declaration(module));
-    const excepted: string[] = [];
+    const excepted = new Map<string, string[]>();
     for (const { module, contract, overBase } of upgrade.exceptions) {
       const describes = module.endsWith(`/${NODE_DESCRIPTION}`);
       const pattern = describes ? `${contract}/` : declaration(contract);
@@ -232,22 +294,22 @@ export async function planProtection(plan: ProtectionPlan): Promise<void> {
         following.push(name);
       } else {
         rewriteOf(module).exception = true;
-        excepted.push(module);
+        excepted.set(pattern, [...(excepted.get(pattern) ?? []), module]);
       }
     }
-    if (written === "unmarked" && excepted.length > 0) {
-      warn(`${espalierRoot}: ${excepted.join(", ")} now ${excepted.length === 1 ? "says" : "say"} instanceOf = null, since a name beside a pattern was a rule of its own before \`protection\`; remove the line from one that should follow its pattern`);
+    if (excepted.size > 0) {
+      findings.done(`a name beside a pattern was a rule of its own before \`protection\`, and says so now with instanceOf = null. Remove the line from one that should follow its pattern:${listed([...excepted].map(([pattern, modules]) => `beside ${pattern}: ${modules.join(", ")}`))}`);
     }
     if (following.length > 0) {
-      const shownNames = following.length > 5 ? [...following.slice(0, 5), `${following.length - 5} more`] : following;
-      warn(`${espalierRoot}: ${shownNames.join(", ")} ${following.length === 1 ? "follows the pattern beside it and does not say so" : "follow the pattern beside them and do not say so"}, which is right for a member written since \`protection\`. One that was a rule of its own before it needs instanceOf = null`);
+      findings.todo(`${some(following)} ${following.length === 1 ? "follows the pattern beside it and does not say so" : "follow the pattern beside them and do not say so"}, which is right for a member written since \`protection\`. One that was a rule of its own before it needs instanceOf = null`);
     }
-    if (wanted.size === 0) return;
-
+    const dead = compareLocks(espalier, plan, findings, (index) => shown(config.layers[index]!));
+    reviewLocked(sources, espalier, beneath, findings);
     let left = false;
+    const project = quoteOf(sources.values());
     for (const [module, rewrite] of [...wanted].sort(([a], [b]) => a < b ? -1 : 1)) {
       const source = sources.get(module) ?? "";
-      const { text, problems, unfinished } = rewriteModule(source, rewrite);
+      const { text, problems, unfinished } = rewriteModule(source, rewrite, quoteOf([source], project));
       left ||= unfinished;
       for (const problem of problems) report(module, problem);
       if (text === source && sources.has(module)) continue;
@@ -258,18 +320,164 @@ export async function planProtection(plan: ProtectionPlan): Promise<void> {
       mkdirSync(path.dirname(path.join(rules, module)), { recursive: true });
       writeFileSync(path.join(rules, module), text);
     }
-    if (left) return;
+    if (extended === null && wanted.size === 0) return;
+    // An export left to a person, and a base this preview reads as upgraded,
+    // still hold the old exports.
+    const refused: Refusal[] = [];
     try {
       reimportModules();
-      await compileConfig(config);
+      await compileConfig(config, { survey: { refused }, ...(left || outdated.length > 0 ? { upgrading: { unmarked: "current" } } : {}) });
     } catch (cause) {
       if (!(cause instanceof OperationalError)) throw cause;
-      warn(`${espalierRoot}: the espalier does not compile yet: ${cause.message}`);
+      if (!left) findings.todo(`the espalier does not compile yet: ${cause.message}`);
+    }
+    const locks = new Map<string, string[]>();
+    for (const { module, message, lock } of refused) {
+      if (lock === undefined) { findings.todo(`lint and build refuse this espalier: ${message}`); continue; }
+      const key = `${lock.by} in ${lock.layer}`;
+      locks.set(key, [...(locks.get(key) ?? []), module]);
+    }
+    for (const [lock, modules] of locks) {
+      const opened = dead.filter((at) => at === "" || modules.some((module) => module.startsWith(`${at}/`))).map((at) => directoryModule(at));
+      findings.todo(`lint and build refuse these, which are rules of their own where ${lock} locks. ${opened.length === 0 ? "They belong in that base, or the base opens the place" : `That base opens the place with protection = "open" in its own ${some(opened)}`}; until then, remove them or extend a base that does not lock it:${listed(modules)}`);
     }
   } finally {
     copy.dispose();
     reimportModules();
   }
+}
+
+/**
+ * Says where a lock covers something else than it did, which no one module
+ * shows: a base's lock no longer speaks for what the project writes, each
+ * layer's lock holds whatever a layer beneath opened, and a member answers to
+ * its pattern before the directory it stands in. Returns the directories a
+ * base opened to no effect.
+ */
+function compareLocks(espalier: Espalier, plan: ProtectionPlan, findings: Findings, shown: (layer: number) => string): string[] {
+  const { layers, modules } = espalier;
+  const upgrade = espalier.upgrade!;
+  const local = layers.length - 1;
+  const speakersOf = (module: string): readonly string[] => modules.get(module)?.speakers ?? directorySpeakers(espalier, directoryOf(module));
+  const own = (module: string, layer = local) => settle([layers[layer]!], speakersOf(module));
+  const was = (module: string) => upgrade.wasLocked(layers, module);
+  const directories = [...new Set(["", ...layers.flatMap((layer) => [...layer.directories])])].sort();
+  const topmost = (places: readonly string[]): string[] => places.filter((at) => !places.some((above) => above !== at && (above === "" || at.startsWith(`${above}/`))));
+  /** The directories of `modules` that `holds` for as a whole, and the modules in none. */
+  const places = (found: readonly string[], holds: (module: string) => boolean): string[] => {
+    const whole = topmost(directories.filter((at) => at !== "" && layers[local]!.directories.has(at) && holds(directoryModule(at))));
+    const within = (module: string): string | undefined => whole.find((at) => module.startsWith(`${at}/`));
+    return [...new Set(found.map((module) => { const at = within(module); return at === undefined ? module : `${at}/`; }))].sort();
+  };
+  /** Whether a statement is the module's own or stands on the path above it, where the old order looked too. */
+  const onPath = (module: string, by: string): boolean => by === module || (by.endsWith(NODE_DESCRIPTION) && (by === NODE_DESCRIPTION || module.startsWith(`${directoryOf(by)}/`)));
+
+  // Members, by the pattern whose setting reaches them now.
+  const reached = (locked: boolean) => (module: string): boolean => {
+    const now = own(module);
+    const before = was(module);
+    if (now.by === null || onPath(module, now.by) || (now.protection !== "open") !== locked) return false;
+    return locked ? !before.locked : before.locked && before.layer === local;
+  };
+  const translated = new Set(upgrade.translations.filter(({ layer, effects }) => layer === local && effects.length > 0).map(({ module }) => module));
+  for (const locked of [true, false]) {
+    const byPattern = new Map<string, string[]>();
+    for (const module of [...layers[local]!.modules].sort()) {
+      if (translated.has(module) || !reached(locked)(module)) continue;
+      const { by } = own(module);
+      byPattern.set(by!, [...(byPattern.get(by!) ?? []), module]);
+    }
+    for (const [by, found] of byPattern) {
+      const names = some(places(found, (module) => reached(locked)(module) && own(module).by === by));
+      findings.changed(locked
+        ? `stricter: ${names} ${found.length === 1 ? "was" : "were"} free to change and now ${found.length === 1 ? "asks" : "ask"} approval, since a member answers to its pattern first and ${by} says "${own(found[0]!).protection}". To leave one open, say protection = "open" in its own module`
+        : `looser: ${names} asked approval and no longer ${found.length === 1 ? "does" : "do"}, since a member answers to its pattern first and ${by} says "open". To lock one, say protection = "locked" in its own module`);
+    }
+  }
+  if (local === 0) return [];
+
+  // What a base opened, and a layer above it locks.
+  const dead: string[] = [];
+  const closed = new Map<string, { opened: string[]; layer: number; by: number }>();
+  for (const module of [...modules.keys()].sort()) {
+    const before = was(module);
+    if (before.by !== module || before.locked || before.layer === local) continue;
+    for (let by = local; by > before.layer; by -= 1) {
+      if (own(module, by).protection === "open") continue;
+      const key = `${before.layer} ${by}`;
+      const found = closed.get(key) ?? { opened: [], layer: before.layer, by };
+      closed.set(key, found);
+      found.opened.push(module);
+      if (by < local && module.endsWith(NODE_DESCRIPTION)) dead.push(directoryOf(module));
+      break;
+    }
+  }
+  for (const { opened, layer, by } of plan.mapped ? [] : closed.values()) {
+    const names = opened.join(", ");
+    findings.todo(by === local
+      ? `${names} in ${shown(layer)} ${opened.length === 1 ? "opens a place" : "open places"} that a lock here covers now, since each layer's setting holds by itself. To keep ${opened.length === 1 ? "it" : "them"} open here and for projects that extend this, say protection = "open" in the same ${opened.length === 1 ? "module" : "modules"} here`
+      : `${names} in ${shown(layer)} no longer ${opened.length === 1 ? "opens a place" : "open places"} for this project, since ${shown(by)} locks above ${opened.length === 1 ? "it" : "them"} and each layer's setting holds by itself. To open ${opened.length === 1 ? "it" : "them"}, ${shown(by)} says protection = "open" in the same ${opened.length === 1 ? "module" : "modules"}`);
+  }
+
+  // What only a base's lock covered here.
+  const covered = (module: string): boolean => { const before = was(module); return before.locked && before.layer < local && own(module).protection === "open"; };
+  if (plan.mapped) return dead;
+  const lost = topmost(directories.filter((at) => covered(directoryModule(at))));
+  const alone = [...layers[local]!.modules].filter((module) => covered(module) && !lost.some((at) => at === "" || module.startsWith(`${at}/`))).sort();
+  if (lost.length === 0 && alone.length === 0) return dead;
+  const why = "a base's lock asked approval for what this project adds and for its notes on the base's rules, and now speaks for the base alone";
+  if (lost[0] === "") {
+    // A place a base locks now cannot be opened here, whatever opened it before.
+    const free = (at: string): boolean => settle(layers.slice(0, local), speakersOf(directoryModule(at))).protection === "open";
+    const open = topmost(directories.filter((at) => at !== "" && !was(directoryModule(at)).locked && own(directoryModule(at)).by === null && free(at)));
+    findings.todo(`${why}. To keep asking for approval, add this to ${plan.espalierRoot}/${NODE_DESCRIPTION}:\n  export const protection = "locked";${open.length === 0 ? "" : `\nThat covers ${some(open.map((at) => `${at}/`))} too, which stood open. Adding members there is free either way; to keep changing the rules and notes that are there free as well, say protection = "open" in ${open.map((at) => `${plan.espalierRoot}/${directoryModule(at)}`).join(", ")}`}`);
+  } else {
+    findings.todo(`${why}. To keep asking for approval, add protection = "locked" to:${listed([...lost.map(directoryModule), ...alone].map((module) => `${plan.espalierRoot}/${module}`))}`);
+  }
+  return dead;
+}
+
+/**
+ * Names the modules whose computed guidance reads `locked` from its context:
+ * those that read it while they were compiled, however it is spelled, and
+ * those whose source reads a property of that name on a path not taken.
+ */
+function reviewLocked(sources: ReadonlyMap<string, string>, { upgrade }: Espalier, beneath: readonly { modules: ReadonlySet<string> }[], findings: Findings): void {
+  const reading = [...sources].filter(([module, source]) => readsLocked(source)
+    || (upgrade!.lockedReads.has(module) && !beneath.some((layer) => layer.modules.has(module)))).map(([module]) => module).sort();
+  if (reading.length > 0) {
+    findings.todo(`computed guidance here reads \`locked\`, which its context no longer has, and lint and build stop when it does. Read \`protection\` instead, which is "open", "locked" or "frozen"; \`protection !== "open"\` is what \`locked\` was:${listed(reading)}`);
+  }
+}
+
+/** Whether a module computes its prose and reads a property named `locked` outside its `lint`. */
+function readsLocked(source: string): boolean {
+  let program: { body: Node[] };
+  try { program = parse(source, { ecmaVersion: "latest", sourceType: "module" }) as unknown as { body: Node[] }; } catch { return false; }
+  const keyed = (node: Node, key: string): boolean => {
+    const name = node[key] as Node;
+    return name.type === "Literal" ? name["value"] === "locked" : node["computed"] !== true && name.type === "Identifier" && name["name"] === "locked";
+  };
+  let computes = false;
+  let reads = false;
+  const visit = (value: unknown): void => {
+    if (Array.isArray(value)) { value.forEach(visit); return; }
+    if (value === null || typeof value !== "object") return;
+    const node = value as Node;
+    const name = node.type === "VariableDeclarator" || node.type === "FunctionDeclaration" ? (node["id"] as Node | null)?.["name"]
+      : node.type === "Property" && node["computed"] !== true ? specifierName(node["key"] as Node) : undefined;
+    if (name === "lint") return;
+    if (name === "guidance" || name === "description") {
+      const init = node.type === "VariableDeclarator" ? node["init"] as Node | null : node.type === "Property" ? node["value"] as Node : node;
+      computes ||= init !== null && init.type !== "Literal" && init.type !== "TemplateLiteral";
+    }
+    if (node.type === "ExportSpecifier" && ["guidance", "description"].includes(specifierName(node["exported"] as Node))) computes = true;
+    if (node.type === "MemberExpression" && keyed(node, "property")) reads = true;
+    if (node.type === "ObjectPattern") reads ||= (node["properties"] as Node[]).some((property) => property.type === "Property" && keyed(property, "key"));
+    Object.values(node).forEach(visit);
+  };
+  visit(program.body);
+  return computes && reads;
 }
 
 /** What a translation changes, or leaves to a person, and what to do about it. */
@@ -309,8 +517,9 @@ interface Rewrite {
  * Everything else keeps its bytes: comments stay where they are, and a
  * declaration is rewritten in place where one can be.
  */
-export function rewriteModule(source: string, { translation, exception }: Rewrite): { text: string; problems: string[]; unfinished: boolean } {
+export function rewriteModule(source: string, { translation, exception }: Rewrite, quote: Quote = quoteOf([source])): { text: string; problems: string[]; unfinished: boolean } {
   const problems: string[] = [];
+  const quoted = (value: string): string => `${quote}${value}${quote}`;
   const eol = source.includes("\r\n") ? "\r\n" : "\n";
   const comments: { start: number; end: number }[] = [];
   const program = parse(source, { ecmaVersion: "latest", sourceType: "module", onComment: (_block, _text, start, end) => { comments.push({ start, end }); } }) as unknown as { body: Node[] };
@@ -349,7 +558,7 @@ export function rewriteModule(source: string, { translation, exception }: Rewrit
     /** The new export where a statement stood, or nothing there once it is written. */
     const inPlaceOf = (statement: Node): { start: number; end: number; text: string } => {
       if (pending === null) return wholeStatement(source, statement);
-      const text = exporting("protection", JSON.stringify(pending));
+      const text = exporting("protection", quoted(pending));
       pending = null;
       return { start: statement.start, end: statement.end, text };
     };
@@ -388,7 +597,7 @@ export function rewriteModule(source: string, { translation, exception }: Rewrit
         }
         const carried = stated !== null && pending !== null ? taken[0]! : null;
         if (carried !== null) {
-          edits.push({ start: carried.start, end: carried.end, text: `protection = ${JSON.stringify(pending)}` });
+          edits.push({ start: carried.start, end: carried.end, text: `protection = ${quoted(pending!)}` });
           pending = null;
         }
         const gone = taken.filter((declarator) => declarator !== carried);
@@ -414,7 +623,7 @@ export function rewriteModule(source: string, { translation, exception }: Rewrit
       leave(`decide: \`${starred.join("` and `")}\` comes through \`export *\` from another module; remove it there`);
     }
     if (pending !== null) {
-      const line = exporting("protection", JSON.stringify(pending));
+      const line = exporting("protection", quoted(pending));
       if (after !== null) edits.push({ start: after, end: after, text: `${eol}${line}` });
       else edits.push({ start: source.length, end: source.length, text: `${source === "" || source.endsWith("\n") ? "" : eol}${line}${eol}` });
     }
@@ -446,13 +655,14 @@ function exportsName(body: readonly Node[], name: string): boolean {
     : topLevelNames([statement["declaration"]] as never).has(name)));
 }
 
-/** How often a module names a variable, its declaration included. */
+/** How often a module names a variable, its declaration included; a function with a parameter of that name has its own. */
 function mentions(body: readonly Node[], name: string): number {
   let count = 0;
   const visit = (value: unknown, key: string, parent: Node | null): void => {
     if (Array.isArray(value)) { for (const entry of value) visit(entry, key, parent); return; }
     if (value === null || typeof value !== "object" || typeof (value as Node).type !== "string") return;
     const node = value as Node;
+    if (Array.isArray(node["params"]) && topLevelNames([{ type: "VariableDeclaration", declarations: (node["params"] as Node[]).map((id) => ({ type: "VariableDeclarator", id })) }] as never).has(name)) return;
     if (node.type === "Identifier") {
       const label = (key === "property" && parent!.type === "MemberExpression" || key === "key" && parent!["shorthand"] !== true) && parent!["computed"] !== true;
       if (node["name"] === name && !label && !(key === "exported")) count += 1;

@@ -322,7 +322,7 @@ When the root `.gitignore` is named, Espalier discovers nested `.gitignore` file
 
 Matching is implemented inside Espalier; no Git executable, index, global excludes, or repository metadata is consulted. Character classes, escapes, negation, anchoring, and directory rules follow gitignore syntax. Matching is deliberately case-sensitive on every platform because Git's `core.ignoreCase` is machine configuration, not repository input.
 
-**A file named here must exist.** A missing one is `ignore_file_missing` and the run stops. The alternative — contributing nothing and carrying on — turns a typo or a deleted file into a repository that governs everything and reports thousands of paths, with the cause several steps removed from the symptom. A configuration that names a file is a configuration that depends on it.
+**A file named here must exist.** A missing one is `ignore_file_missing` and the run stops. The alternative — contributing nothing and carrying on — turns a typo or a deleted file into a repository that governs everything and reports thousands of paths, with the cause several steps removed from the symptom. A configuration that names a file is a configuration that depends on it. A base may name a file that only the projects extending it have: they inherit the list and read their own. The base itself is then checked [by its rules alone](LOCKS.MD#a-change-to-a-base).
 
 That is also why the key does not default to `.gitignore`. A default that must exist is a default that breaks every repository without one, and a repository without a `.gitignore` is unusual rather than wrong. `init` decides, once, and writes down what it decided; the config never assumes.
 

@@ -189,6 +189,17 @@ export interface Overlay extends Added {
   added: readonly string[];
   /** What a layer beneath sets in a directory, or for a rule in it, when it is not open. */
   setting: (at: string, file?: string) => (Setting & { layer: string }) | null;
+  /** Takes each refusal, so all are found; without it the first one fails. */
+  refuse?: (refusal: Refusal) => void;
+}
+
+/** A module an overlay may not have, and why. */
+export interface Refusal {
+  module: string;
+  code: string;
+  message: string;
+  /** The base's lock that refuses it, and the layer that has it; without one, a base's rule does. */
+  lock?: { by: string; layer: string };
 }
 
 /**
@@ -197,7 +208,7 @@ export interface Overlay extends Added {
  * and where they lock, any rule of its own. A base cannot give approval, so
  * what would need it does not compile. docs/LOCKS.MD "With `extends`".
  */
-export function checkOverlay({ base, added, docs, exported, setting }: Overlay): void {
+export function checkOverlay({ base, added, docs, exported, setting, refuse }: Overlay): void {
   const classify = classifier(base, { docs, exported });
   const excepted = [...exported].filter(([module, reference]) => reference === null && !added.includes(module)).map(([module]) => module);
   const described = [...docs].filter(([at, doc]) => doc.exception === true && base.nodes.has(at)).map(([at, doc]) => join(at, doc.source ?? NODE_DESCRIPTION));
@@ -207,14 +218,15 @@ export function checkOverlay({ base, added, docs, exported, setting }: Overlay):
     const directory = parentOf(module);
     const by = setting(directory, module.slice(0, -".mjs".length));
     if (by !== null) {
-      fail(
-        "locked_base_directory",
-        `${module}: ${addition.reason}, and ${by.by} in ${by.layer} locks this directory. Under a base's lock an overlay adds guidance and checks to the base's modules and declares members of its patterns; a new path, pattern or constraint belongs in the base, or in a layer of your own on a base that is not locked`,
-        { lockedBy: by.by, layer: by.layer },
-      );
+      const message = `${module}: ${addition.reason}, and ${by.by} in ${by.layer} locks this directory. Under a base's lock an overlay adds guidance and checks to the base's modules and declares members of its patterns; a new path, pattern or constraint belongs in the base, or in a layer of your own on a base that is not locked`;
+      if (refuse === undefined) fail("locked_base_directory", message, { lockedBy: by.by, layer: by.layer });
+      refuse({ module, code: "locked_base_directory", message, lock: { by: by.by!, layer: by.layer } });
+      continue;
     }
     if (addition.kind === "against") {
-      fail("layer_weakens_base", `${module}: ${addition.reason} in a base layer, and a base's rule is never replaced; remove it, or change the base`);
+      const message = `${module}: ${addition.reason} in a base layer, and a base's rule is never replaced; remove it, or change the base`;
+      if (refuse === undefined) fail("layer_weakens_base", message);
+      refuse({ module, code: "layer_weakens_base", message });
     }
   }
 }

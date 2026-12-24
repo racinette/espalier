@@ -60,6 +60,8 @@ export interface Repository {
    * origin, `"child"`, `"worktree"`, or `"espalier"` for tool machinery.
    */
   ungoverned(filePath: string, asDirectory?: boolean): string | null;
+  /** The missing ignore files for which the project's files were left unread. */
+  unread: string[];
 }
 
 interface ReferenceRule {
@@ -230,6 +232,10 @@ export function readIgnoreFile(root: string, entry: string): string[] {
   }
 }
 
+/** The `ignoreFiles` entries that are not there: a base names those of the projects that extend it. */
+export const missingIgnoreFiles = ({ root, ignoreFiles }: Pick<Config, "root" | "ignoreFiles">): string[] =>
+  ignoreFiles.filter((entry) => !existsSync(path.join(root, entry)));
+
 /** A per-directory `.espalierignore`, discovered only after its directory opens. */
 function readNestedIgnoreFile(root: string, entry: string): string[] {
   try {
@@ -255,6 +261,11 @@ function walkRules(config: Config): {
   loadIgnore: IgnoreLoader;
   loadVisibility: VisibilityLoader;
 } {
+  const missing = missingIgnoreFiles(config)[0];
+  if (missing !== undefined) {
+    const at = path.relative(config.root, config.configPath).split(path.sep).join("/");
+    fail("ignore_file_missing", `ignoreFiles names "${missing}", which is not here. In a base, whose projects have it, nothing is built, and a change to its rules is checked with \`espalier lint --base <revision> ${config.espalierRoot} ${at}\``, { path: missing });
+  }
   const visibilityRules = config.ignoreFiles.map((entry) =>
     compileVisibility(readIgnoreFile(config.root, entry), entry),
   );
@@ -379,17 +390,24 @@ export async function compileConfig(config: Config, options: CompileOptions = {}
   finally { session.close(); }
 }
 
-export async function openConfig(config: Config, options: CompileOptions = {}): Promise<Repository> {
+/**
+ * Opens a project. With `rulesOnly`, only the espalier itself is asked about,
+ * and where an ignore file is missing the project's files are left unread
+ * rather than taken without it: a base has rules and no such project.
+ * docs/LOCKS.MD "A change to a base".
+ */
+export async function openConfig(config: Config, options: CompileOptions = {}, rulesOnly = false): Promise<Repository> {
   const espalier = await compileConfig(config, options);
 
-  const { visibilityRules, ignoreRules, loadIgnore, loadVisibility } = walkRules(config);
+  const unread = rulesOnly ? missingIgnoreFiles(config) : [];
+  const { visibilityRules, ignoreRules, loadIgnore, loadVisibility } = walkRules(unread.length === 0 ? config : { ...config, ignoreFiles: [] });
 
   const espalierPrefix = `${config.espalierRoot}/`;
   const configRelative = path.relative(config.root, config.configPath).split(path.sep).join("/");
 
   const observedIgnoreRules = new Set<IgnoreRule>();
   const worktrees = new Set<string>();
-  const candidates = collectCandidates(
+  const candidates = unread.length > 0 ? [] : collectCandidates(
     config.root,
     ignoreRules,
     config.espalierRoot,
@@ -461,7 +479,7 @@ export async function openConfig(config: Config, options: CompileOptions = {}): 
   for (const candidate of candidates) {
     if (ungoverned(candidate) === null) visible.push(candidate);
   }
-  validateReferenceImplementations(config.root, espalier, new Set(visible), ungoverned);
+  if (unread.length === 0) validateReferenceImplementations(config.root, espalier, new Set(visible), ungoverned);
 
   // A rule for espalier's own machinery declares a path no run governs, so it
   // could never be checked: required, it would always be missing; optional,
@@ -507,6 +525,7 @@ export async function openConfig(config: Config, options: CompileOptions = {}): 
     children,
     resolve: lookup,
     ungoverned,
+    unread,
   };
 }
 

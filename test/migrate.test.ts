@@ -108,9 +108,6 @@ test("migrate rewrites an old config and is then loadable", () => {
       assert.match(written, new RegExp(`^ {2}- ${name}$`, "m"));
     }
 
-    const contract = readFileSync(path.join(root, "espalier", "AGENTS.MD"), "utf8");
-    assert.equal(contract, GUIDE);
-
     const lint = run(root, ["lint", "--format", "jsonl"]);
     assert.equal(lint.status, 0, lint.stdout + lint.stderr);
   });
@@ -292,10 +289,6 @@ test("migrate visits a child config", () => {
       readFileSync(path.join(root, "packages", "web", "espalier.config.yaml"), "utf8").includes("skip:"),
       true,
     );
-    assert.equal(
-      readFileSync(path.join(root, "packages", "web", "espalier", "AGENTS.MD"), "utf8"),
-      GUIDE,
-    );
   });
 });
 
@@ -322,7 +315,7 @@ test("a current config is skipped", () => {
   });
 });
 
-test("migrate vendors a missing root AGENTS.MD when skip covers it", () => {
+test("migrate leaves a missing guide to the first build", () => {
   scratch((root) => {
     writeFileSync(
       path.join(root, "espalier.config.yaml"),
@@ -330,8 +323,9 @@ test("migrate vendors a missing root AGENTS.MD when skip covers it", () => {
     );
     const migrated = run(root, ["migrate", "--format", "jsonl"]);
     assert.equal(migrated.status, 0, migrated.stdout + migrated.stderr);
-    assert.match(migrated.stdout, /espalier\/AGENTS\.MD/);
-    assert.equal(readFileSync(path.join(root, "espalier", "AGENTS.MD"), "utf8"), GUIDE);
+    assert.equal(existsSync(path.join(root, "espalier", "AGENTS.MD")), false);
+    assert.equal(run(root, ["build"]).status, 0);
+    assert.equal(existsSync(path.join(root, "espalier", "AGENTS.MD")), true);
   });
 });
 
