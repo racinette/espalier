@@ -19,9 +19,9 @@ type Files = Record<string, string | null>;
 
 const NOTE = 'export const description = "x";\n';
 const NULL = "export const instanceOf = null;\n";
-// The commit itself stands for the main branch, so a member is old once it is committed.
-const MAIN = "lint:\n  main: HEAD\n";
-const CONFIG = `ignoreFiles: []\nskip: [AGENTS.MD]\n${MAIN}`;
+// The commit itself is the release, so a file is released once it is committed.
+const RELEASED = "lint:\n  released: HEAD\n";
+const CONFIG = `ignoreFiles: []\nskip: [AGENTS.MD]\n${RELEASED}`;
 
 class Project {
   constructor(readonly root: string) {}
@@ -76,7 +76,11 @@ async function project(files: Files, body: (project: Project) => Promise<void> |
 }
 
 const old = (...exports: string[]): string => exports.map((entry) => `export const ${entry};\n`).join("");
-const GROWS = "export const appendOnly = true;\n";
+const holds = (args: string, passes: string, files: string, message: string): string =>
+  `export function beforeRelease({ ${args} }) {\n${passes}  emit({ code: "released_${files}_changed", message: "${message}" });\n}\n`;
+/** What `migrate` writes for a frozen pattern, and for one that was sealed too. */
+const GROWS = holds("change, emit", '  if (change === "added") return;\n', "file", "This file is released. Add a new one instead.");
+const FINISHED = holds("emit", "", "files", "What is released here is finished: no file joins, changes or leaves.");
 const now = (protection: Protection): string => `export const protection = "${protection}";\n`;
 
 // --- Reading a revision ---------------------------------------------------
@@ -94,7 +98,7 @@ test("a revision with the old exports is read by the table, so an upgrade is che
     const upgrade = ["ESPALIER.mjs: locked_module_changed", "src/index.ts.mjs: locked_module_changed"];
     assert.deepEqual(await at.against(), upgrade);
     at.write({ "db/01.sql": "changed", "db/02.sql": "changed", "db/03.sql": "3" });
-    assert.deepEqual(await at.against(), [...upgrade, "db/01.sql: append_only_changed", "db/02.sql: append_only_changed"].sort());
+    assert.deepEqual(await at.against(), [...upgrade, "db/01.sql: released_file_changed", "db/02.sql: released_file_changed"].sort());
     at.commit();
     at.write({ "src/a.ts.mjs": NOTE, "src/a.ts": "" });
     assert.deepEqual(await at.against(), []);
@@ -108,7 +112,7 @@ test("a name that followed no pattern at the revision is read as the exception i
   }, async (at) => {
     at.commit();
     at.write({ "src/[name].ts.mjs": GROWS, "app/[segment]+/page.tsx.mjs": NOTE, "src/index.ts.mjs": NULL, "app/api/ESPALIER.mjs": NULL, "src/index.ts": "2", "app/api/route.ts": "2", "src/a.ts": "2" });
-    assert.deepEqual(await at.against(), ["src/a.ts: append_only_changed"]);
+    assert.deepEqual(await at.against(), ["src/a.ts: released_file_changed"]);
   });
 });
 
@@ -122,21 +126,19 @@ test("a revision that shows no age is read as it compiles", async () => {
   });
 });
 
-test("a seal is read as a freeze on a directory, and as append-only on a pattern and a grouping", async () => {
+test("a seal is read as a freeze on a directory, and on a pattern as nothing", async () => {
   await project({
     "lang/ESPALIER.mjs": old("sealed = true"), "lang/[name].json.mjs": NOTE, "lang/en.json": "1",
-    "step/[n=0]_[name].sql.mjs": `${NOTE}export const groups = { step: { by: ["n"], sealed: true } };\n`, "step/1_a.sql": "1",
     "docs/[name].md.mjs": old("sealed = true", "frozen = true"), "docs/a.md": "1",
   }, async (at) => {
     at.commit();
     at.write({
-      "lang/ESPALIER.mjs": now("frozen"), "step/[n=0]_[name].sql.mjs": NOTE, "docs/[name].md.mjs": GROWS,
-      "lang/en.json": "2", "lang/de.json": "", "step/1_b.sql": "", "step/2_b.sql": "", "docs/a.md": "2", "docs/b.md": "",
+      "lang/ESPALIER.mjs": now("frozen"), "docs/[name].md.mjs": FINISHED,
+      "lang/en.json": "2", "lang/de.json": "", "docs/a.md": "2", "docs/b.md": "",
     });
     assert.deepEqual(await at.against(), [
-      "docs/a.md: append_only_changed",
+      "docs/a.md: released_files_changed", "docs/b.md: released_files_changed",
       "lang/ESPALIER.mjs: locked_module_changed", "lang/de.json: frozen_file_changed added", "lang/en.json: frozen_file_changed",
-      "step/1_b.sql: append_only_changed added",
     ]);
   });
 });
@@ -144,7 +146,7 @@ test("a seal is read as a freeze on a directory, and as append-only on a pattern
 const PACKAGE: Files = {
   "node_modules/fw/package.json": JSON.stringify({ name: "fw", type: "module", exports: { "./espalier": "./espalier.config.yaml" } }),
   "node_modules/fw/espalier.config.yaml": CONFIG, ".gitignore": "node_modules\n",
-  "espalier.config.yaml": `extends: fw/espalier\nignoreFiles: [.gitignore]\nskip: [AGENTS.MD]\n${MAIN}`,
+  "espalier.config.yaml": `extends: fw/espalier\nignoreFiles: [.gitignore]\nskip: [AGENTS.MD]\n${RELEASED}`,
 };
 /** A base's modules, installed as a package. */
 const base = (modules: Record<string, string>): Files => Object.fromEntries(Object.entries(modules).map(([module, text]) => [`:node_modules/fw/espalier/${module}`, text]));
@@ -168,7 +170,7 @@ test("each layer is read as it was written, so the project and its installed bas
     const upgrade = ["ESPALIER.mjs: locked_module_changed", "db/01.sql.mjs: locked_module_changed"];
     assert.deepEqual(await at.against(), upgrade);
     at.write({ "db/01.sql": "changed", "db/02.sql": "changed" });
-    assert.deepEqual(await at.against(), [...upgrade, "db/01.sql: append_only_changed", "db/02.sql: append_only_changed"].sort());
+    assert.deepEqual(await at.against(), [...upgrade, "db/01.sql: released_file_changed", "db/02.sql: released_file_changed"].sort());
     at.commit();
     // A new project at the revision, over an old base installed by mistake.
     at.write(before);
@@ -195,8 +197,8 @@ test("migrate rewrites every setting, and what depends on the whole espalier as 
     const real = at.run("migrate", "--format", "jsonl").output;
     assert.equal(dry.split("\n").filter((line) => !line.includes("Dry run")).join("\n"), real);
     const said = real.split("\n").filter((line) => line.includes('"kind":"warning"')).map((line) => (JSON.parse(line) as { message: string }).message);
-    assert.deepEqual(said.slice(1).map((message) => message.slice(0, message.indexOf(":", 10))), ["espalier/db/02.sql.mjs", "espalier/src/open.ts.mjs"]);
-    for (const message of said.slice(1)) assert.match(message, /: stricter: `frozen = false` let this member change.*`appendOnly` holds every member alike/);
+    assert.deepEqual(said.slice(1).map((message) => message.slice(0, message.indexOf(":", 10))), ["espalier: looser", "espalier/db/02.sql.mjs", "espalier/src/open.ts.mjs"]);
+    for (const message of said.slice(2)) assert.match(message, /: stricter: `frozen = false` let this member change.*`beforeRelease` checks every member alike/);
     assert.match(said[0]!, /says so now with instanceOf = null.*:\n {2}beside src\/features\/\[feature\]\/: src\/features\/shared\/ESPALIER\.mjs\n {2}beside src\/\[name\]\.ts: src\/index\.ts\.mjs$/s);
     assert.deepEqual(at.modules(), {
       "ESPALIER.mjs": now("locked"),
@@ -232,13 +234,13 @@ test("migrate reports what becomes stricter, what becomes looser and what a pers
     assert.match(about("docs/ESPALIER.mjs"), /stricter: this directory was frozen and not sealed.*"frozen" admits none/);
     assert.match(about("docs/notes/ESPALIER.mjs"), /stricter: `locked = false` under a freeze/);
     assert.match(about("lang/ESPALIER.mjs"), /decide: `sealed` is left as it is/);
-    assert.match(about("db/[n=0]_[name].sql.mjs"), /looser: this pattern was sealed/);
+    assert.match(said.join("\n"), /^espalier: looser: files that were frozen or sealed by a pattern are checked by a `beforeRelease` now/m);
     assert.match(about("seed/[n=0]_[name].sql.mjs"), /decide: `sealed` in groups\.step is left as it is/);
     assert.equal(said.length, 5, said.join("\n"));
     assert.equal(at.read("docs/ESPALIER.mjs"), now("frozen"));
     assert.equal(at.read("docs/notes/ESPALIER.mjs"), "");
     assert.equal(at.read("lang/ESPALIER.mjs"), old("sealed = true") + now("locked"));
-    assert.equal(at.read("db/[n=0]_[name].sql.mjs"), `${GROWS}export const groups = { step: { by: ["n"] } };\n`);
+    assert.equal(at.read("db/[n=0]_[name].sql.mjs"), `${FINISHED}export const groups = { step: { by: ["n"] } };\n`);
     // What is left keeps lint refusing, and a second run asks for it again.
     assert.match(at.run("lint").output, /`sealed` is replaced by `protection`|sealed is replaced by `protection`/);
     assert.deepEqual(at.migrate(), said.filter((message) => message.includes("decide:")));
@@ -449,7 +451,7 @@ test("the advice to lock a project again can be followed as it is written, which
 
 test("migrate names what a base held for the project, and the thaws that open nothing now", async () => {
   await project({
-    ...PACKAGE, "espalier.config.yaml": PACKAGE["espalier.config.yaml"]!.replace(MAIN, ""),
+    ...PACKAGE, "espalier.config.yaml": PACKAGE["espalier.config.yaml"]!.replace(RELEASED, ""),
     ...base({ "ESPALIER.mjs": now("frozen"), "tsconfig.json.mjs": NOTE, "ci/ESPALIER.mjs": now("frozen"), "ci/run.sh.mjs": NOTE, "compose.yaml.mjs": now("frozen") + "export const optional = true;\n", "gone/ESPALIER.mjs": now("frozen"), "gone/[name].md.mjs": NOTE, "db/[n=00].sql.mjs": GROWS, "docs/ESPALIER.mjs": now("open"), "docs/a.md.mjs": NOTE }),
     "docs/a.md.mjs": old("locked = false"), "tsconfig.json": "{}", "ci/run.sh": "", "docs/a.md": "",
   }, (at) => {
@@ -457,18 +459,15 @@ test("migrate names what a base held for the project, and the thaws that open no
     const said = at.migrate();
     assert.match(said.find((message) => message.includes("a base froze"))!, /a base froze \.\/, ci\/ in this project.*protection = "frozen" to its module here:\n {2}espalier\/ESPALIER\.mjs\n {2}espalier\/ci\/ESPALIER\.mjs$/s);
     assert.match(said.find((message) => message.startsWith("espalier/docs/a.md.mjs"))!, /"open" does nothing here now/);
-    const main = (messages: string[]): string => messages.find((message) => message.includes("lint.main"))!;
-    assert.match(main(said), /No remote here says which.*\n {4}main: <revision>\nCI needs/s);
-    assert.doesNotMatch(readFileSync(path.join(at.root, "espalier.config.yaml"), "utf8"), /main/, "a branch is named and not written");
+    const release = (messages: string[]): string => messages.find((message) => message.includes("compares with the last release"))!;
+    assert.match(release(said), /Name the form of the tags releases get.*\n {4}released: <tag pattern or branch>\n.*CI needs/s);
+    assert.doesNotMatch(readFileSync(path.join(at.root, "espalier.config.yaml"), "utf8"), /released/, "a release is named and not written");
     const git = (...args: string[]) => assert.equal(spawnSync("git", ["-C", at.root, ...args]).status, 0);
-    git("update-ref", "refs/remotes/origin/master", "HEAD");
-    assert.match(main(at.migrate()), /The default branch of origin here is origin\/master;.*\n {4}main: origin\/master\n/s);
-    git("update-ref", "refs/remotes/origin/trunk", "HEAD");
-    git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk");
-    assert.match(main(at.migrate()), /main: origin\/trunk\n/);
+    git("tag", "app@1.2.0");
+    assert.match(release(at.migrate()), /The tags here look like app@\*; if they mark releases, add:\n {2}lint:\n {4}released: app@\*\n/);
     // Until it is named, only the comparison stops.
     assert.equal(at.run("lint").status, 0, at.run("lint").output);
-    assert.match(at.run("lint", "--base", "HEAD").output, /main_unavailable/);
+    assert.match(at.run("lint", "--base", "HEAD").output, /released_unavailable/);
   });
 });
 
@@ -658,7 +657,7 @@ test("migrate writes nothing where an older espalier would check the result, in 
 
 /** Rewrites one module that says `frozen` and perhaps more, as a compile that found them would. */
 function rewritten(source: string, replaced: { locked?: boolean; frozen?: boolean; sealed?: boolean }, protection: Protection | null, exception = false): { text: string; problems: string[] } {
-  const { text, problems } = rewriteModule(source, { translation: { module: "x.mjs", layer: 0, replaced: { ...replaced, groupings: [] }, protection, appendOnly: false, effects: [] }, exception });
+  const { text, problems } = rewriteModule(source, { translation: { module: "x.mjs", layer: 0, replaced: { ...replaced, groupings: [] }, protection, held: null, effects: [] }, exception });
   return { text, problems };
 }
 
@@ -703,4 +702,89 @@ test("instanceOf = null goes beside the module's own exports", () => {
     "a file that ends without a line": ['import "a";', `import "a";\n${NULL}`],
   };
   for (const [what, [source, expected]] of Object.entries(cases)) assert.equal(rewriteModule(source, { exception: true }).text, expected, what);
+});
+
+// --- Files that a pattern held --------------------------------------------
+
+test("a directory that a pattern froze or sealed is held by a constraint, which lets a new one fill up", async () => {
+  await project({
+    "out/v[n=0+]/ESPALIER.mjs": old("frozen = true", "sealed = true"), "out/v[n=0+]/[name].md.mjs": "export const description = 'x';\n", "out/v[n=0+]/deep/a.md.mjs": NOTE,
+    "sets/[set]/ESPALIER.mjs": old("sealed = true"), "sets/[set]/[name].md.mjs": NOTE,
+    "logs/[path]/ESPALIER.mjs": old("frozen = true", "locked = true"), "logs/[path]/[name].md.mjs": NOTE,
+    "out/v1/a.md": "", "out/v1/deep/a.md": "", "sets/one/a.md": "", "logs/x/a.md": "",
+  }, async (at) => {
+    at.commit();
+    const said = at.migrate();
+    assert.equal(said.length, 1, said.join("\n"));
+    assert.match(said[0]!, /looser: files that were frozen or sealed.*:\n {2}logs\/\[path\]\/\[\.\.\.rest\]\/released\.mjs\n {2}out\/v\[n=0\+\]\/\[\.\.\.path\]\/released\.mjs\n {2}sets\/\[set\]\/\[\.\.\.path\]\/released\.mjs$/s);
+    assert.equal(at.read("out/v[n=0+]/ESPALIER.mjs"), "");
+    assert.equal(at.read("logs/[path]/ESPALIER.mjs"), now("locked"));
+    assert.deepEqual(at.migrate(), []);
+    assert.deepEqual(await check({ cwd: at.root, jobs: 1 }), []);
+    at.commit();
+    const found = async (files: Files): Promise<string[]> => {
+      at.write(files);
+      return (await check({ cwd: at.root, jobs: 1, base: "HEAD" })).map(({ code, path: file }) => `${file}: ${code}`).sort();
+    };
+    assert.deepEqual(await found({ "out/v2/a.md": "", "out/v2/deep/a.md": "", "sets/two/a.md": "", "sets/one/a.md": "changed", "logs/x/b.md": "" }), []);
+    assert.deepEqual(await found({ "out/v1/b.md": "", "out/v1/deep/a.md": "changed", "sets/one/b.md": "", "logs/x/a.md": "changed" }), [
+      "logs/x/a.md: released_file_changed", "out/v1/b.md: released_files_changed", "out/v1/deep/a.md: released_files_changed", "sets/one/b.md: released_files_changed",
+    ]);
+  });
+});
+
+test("what migrate cannot write is left, and named", async () => {
+  await project({
+    "a/[segment]+/ESPALIER.mjs": old("frozen = true"), "a/[segment]+/x.md.mjs": NOTE,
+    "b/[name]/ESPALIER.mjs": old("frozen = true"), "b/[name]/x.md.mjs": NOTE, "b/[name]/[...path]/released.mjs": 'export const targets = ["*.md"];\n',
+    "c/[name].md.mjs": `${old("frozen = true")}export function beforeRelease() {}\n`,
+    "d/[n]/[k=0]_[name].md.mjs": 'export const groups = { step: { by: ["k"] } };\n', "d/[n]/1_[name].md.mjs": old('instanceOf = "[k=0]_[name].md.mjs"', "frozen = true"),
+  }, (at) => {
+    const said = at.migrate();
+    const about = (module: string): string => said.filter((message) => message.startsWith(`espalier/${module}: `)).join("\n");
+    for (const module of ["a/[segment]+/ESPALIER.mjs", "b/[name]/ESPALIER.mjs"]) {
+      assert.match(about(module), /decide: `frozen` or `sealed` is left as it is.*espalier help releases/);
+      assert.equal(at.read(module), old("frozen = true"));
+    }
+    assert.match(about("c/[name].md.mjs"), /check: this module has a `beforeRelease` already/);
+    assert.equal(at.read("c/[name].md.mjs"), "export function beforeRelease() {}\n");
+    assert.match(about("d/[n]/1_[name].md.mjs"), /decide: this held a group in every directory a pattern matches.*compares `matches` with `released\.matches`/);
+    assert.match(at.run("lint").output, /module_invalid_export|malformed_node_description/);
+  });
+});
+
+test("the check for a pattern takes the module's quotes and a name that is free, and lint.bases is reported", async () => {
+  await project({
+    "espalier.config.yaml": "ignoreFiles: []\nskip: [AGENTS.MD]\nlint:\n  bases: tools/bases.mjs\n",
+    ":espalier/a/[n=0].md.mjs": "import { beforeRelease } from '../../lib.mjs';\nexport const frozen = true;\nexport const description = String(beforeRelease);\n",
+    ":lib.mjs": "export const beforeRelease = 'x';\n", "b/[n=0].md.mjs": old("sealed = true"),
+  }, (at) => {
+    const said = at.migrate().join("\n");
+    assert.match(said, /espalier\.config\.yaml: decide: `lint\.bases` is left as it is.*\n {2}lint:\n {4}released: <tag pattern or branch>/);
+    assert.match(readFileSync(path.join(at.root, "espalier.config.yaml"), "utf8"), /bases/);
+    assert.equal(at.read("a/[n=0].md.mjs"), `import { beforeRelease } from '../../lib.mjs';
+function exportedBeforeRelease({ change, emit }) {
+  if (change === 'added') return;
+  emit({ code: 'released_file_changed', message: 'This file is released. Add a new one instead.' });
+}
+export { exportedBeforeRelease as beforeRelease };
+export const description = String(beforeRelease);
+`);
+    assert.match(at.read("b/[n=0].md.mjs"), /if \(change === ['"]modified['"]\) return;/);
+  });
+});
+
+test("a pattern that a base froze reaches the project once the base says what was released", async () => {
+  // A preview reads the old base as it will be.
+  await project({ ...PACKAGE, "espalier.config.yaml": PACKAGE["espalier.config.yaml"]!.replace(RELEASED, ""), ...base({ "[n=0].md.mjs": old("frozen = true") }) }, (at) => {
+    assert.match(at.migrate("--dry-run").join("\n"), /a beforeRelease compares with the last release/);
+  });
+  const modules = { "[n=0].md.mjs": GROWS, "own/[n]/ESPALIER.mjs": NOTE, "own/[n]/a.md.mjs": NOTE };
+  await project({ ...PACKAGE, "espalier.config.yaml": PACKAGE["espalier.config.yaml"]!.replace(RELEASED, ""), ...base(modules), "1.md": "" }, async (at) => {
+    at.commit();
+    // Nothing here is old, and the setting is missing all the same.
+    assert.match(at.migrate().join("\n"), /a beforeRelease compares with the last release, so lint --base stops until/);
+    at.write({ "espalier.config.yaml": PACKAGE["espalier.config.yaml"]!, "1.md": "changed" });
+    assert.deepEqual(await at.against(), ["1.md: released_file_changed"]);
+  });
 });

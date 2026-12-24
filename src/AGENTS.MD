@@ -59,8 +59,8 @@ place is a list that stops matching the modules.
     │
     ├─ files.ts              walking the repository (instance of [module].ts)
     │
-    ├─ git.ts                reading a base revision from git (instance of
-    │                        [module].ts)
+    ├─ git.ts                reading revisions, tags and objects from git
+    │                        (instance of [module].ts)
     │
     ├─ guard.ts              the guard command (instance of [module].ts)
     │
@@ -79,6 +79,9 @@ place is a list that stops matching the modules.
     ├─ installed.ts          which espalier release a project installs or asks
     │                        for (instance of [module].ts)
     │
+    ├─ invocations.ts        which files, aggregates and groups a rule's checks
+    │                        run on (instance of [module].ts)
+    │
     ├─ layers.ts             whether a module added to an espalier leaves its
     │                        rules holding (instance of [module].ts)
     │
@@ -87,9 +90,8 @@ place is a list that stops matching the modules.
     ├─ linter.ts             contextual typing helpers for rule linters
     │                        (instance of [module].ts)
     │
-    ├─ locks.ts              checking a change against the locks, frozen files
-    │                        and append-only collections of a base revision
-    │                        (instance of [module].ts)
+    ├─ locks.ts              checking a change against the locks and frozen
+    │                        files of a base revision (instance of [module].ts)
     │
     ├─ match.ts              ownership, requiredness, and the deepest recognized
     │                        node (instance of [module].ts)
@@ -109,6 +111,9 @@ place is a list that stops matching the modules.
     │
     ├─ protection.ts         which `protection` applies to a module, a directory
     │                        or a file (instance of [module].ts)
+    │
+    ├─ releases.ts           checking a change against the last release
+    │                        (instance of [module].ts)
     │
     ├─ render.ts             turning the espalier into documentation (instance
     │                        of [module].ts)
@@ -358,16 +363,17 @@ propose rather than pronounce. `matchGlob` is the one implementation of the
 dialect in `docs/MATCHING.MD` "Glob syntax", and `targets.ts` and the API
 both use it.
 
-### `git.ts` — reading a base revision from git
+### `git.ts` — reading revisions, tags and objects from git
 
-The one module that runs git, for `lint --base`, and for the branch
-`migrate` suggests as `lint.main`: the repository walk stays a pure function
-of the working tree, and nothing else may import this. A branch that cannot be told
-is null, since `migrate` only suggests one. Every other git failure becomes `base_unreadable` through `fail`, never a
+The one module that runs git, for `lint --base`, and for the form of tag
+`migrate` suggests as `lint.released`: the repository walk stays a pure function
+of the working tree, and only what serves those two imports this. No tag, and no commit
+in common, are answers, and null. Every other git failure becomes `base_unreadable` through `fail`, never a
 silent empty answer, because a check that quietly read nothing would pass.
 Working-tree content is hashed by git itself, with the repository's filters,
 so a line-ending conversion is never reported as an edit.
-`docs/LOCKS.MD` "Checking against a base revision" is the specification.
+`docs/LOCKS.MD` "Checking against a base revision" and `docs/RELEASES.MD` are
+the specification.
 
 ### `guard.ts` — the guard command
 
@@ -438,6 +444,14 @@ Finds an install or a pinned version too old to read `protection`, for `migrate`
 refuse. It reads manifests and never runs what it finds. The version of the
 running package is `version.ts`'s.
 
+### `invocations.ts` — which files, aggregates and groups a rule's checks run on
+
+Turns a set of files into the invocations of a check: one for each file a rule or a
+constraint applies to, one for each aggregate, and one for each group. `lint.ts` asks
+it for the working tree's files and `releases.ts` for those of a revision, by the same
+rules, so the two sides of a `beforeRelease` are told apart by their files alone. It
+is pure: it reads no file, runs no rule, and takes ownership from `match.ts`.
+
 ### `layers.ts` — whether a module added to an espalier leaves its rules holding
 
 Answers one question about an espalier and a module added to it: whether every
@@ -477,7 +491,7 @@ Exports identity helpers and the context types they apply.
 Plain lint functions remain valid; typing helpers must not introduce a second
 runtime protocol.
 
-### `locks.ts` — checking a change against the locks, frozen files and append-only collections of a base revision
+### `locks.ts` — checking a change against the locks and frozen files of a base revision
 
 Judges a change against a base revision: the espalier by the locks in force
 there, so a change cannot unlock what it edits, and the files by what was
@@ -488,12 +502,8 @@ everywhere else; nothing here re-derives them. Of an espalier that extends anoth
 only the project's own layer is compared, by the project's own locks, never the
 merged tree: an edit to a base is its developer's, whichever way `extends`
 reaches it, and is not a project's to report. The revision is still read with
-its bases, since their rules say which files its modules govern and which
-collections are append-only. Which members of an append-only collection are
-old is asked of the commit where the branch left `lint.main`, never of that
-branch's tip, which may hold members this one has not seen; whether one changed
-is asked of the revision `--base` names as well, so an approved edit is not
-reported by every later commit. Files on both sides
+its bases, since their rules say which files its modules govern. What a change does to
+the last release is `releases.ts`'s. Files on both sides
 are classified by the base revision's espalier, since that is what a change is
 judged by. A module is compared together with every
 repository file it imports, read with `es-module-lexer`, never with patterns
@@ -515,8 +525,7 @@ raises no failures. Ambiguity was compile's to reject, and a path that does not
 resolve comes back as a `Recognition`, not an error. `structuralChecks` is
 the one list of the checks a file answers to, inherited ones included. Each
 check gets only the captures its own declaration names. Which freeze holds a
-file and which append-only member it belongs to are answered here too, as they
-follow the same walk: `docs/LOCKS.MD`.
+file is answered here too, as it follows the same walk: `docs/LOCKS.MD`.
 
 ### `migrate.ts` — the migrate command
 
@@ -602,6 +611,17 @@ nothing here may read another layer's. The rule side reads the order along
 authored paths, here; the file side reads it along repository paths, in
 `match.ts`, which resolves them. Specified in
 `docs/LOCKS.MD`, with the reasons in `design/PROTECTION.MD`.
+
+### `releases.ts` — checking a change against the last release
+
+Finds the last release from `lint.released`, lists what a `beforeRelease` is asked, and
+tells the new findings from those the base revision has. `docs/RELEASES.MD` is the
+specification. A release and the base revision are files here, listed from git and
+never written out or compiled, since a release can be large and its rules do not
+count: the working tree's rules judge every side. What cannot be found out stops the
+run, and only "nothing was released yet" lets it pass, since a check that quietly
+compared nothing would look like one that found nothing. Running the checks is
+`lint.ts`'s, and reading a side while they run is `execution.ts`'s.
 
 ### `render.ts` — turning the espalier into documentation
 
@@ -695,7 +715,8 @@ module it reads when asked to, and takes the translated settings back; so
 `lint --base`, which reads a revision this way, and `migrate`, which rewrites
 modules by what was found, follow the same table. Each layer is judged and
 translated by itself, since a base may be upgraded before or after the project
-that extends it. A freeze on a pattern becomes `appendOnly`. The lock that
+that extends it. A freeze or a seal on a pattern becomes a `beforeRelease`, whose
+source `migrateProtection.ts` writes. The lock that
 covered a module before is answered here too, only so that `migrate` can say
 what a project loses. Rewriting source text is `migrate.ts`'s, never
 done here. Specified in `docs/cli/migrate/README.MD` "`protection`".

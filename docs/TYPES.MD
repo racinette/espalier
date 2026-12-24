@@ -44,17 +44,17 @@ aggregate form.
 | `description` | no | string or sync/async function briefly describing the file or a constraint's requirement |
 | `guidance` | no | Markdown string or function returning the natural-language conventions |
 | `lint` | no | deterministic validation; a module with nothing to check exports none |
+| `beforeRelease` | no | checks what a change does to the last release; see [`beforeRelease`](#beforerelease) |
 | `referenceImplementation` | no | a path to a canonical conforming file |
 | `optional` | no | whether a named file may be absent |
 | `instanceOf` | no | the contract a declaration follows, where the name does not say it; `null` makes a name that a sibling pattern admits a rule of its own; see [INSTANCES.MD](INSTANCES.MD#members-and-exceptions) |
 | `minMatches` | no | minimum membership of a dynamic collection |
 | `abstract` | no | on a dynamic leaf, every match must be a declared instance |
-| `appendOnly` | no | on a dynamic leaf, new files may come and merged ones do not change |
 | `protection` | no | `"open"`, `"locked"` or `"frozen"`: whether this rule, and the file it owns, may change without approval in this repository; a dynamic leaf and a constraint take no `"frozen"`; see [LOCKS.MD](LOCKS.MD) |
 | `aggregate` | no | run a constraint once over its complete match set |
 | `targets` | no | positive globs selecting files for an extensionless constraint; required when the filename has no extension selector |
 | `template` | no | a schema and renderer from which `espalier create` can create this kind of file |
-| `groups` | no | named groupings of a dynamic rule's files by shared captures, each with its `by` and optional `description`, `guidance`, `lint`, `abstract` and `appendOnly` |
+| `groups` | no | named groupings of a dynamic rule's files by shared captures, each with its `by` and optional `description`, `guidance`, `lint`, `beforeRelease` and `abstract` |
 
 ### `description`
 
@@ -384,19 +384,22 @@ Removed. A name whose brackets or braces are text quotes them instead:
 directory module, and `espalier migrate` makes the rename. See
 [Literal names](MATCHING.MD#literal-names).
 
-### `appendOnly`
+### `beforeRelease`
 
 ```js
 // espalier/migrations/[number=0000]_[name].sql.mjs
-export const appendOnly = true;
+export function beforeRelease({ change, emit }) {
+  if (change === "added") return;
+  emit({ code: "migration_changed", message: "This migration is released. Add a new one instead." });
+}
 ```
 
-The files of the pattern do not change once they are on the main branch, and new ones
-may come. A boolean, valid on a dynamic leaf, on a dynamic directory's
-`ESPALIER.mjs`, where a member is the directory with all it holds, and in a
-[grouping](#groups), where it is a group. A static name, a recursive directory and a
-declared member refuse it. [`lint --base`](LOCKS.MD#append-only-collections) checks
-it, and needs [`lint.main`](CONFIG.MD#lintmain).
+A function beside `lint`, or in a [grouping](#groups), that says what a change does to
+the last release. It runs in `lint --base` alone, for each file that was added, modified
+or deleted since; on an aggregate constraint and a grouping, once with both sides. What
+it finds may be approved, and is then reported no more, so it always counts as
+`ignorable: false`. [RELEASES.MD](RELEASES.MD) says how, and
+[the reference](#reference) what it receives.
 
 ### `abstract`
 
@@ -542,8 +545,8 @@ Each key is the grouping's name, an identifier that appears in guidance, in
 | `description` | optional: what one group is, for headings |
 | `guidance` | optional: the Markdown obligation the group as a whole must satisfy |
 | `lint` | runs once per group with that group's members |
+| `beforeRelease` | optional: runs once per group that is there now or was in the last release; see [`beforeRelease`](#beforerelease) |
 | `abstract` | when `true`, every group must be declared; see below |
-| `appendOnly` | when `true`, new groups may come, and one that is merged takes no change and no new file; see [LOCKS.MD](LOCKS.MD#append-only-collections) |
 
 `by` may be empty, which groups every file the rule owns in one directory.
 It may not name every capture, since each group would then hold one file,
@@ -594,7 +597,7 @@ scoping rule: a scoped lint that reaches one member runs the whole group.
 ## Directory modules
 
 `ESPALIER.mjs` describes its containing directory. It does not export `lint`,
-`template`, or `minMatches`; its `guidance` describes the directory, not a
+`beforeRelease`, `template`, or `minMatches`; its `guidance` describes the directory, not a
 file. In a static directory it also declares the directory, which then has a
 row in the layout, a place for its prose and an answer from `explain` even
 with nothing beneath it; what the directory may hold is still declared by what
@@ -611,7 +614,6 @@ See [Node kinds](MATCHING.MD#node-kinds). Its exports are:
 | `optional` | `false` | permit a named directory instance to be absent; valid only with `instanceOf` |
 | `literalName` | — | removed: a directory whose brackets are its name is quoted, as `'[slug]'/`; see [Literal names](MATCHING.MD#literal-names) |
 | `abstract` | `false` | on a dynamic directory, every matching directory must be a declared instance, and on a recursive directory every occupied one, under `[name](0..)` the directory holding it among them; inside a recursive directory, accepted only on a dynamic child that leads back to it; see [INSTANCES.MD](INSTANCES.MD) |
-| `appendOnly` | `false` | on a dynamic directory that is not recursive, new directories may come, and in one that is merged no file changes, joins or goes; see [`appendOnly`](#appendonly) |
 | `protection` | that of the directory above | `"open"`, `"locked"` or `"frozen"`, for this directory and, until a deeper module says otherwise, everything declared beneath it; `"frozen"` also fixes its files and admits none, and is refused on a dynamic directory and beneath one; in a base, it guards the base's own source; see [LOCKS.MD](LOCKS.MD) |
 | `referenceImplementation` | absent | on a placeholder directory, one repository directory it matches, and on a recursive directory one instance of it; see [`referenceImplementation`](#referenceimplementation) |
 
@@ -745,6 +747,10 @@ module's own path already promises. Addons similarly default to
 `Record<string, unknown>` because their shape belongs to the configured addons
 module rather than to Espalier.
 
+A [`beforeRelease`](#beforerelease) has a helper for each place too:
+`createReleaseCheck`, `createAggregateReleaseCheck` and `createGroupReleaseCheck`, with
+the same type parameters.
+
 The exported type surface is:
 
 - `LintIssue` and `EmitIssue`
@@ -754,6 +760,10 @@ The exported type surface is:
 - `AggregateLintContext<Captures, Addons>` and
   `AggregateLinter<Captures, Addons>`
 - `GroupLintContext<Captures, Addons>` and `GroupLinter<Captures, Addons>`
+- `ReleaseContext<Captures, Addons>`, `AggregateReleaseContext<Captures, Addons>` and
+  `GroupReleaseContext<Captures, Addons>`, each with its `ReleaseCheck`,
+  `AggregateReleaseCheck` or `GroupReleaseCheck`
+- `Released` and `ReleasedMatches<Captures>`, the side they call `released`
 
 ## Captures
 
@@ -1003,6 +1013,33 @@ An aggregate constraint instead receives:
  * @property {ListFiles} files
  * @property {EmitIssue} emit
  * @property {Record<string, unknown>} addons
+ */
+```
+
+A [`beforeRelease`](#beforerelease) receives the context of the `lint` in its place, and
+besides:
+
+```js
+/**
+ * @typedef {Object} Released
+ * The last release, as files: none of its code runs.
+ *
+ * @property {string} revision
+ * The commit, for messages.
+ * @property {ReadFile} read
+ * Reads a file as it was released. The path may be left out where the check is
+ * about one file; a file the release does not hold is an operational failure.
+ * @property {ListFiles} files
+ * Lists the files the release held, of those the espalier governs now.
+ * @property {AggregateMatch[]} [matches]
+ * For an aggregate or a grouping: what it matched in the release, possibly empty.
+ */
+
+/**
+ * @typedef {Object} ReleaseSide
+ * @property {Released} released
+ * @property {"added" | "modified" | "deleted"} [change]
+ * For a rule or a constraint of one file: how it differs from the release.
  */
 ```
 

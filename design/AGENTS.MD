@@ -24,8 +24,7 @@ the design keeps a link to it, so the two never say the same thing twice.
     ├─ RECURSION.MD   recursive directories: why they have this shape, and what
     │                 is not built
     │
-    └─ RELEASES.MD    checks against the last release: beforeRelease, and what
-                      counts as released
+    └─ RELEASES.MD    checks against the last release: why they have this shape
 
 Before changing a rule, read which rules may change in [`../espalier/AGENTS.MD`](../espalier/AGENTS.MD).
 
@@ -56,13 +55,11 @@ from here. This document keeps the reason for each choice, the combinations
 that are refused for now, what is left out under **Deferred**, and what is
 undecided under **Open**.
 
-## `RELEASES.MD` — checks against the last release: beforeRelease, and what counts as released
+## `RELEASES.MD` — checks against the last release: why they have this shape
 
-`beforeRelease` lets a rule judge a change to something already released, and
-`lint.released` says what counts as a release. Together they take the place of
-`appendOnly`, `lint.main` and `lint.bases`. None of this is built yet: `docs/`
-specifies what the tool does. This document holds the design, the reason for
-each choice, and its known limits.
+`beforeRelease` and `lint.released` are built and specified in `docs/`, and only
+linked from here. This document keeps the reason for each choice, and what was left
+out.
 
 ## Other repository paths
 

@@ -45,6 +45,12 @@ export interface Issue {
    * then always `false`. docs/cli/lint/README.MD "Ignoring a warning".
    */
   ignorable?: false;
+  /**
+   * Present only on what a person may approve, and then always `true`: a
+   * finding of a `beforeRelease`, and a change to something locked or frozen.
+   * docs/RELEASES.MD "Approval".
+   */
+  approvable?: true;
   /** Not reported; carried so the human formatter can show it. */
   description?: string | null;
   referenceImplementation?: string | null;
@@ -176,6 +182,7 @@ function serialize(issue: Issue): string {
     metadata: issue.metadata,
     guidance: issue.guidance,
     ...(issue.ignorable === false ? { ignorable: false } : {}),
+    ...(issue.approvable === true ? { approvable: true } : {}),
     ...(issue.ignored === undefined ? {} : { ignored: issue.ignored }),
   });
 }

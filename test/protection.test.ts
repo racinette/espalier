@@ -12,7 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { check } from "../src/api.js";
 import { OperationalError } from "../src/errors.js";
-import { fileSetting, isOwnership, memberships } from "../src/match.js";
+import { fileSetting, isOwnership } from "../src/match.js";
 import type { Protection } from "../src/protection.js";
 import { open, type Repository } from "../src/repository.js";
 
@@ -106,7 +106,7 @@ test("a declared group speaks for its files, between a file's own module and its
   });
 });
 
-test("frozen is refused wherever it is about a pattern, naming appendOnly", async () => {
+test("frozen is refused wherever it is about a pattern, naming beforeRelease", async () => {
   const groups = 'export const groups = { step: { by: ["num"], protection: "frozen" } };\n';
   const cases: Files[] = [
     { "src/[name].ts.mjs": set("frozen") },
@@ -120,58 +120,14 @@ test("frozen is refused wherever it is about a pattern, naming appendOnly", asyn
   ];
   for (const modules of cases) {
     const code = Object.keys(modules)[0]!.endsWith("/ESPALIER.mjs") ? "malformed_node_description" : "module_invalid_export";
-    await refused(code, modules, /appendOnly/);
+    await refused(code, modules, /beforeRelease/);
   }
-  await refused("module_invalid_export", { "src/[num=0]_[name].ts.mjs": groups }, /appendOnly/);
+  await refused("module_invalid_export", { "src/[num=0]_[name].ts.mjs": groups }, /beforeRelease/);
   // On one member, one directory in it or one group it is a thing.
   for (const own of [{ "src/pay/ESPALIER.mjs": set("frozen") }, { "src/pay/generated/ESPALIER.mjs": set("frozen") }] as Files[]) {
     await lints([], { "src/[feature]/generated/[name].ts.mjs": INERT, ...own }, { "src/pay/generated/a.ts": "" });
   }
   await lints([], { "src/[num=0]_[name].ts.mjs": 'export const groups = { step: { by: ["num"] } };\n', "src/1_[name].ts.mjs": `${set("frozen")}export const instanceOf = "[num=0]_[name].ts.mjs";\n` }, { "src/1_a.ts": "" });
-});
-
-// --- Collections that only grow ------------------------------------------
-
-const GROWS = "export const appendOnly = true;\n";
-
-test("appendOnly makes a member of each file, each directory or each group, by where it stands", async () => {
-  await repository({
-    "docs/[name].md.mjs": GROWS,
-    "sql/[id]/ESPALIER.mjs": GROWS, "sql/[id]/up.sql.mjs": INERT, "sql/[id]/data/[part].csv.mjs": INERT,
-    "steps/[num=0]_[name].sql.mjs": `export const groups = { step: { by: ["num"], appendOnly: true }, all: { by: ["name"] } };\n`,
-    "app/[segment]+/[name].log.mjs": GROWS,
-    "src/[name].ts.mjs": INERT,
-  }, {
-    "docs/a.md": "", "sql/one/up.sql": "", "sql/one/data/x.csv": "", "steps/1_a.sql": "", "app/x/y/z.log": "", "src/a.ts": "",
-  }, ({ espalier }) => {
-    const member = (file: string) => memberships(espalier, file).map((found) => [found.unit, found.member, found.by]);
-    assert.deepEqual(member("docs/a.md"), [["file", "docs/a.md", "docs/[name].md.mjs"]]);
-    assert.deepEqual(member("sql/one/up.sql"), [["directory", "sql/one/", "sql/[id]/ESPALIER.mjs"]]);
-    assert.deepEqual(member("sql/one/data/x.csv"), [["directory", "sql/one/", "sql/[id]/ESPALIER.mjs"]]);
-    assert.deepEqual(member("app/x/y/z.log"), [["file", "app/x/y/z.log", "app/[segment]+/[name].log.mjs"]]);
-    const [step, ...rest] = member("steps/1_a.sql");
-    assert.deepEqual([step?.[0], step?.[2], rest.length], ["group", "steps/[num=0]_[name].sql.mjs", 0]);
-    assert.deepEqual(member("src/a.ts"), []);
-  });
-});
-
-test("appendOnly is refused where no collection stands, and where its members lie inside one another", async () => {
-  await refused("module_invalid_export", { "src/a.ts.mjs": GROWS }, /frozen/);
-  await refused("malformed_node_description", { "src/ESPALIER.mjs": GROWS, "src/a.ts.mjs": INERT }, /frozen/);
-  await refused("malformed_node_description", { "src/[segment]+/ESPALIER.mjs": GROWS, "src/[segment]+/a.ts.mjs": INERT }, /inside one another/);
-  await refused("malformed_node_description", { "src/[segment](0..)/ESPALIER.mjs": GROWS, "src/[segment](0..)/a.ts.mjs": INERT }, /inside one another/);
-  await refused("module_invalid_export", { "src/[name].ts.mjs": 'export const appendOnly = "yes";\n' }, /boolean/);
-});
-
-test("a member cannot take itself out of an append-only collection", async () => {
-  const lift = "export const appendOnly = false;\n";
-  await refused("invalid_instance", { "src/[name].ts.mjs": GROWS, "src/a.ts.mjs": lift }, /appendOnly/);
-  await refused("invalid_instance", { "src/[feature]/ESPALIER.mjs": GROWS, "src/[feature]/a.ts.mjs": INERT, "src/pay/ESPALIER.mjs": lift }, /appendOnly/);
-  await refused("invalid_instance", { "src/[feature]/[name].ts.mjs": GROWS, "src/pay/[name].ts.mjs": lift }, /appendOnly/);
-  // One instance may make its own collection append-only.
-  await repository({ "src/[feature]/[name].ts.mjs": INERT, "src/pay/[name].ts.mjs": GROWS }, { "src/pay/a.ts": "", "src/cart/a.ts": "" }, ({ espalier }) => {
-    assert.deepEqual(["src/pay/a.ts", "src/cart/a.ts"].map((file) => memberships(espalier, file).length), [1, 0]);
-  });
 });
 
 test("a constraint is locked by its directory, and may say so itself", async () => {

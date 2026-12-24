@@ -6,16 +6,15 @@ stays in the repository that wrote it. It is built, and specified in `docs/`:
 
 | Part | Where |
 |---|---|
-| The four sentences, `protection`, and which setting applies | [LOCKS.MD](../docs/LOCKS.MD) |
+| The three sentences, `protection`, and which setting applies | [LOCKS.MD](../docs/LOCKS.MD) |
 | Freezing one thing | [LOCKS.MD, Frozen files](../docs/LOCKS.MD#frozen-files) |
-| `appendOnly`, what counts as old, and what as a change | [LOCKS.MD, Append-only collections](../docs/LOCKS.MD#append-only-collections) |
 | The shape: what a project and a layer may add | [CONFIG.MD, Building on a base](../docs/CONFIG.MD#building-on-a-base) |
 | A layer in the project's own repository | [CONFIG.MD, A layer beside a project](../docs/CONFIG.MD#a-layer-beside-a-project) |
 | What `lint --base` reports, a change to `extends` or `root` included | [LOCKS.MD, In a project with a base](../docs/LOCKS.MD#in-a-project-with-a-base) |
 | Converting an espalier written with `locked`, `frozen` and `sealed` | [cli/migrate](../docs/cli/migrate/README.MD#protection) |
 
-[RELEASES.MD](RELEASES.MD) designs what takes the place of `appendOnly`; the rest
-stands.
+What may not change once it is released is another question, asked of the release and
+not of a mark: [RELEASES.MD](RELEASES.MD).
 
 This document keeps the reason for each choice, what can no longer be said, and
 what is left out under **Deferred**.
@@ -39,11 +38,11 @@ Closed, the tree answers for every path.
 that is written down, shared and reviewed as architecture. It takes no new
 setting, since the espalier a command runs on is known.
 
-**Frozen and append-only are two mechanisms.** A frozen thing is marked by hand,
-and any two revisions show whether it changed. In an append-only collection nobody
-marks anything, and the answer depends on which members count as old. Under one
-word, a commit hook that compares with the last commit would fix a new migration as
-soon as it is first committed.
+**Frozen is for one thing, and a pattern takes none.** A frozen thing is marked by
+hand, and any two revisions show whether it changed. Nobody marks the next migration,
+and whether it may change depends on whether it is out. Under one word, a commit hook
+that compares with the last commit would fix a new migration as soon as it is first
+committed. So a pattern's files are the matter of a `beforeRelease`.
 
 **A pattern does not protect its members' notes.** The rule for every feature and
 the note on one feature change at different rates. In one project, 59 commits
@@ -74,17 +73,11 @@ would do that in silence, so a change to `extends` or `root` is reported whateve
 locked. Taking a base only adds limits, so it is not. A new version of the same base
 is not either: the lockfile shows it, and what does not fit stops compiling.
 
-**Old and changed are two questions.** Asked of the main branch alone, an approved edit
-to a merged migration would be refused again at every later commit, and people would
-learn to pass by the hook. Asked of `--base` alone, a hook would fix a new migration at
-its first commit. So the main branch says what is old, and `--base` says since when.
-
-**Moves are not followed.** A project that changes folders has no old members until
-the move is merged. Finding them again would mean guessing at renames.
-
-**The main branch is named, not guessed.** Another revision would give another answer
-without a word, so `lint --base` stops until the key is there. `migrate` suggests a
-branch and does not write it, for the same reason.
+**`--base` is one revision.** Compared with the last release as well, an approved edit
+to a frozen file would be reported on every commit until the next one, and people would
+learn to pass by the hook. A project therefore cannot name further revisions for its
+locks and freezes. What has to be compared with the release says so in a rule, whose
+approved findings are told apart from new ones.
 
 ## What can no longer be said
 
@@ -92,9 +85,7 @@ branch and does not write it, for the same reason.
 - A base's file that is frozen in every project. A check says what must hold in it,
   and a project that wants the file left alone freezes it.
 - A pattern whose members change and which takes no new one, what `sealed` said.
-  Name the files instead.
-- A member of an append-only collection that may still change. Its change is
-  approved.
+  Name the files instead, or let a `beforeRelease` hold the released ones together.
 - A member list that is closed under an abstract contract: name the members
   instead, with no pattern beside them.
 

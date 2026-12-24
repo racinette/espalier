@@ -52,8 +52,6 @@ export interface GroupAnswer {
   guidance: string;
   /** Every group must be declared. docs/INSTANCES.MD "Abstract groupings". */
   abstract?: true;
-  /** Its old groups do not change. */
-  appendOnly?: true;
   /** The group a file belongs to; absent in a prefix answer, where no file is in hand. */
   captures?: Record<string, CaptureValue>;
   /** In a prefix answer, every declared group of this grouping. */
@@ -62,16 +60,11 @@ export interface GroupAnswer {
   instance?: DeclaredGroupAnswer;
 }
 
-/** An append-only collection a path is in: what its member is, and the module that says so. docs/LOCKS.MD "Append-only collections". */
-export interface AppendOnlyAnswer { unit: "file" | "directory" | "group"; by: string }
-
 export interface RuleAnswer {
   inherited?: Array<Omit<InheritedAnswer, "captures">>;
   groups?: GroupAnswer[];
   /** Every match must be a declared instance. docs/INSTANCES.MD. */
   abstract?: true;
-  /** A pattern whose old matches do not change. */
-  appendOnly?: true;
   /** The setting of the rule's module, when it is not open. */
   protection?: Protection;
   path: string;
@@ -112,8 +105,6 @@ export interface PrefixAnswer {
   protectedBy?: string;
   /** The same for its files, which a declared group or a directory may decide apart from the rule. */
   files?: { protection: Protection; protectedBy: string };
-  /** The append-only collections it is held by, the smallest member first. */
-  appendOnly?: AppendOnlyAnswer[];
   captures: Record<string, CaptureValue>;
   rules: RuleAnswer[];
   /** The same subtree `build` draws, as data. */
@@ -138,8 +129,6 @@ export interface OwnedAnswer {
   protectedBy?: string;
   /** The same for its files, which a declared group or a directory may decide apart from the rule. */
   files?: { protection: Protection; protectedBy: string };
-  /** The append-only collections it is held by, the smallest member first. */
-  appendOnly?: AppendOnlyAnswer[];
   kind: "explanation";
   path: string;
   /** The espalier that answered, or null for the one the command loaded. */
@@ -249,12 +238,11 @@ function labelled(rows: ReadonlyArray<readonly [label: string, value: string] | 
   return { lines: present.map(([label, value]) => `  ${label.padEnd(width)}  ${value}`), column: width + 4 };
 }
 
-/** The lock, the freeze and the append-only collections an answer reports, as labelled rows. docs/LOCKS.MD. */
-function protections(answer: Pick<OwnedAnswer, "protection" | "protectedBy" | "files" | "appendOnly">): Array<readonly [string, string] | null> {
+/** The lock and the freeze an answer reports, as labelled rows. docs/LOCKS.MD. */
+function protections(answer: Pick<OwnedAnswer, "protection" | "protectedBy" | "files">): Array<readonly [string, string] | null> {
   return [
     answer.protection !== undefined && answer.protection !== "open" ? ["Locked by", answer.protectedBy!] : null,
     answer.files?.protection === "frozen" ? ["Frozen by", answer.files.protectedBy] : null,
-    ...(answer.appendOnly ?? []).map(({ unit, by }): readonly [string, string] => ["Append-only", `${by}: once on the main branch, this ${unit === "file" ? "file does not change; add a new one" : `${unit} takes no change and no new file; add a new ${unit}`}`]),
   ];
 }
 
@@ -279,7 +267,7 @@ function body(
 function groupBlocks(groups: GroupAnswer[], concise: boolean): string[] {
   return groups.map((group) => {
     const by = group.by.length === 0 ? "the directory" : group.by.join(", ");
-    const lines = [`  Grouped as ${group.name} by ${by}${group.abstract ? ", every group declared" : ""}${group.appendOnly ? ", append-only" : ""}${group.description === null ? "" : `  ${group.description}`}`];
+    const lines = [`  Grouped as ${group.name} by ${by}${group.abstract ? ", every group declared" : ""}${group.description === null ? "" : `  ${group.description}`}`];
     if (group.captures !== undefined) lines.push(...describeCaptures(group.captures, " ".repeat(12)));
     if (!concise && group.guidance !== "") lines.push("", ...group.guidance.split("\n").map((line) => `    ${line}`));
     if (group.instance !== undefined) {

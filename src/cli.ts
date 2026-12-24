@@ -69,7 +69,7 @@ const USAGE = `espalier <command> [options]
   --rule <module>       run one rule module only
   --no-guidance         omit guidance bodies from output
   --jobs <n|auto>       maximum workers (default: lint.jobs, otherwise auto)
-  --base <rev>          check protected rules and files against a git revision
+  --base <rev>          report what is new since a git revision and needs approval
 
   explain only:
   --concise             show a human summary without authored prose
@@ -181,11 +181,11 @@ async function main(): Promise<number> {
     return 2;
   }
 
-  // One revision anchors the check; `lint.bases` is how a project checks
-  // against several. docs/LOCKS.MD "Choosing the bases".
+  // One revision anchors the check, and `lint.released` names the other side
+  // of a `beforeRelease`. docs/RELEASES.MD.
   const bases = values["base"] as string[] | undefined;
   if (bases !== undefined && bases.length > 1) {
-    process.stderr.write("espalier: --base takes one revision; to check against several, name a module in lint.bases\n");
+    process.stderr.write("espalier: --base takes one revision; what was released is named by lint.released in the configuration\n");
     return 2;
   }
 

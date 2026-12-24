@@ -7,15 +7,12 @@
 
 import path from "node:path";
 import { fail } from "./errors.js";
-import type { AppendOnlyAnswer, ConstraintAnswer, DeclaredGroupAnswer, RecursiveAnswer, RuleAnswer } from "./explainText.js";
+import type { ConstraintAnswer, DeclaredGroupAnswer, RecursiveAnswer, RuleAnswer } from "./explainText.js";
 import { declaredGroup, rootGrouping, type Espalier, type GroupInstance, type Grouping, type LayerSource, type StructuralRule } from "./compile.js";
 import { directoryModule, ruleSetting, type Protection, type Setting } from "./protection.js";
 import {
   isDirectoryOwnership,
-  directoryMemberships,
   fileSetting,
-  memberships,
-  type Membership,
   repositoryDirectorySetting,
   structuralChecks,
   isOwnership,
@@ -205,16 +202,14 @@ export async function explain(options: ExplainOptions, reporter: Reporter): Prom
         rule: visit.node.rule!.modulePath,
         ...layersOf(visit.node.rule!.module.sources),
         ...(visit.node.rule!.module.abstract ? { abstract: true } : {}),
-        ...(visit.node.rule!.module.appendOnly === true ? { appendOnly: true as const } : {}),
         ...(visit.node.rule!.module.protection === "open" ? {} : { protection: visit.node.rule!.module.protection }),
         description: visit.node.rule!.module.description,
         guidance: visit.node.rule!.module.guidance.trim(),
         referenceImplementation: visit.node.rule!.module.referenceImplementation,
         required: required.has(visit.at) && inInstance(`${prefix}${visit.shown}`) && demanded(visit.at),
-        ...((groups) => groups.length > 0 ? { groups: groups.map(({ grouping, members, guidance, abstract, appendOnly }) => ({
+        ...((groups) => groups.length > 0 ? { groups: groups.map(({ grouping, members, guidance, abstract }) => ({
           name: grouping.name, by: grouping.by, description: grouping.description, guidance,
           ...(abstract ? { abstract: true as const } : {}),
-          ...(appendOnly ? { appendOnly: true as const } : {}),
           ...((here) => here.length > 0 ? { instances: here.map(declaredAnswer) } : {})(members.flatMap((member) => member.instances.filter((instance) =>
             instance.directory === null || instance.directory === path.posix.dirname(`${prefix}${visit.at}`)))),
         })) } : {})(gatherGroupings([...(visit.node.rule!.inherited ?? []), visit.node.rule!])),
@@ -231,7 +226,6 @@ export async function explain(options: ExplainOptions, reporter: Reporter): Prom
       ...(doc?.instanceOf === undefined ? {} : { instanceOf: `${((step) => step?.child ?? step?.contract)(espalier.steps.get(found.path)) ?? path.posix.normalize(path.posix.join(found.path, doc.instanceOf))}/` }),
       ...((step ?? level) === null ? {} : { recursive: recursiveAnswer(espalier, (step ?? level)!) }),
       ...protectionAnswer(ruleSetting(espalier, directoryModule(found.path)), repositoryDirectorySetting(espalier, target)),
-      ...appendOnlyAnswer(directoryMemberships(espalier, target)),
       captures: found.captures,
       rules,
       // A refinement is drawn required where its level is an instance in
@@ -316,16 +310,15 @@ export async function explain(options: ExplainOptions, reporter: Reporter): Prom
   // docs/cli/explain/README.MD "Groupings".
   const directory = path.posix.dirname(target) === "." ? "" : path.posix.dirname(target);
   const checks = structuralChecks(owner.rule, target, owner.captures);
-  const inGroups = gatherGroupings(checks.map((check) => check.rule)).map(({ grouping, members, guidance, abstract, appendOnly }) => {
+  const inGroups = gatherGroupings(checks.map((check) => check.rule)).map(({ grouping, members, guidance, abstract }) => {
     // Every rule in the chain sees the file's captures under its own names; the grouping's are shared.
     const captures = checks.find((check) => check.rule.module.groups.includes(members[0]!))!.captures;
     let declared: GroupInstance | undefined;
     for (const member of members) declared = declaredGroup(member, captures, directory) ?? declared;
-    return { grouping, guidance, abstract, appendOnly, captures, declared };
-  }).map(({ grouping, guidance, abstract, appendOnly, captures, declared }) => ({
+    return { grouping, guidance, abstract, captures, declared };
+  }).map(({ grouping, guidance, abstract, captures, declared }) => ({
     name: grouping.name, by: grouping.by, description: grouping.description, guidance,
     ...(abstract ? { abstract: true as const } : {}),
-    ...(appendOnly ? { appendOnly: true as const } : {}),
     captures: Object.fromEntries(grouping.by.map((name) => [name, captures[name]!])),
     ...(declared === undefined ? {} : { instance: {
       ...declaredAnswer(declared),
@@ -349,7 +342,6 @@ export async function explain(options: ExplainOptions, reporter: Reporter): Prom
     ...layersOf(owner.rule.module.sources),
     ...(owner.rule.module.abstract ? { abstract: true } : {}),
     ...protectionAnswer({ protection: owner.rule.module.protection, by: owner.rule.module.protectedBy }, fileSetting(espalier, target, owner)),
-    ...appendOnlyAnswer(memberships(espalier, target)),
     pattern: owner.rule.pattern,
     captures: owner.captures,
     description: owner.rule.module.description,
@@ -377,9 +369,9 @@ function relaxed(entry: MapEntry): MapEntry {
 /**
  * The groupings a chain of rules holds, contract first. A grouping a
  * restating rule adds to is one grouping: its guidance gathers in order, and
- * it is abstract or append-only when any part says so.
+ * it is abstract when any part says so.
  */
-function gatherGroupings(chain: readonly StructuralRule[]): { grouping: Grouping; members: Grouping[]; guidance: string; abstract: boolean; appendOnly: boolean }[] {
+function gatherGroupings(chain: readonly StructuralRule[]): { grouping: Grouping; members: Grouping[]; guidance: string; abstract: boolean }[] {
   const gathered = new Map<Grouping, Grouping[]>();
   for (const rule of chain) {
     for (const grouping of rule.module.groups) gathered.set(rootGrouping(grouping), [...(gathered.get(rootGrouping(grouping)) ?? []), grouping]);
@@ -388,7 +380,6 @@ function gatherGroupings(chain: readonly StructuralRule[]): { grouping: Grouping
     grouping, members,
     guidance: members.map((member) => member.guidance.trim()).filter((text) => text !== "").join("\n\n"),
     abstract: members.some((member) => member.abstract),
-    appendOnly: members.some((member) => member.appendOnly),
   }));
 }
 
@@ -397,11 +388,6 @@ function declaredAnswer(instance: GroupInstance): DeclaredGroupAnswer {
     rule: instance.modulePath, pattern: instance.pattern, captures: instance.captures,
     description: instance.module.description, guidance: instance.module.guidance.trim(),
   };
-}
-
-/** The append-only collections that hold a path once it is on the main branch, each with its member. */
-function appendOnlyAnswer(held: Membership[]): { appendOnly?: AppendOnlyAnswer[] } {
-  return held.length === 0 ? {} : { appendOnly: held.map(({ unit, by }) => ({ unit, by })) };
 }
 
 /**

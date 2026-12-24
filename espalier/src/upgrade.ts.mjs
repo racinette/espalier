@@ -6,7 +6,8 @@ module it reads when asked to, and takes the translated settings back; so
 \`lint --base\`, which reads a revision this way, and \`migrate\`, which rewrites
 modules by what was found, follow the same table. Each layer is judged and
 translated by itself, since a base may be upgraded before or after the project
-that extends it. A freeze on a pattern becomes \`appendOnly\`. The lock that
+that extends it. A freeze or a seal on a pattern becomes a \`beforeRelease\`, whose
+source \`migrateProtection.ts\` writes. The lock that
 covered a module before is answered here too, only so that \`migrate\` can say
 what a project loses. Rewriting source text is \`migrate.ts\`'s, never
 done here. Specified in \`docs/cli/migrate/README.MD\` "\`protection\`".`;

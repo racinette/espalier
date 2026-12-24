@@ -405,13 +405,6 @@ and the section's "Required when …" sentence say where they apply. Whenever th
 map tags something `optional`, the legend says once that a named file or
 directory must exist unless it is tagged `(optional)`.
 
-**`append-only`** marks a [pattern whose merged members do not
-change](../../LOCKS.MD#append-only-collections): `(append-only)` on
-`[number=0000]_[name].sql`. The legend says what is allowed: add a new match, and do
-not edit, rename or delete one that is on the main branch, or add a file to it. A
-grouping has no row, so its section says it. In the document of a directory that is
-a member, a line under the map says that nothing in it changes once it is merged.
-
 **`N frozen members declared`** on a file contract counts its [declared
 members](#counted-members) that have no row of their own.
 
@@ -634,7 +627,7 @@ Steps are numbered from 01 with no gaps.
 A grouping with an empty `by` is headed "Together, all files in a directory".
 A rule whose own body is empty still gets its section when it declares a
 grouping, since the sub-section needs a parent. A grouping with no
-description, guidance or declared groups, that is neither abstract nor append-only,
+description, guidance or declared groups, that is not abstract,
 has nothing to say and no sub-section. A contract's instances come before its
 groupings, so the sentence introducing them sits under the rule's heading and
 not under a grouping's.
@@ -1108,14 +1101,6 @@ everything under the mark until a ☀️, and the members it counts as frozen.
 Never edit, rename or delete one, even to fix it. A frozen directory or
 declared group takes no new file either. Report the path the work needs and
 wait for approval.
-```
-
-When a collection is append-only, in the project or in a base it extends:
-
-```markdown
-A collection marked append-only grows: add a new member, such as the next
-migration. Never edit, rename or delete one that is on the main branch, or add
-a file to it, even to fix it: add a new one that corrects it.
 ```
 
 Set `build.espalierGuidance: false` to omit the canned operational and

@@ -25,6 +25,7 @@ import { parseSegment, parseStructuralLeaf, quoteMask, quoteName, unquote } from
 import { fail, OperationalError } from "./errors.js";
 import { collectCandidates } from "./files.js";
 import { compileIgnore, ignores } from "./ignore.js";
+import { tagPattern } from "./git.js";
 import { olderEspaliers, PROTECTION_RELEASE } from "./installed.js";
 import { eachChild } from "./nested.js";
 import { planProtection, quoteOf, type Change } from "./migrateProtection.js";
@@ -73,7 +74,7 @@ export function rewriteConfigText(
   text: string,
   values: Record<string, unknown>,
 ): string {
-  parseLintConfig(values["lint"], ".");
+  parseLintConfig(values["lint"], true);
   const inline = legacyInline(values);
   const mode = legacyGuidanceMode(values);
   const skip = skipAfterRewrite(values);
@@ -314,6 +315,9 @@ async function planOne(options: MigrateOptions, into: Reporter): Promise<{ root:
     root, espalierRoot, skip, configPath, configText: wanted, changes, warn, unreviewed, dryRun: options.dryRun,
     predates: dated || guidePredatesMap(guide), mapped: guideHasMap(guide), unbuilt: isUnbuiltBase(configPath, root),
   });
+  if ((values["lint"] as Record<string, unknown> | undefined)?.["bases"] !== undefined) {
+    warn(`${path.relative(root, configPath).split(path.sep).join("/")}: decide: \`lint.bases\` is left as it is, and lint and build stop while it is there. Locks and frozen files answer to the revision --base names alone now. If its module compared with a release too, that is \`lint.released\`, which a rule's \`beforeRelease\` compares with; write this in its place, or else delete the key:\n  lint:\n    released: ${tagPattern(root) ?? "<tag pattern or branch>"}`);
+  }
   reviewGuidanceMode(path.join(root, espalierRoot), espalierRoot, skip, reporter);
   for (const change of changes) {
     if (!change.drop) planned.writes.push({ path: change.path, contents: change.contents });

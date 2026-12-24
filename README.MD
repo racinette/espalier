@@ -455,20 +455,31 @@ Any module may say it, and a directory module says it for everything beneath.
 designs. `"locked"` means the rules are settled: changing one, or adding a rule
 that escapes them, needs approval, while writing code and adding members of a
 pattern do not. `"frozen"` fixes the files of one directory, file or group as well.
-A collection that grows, such as migrations, says `appendOnly = true` on its
-pattern: new members may come, and merged ones do not change.
 
 Protection stays in the repository that wrote it. What an extended base gives a
 project is its shape: every path it may hold. A project fills the shape in, and a
 [layer](docs/CONFIG.MD#a-layer-beside-a-project) adds to it.
 
 `espalier lint --base origin/main` reports every change that needs approval, so
-a project can require it, and a module the project writes can add revisions to
-check against, such as its last release. `espalier build` writes a map of which
+a project can require it. `espalier build` writes a map of which
 rules may change into `espalier/AGENTS.MD`, where an agent about to change one
 reads first. See [protection](docs/LOCKS.MD).
 
-The same setting can fence one piece of work. `espalier guard --close .
+What is released is a promise of another kind: a migration that ran does not change,
+and version 1 of an API may grow and not shrink. A rule says so in `beforeRelease`,
+beside its `lint`, which compares each changed file with the last release:
+
+```js
+export function beforeRelease({ change, emit }) {
+  if (change === "added") return;
+  emit({ code: "migration_changed", message: "This migration is released. Add a new one instead." });
+}
+```
+
+The same `lint --base` runs it, and `lint.released: v*` says which tags are releases.
+See [checks against the last release](docs/RELEASES.MD).
+
+`protection` can fence one piece of work too. `espalier guard --close .
 --open src/components/Checkout/` freezes everything but the checkout component
 for an agent building it on a branch, and `espalier unguard` takes the fence
 back. See [`espalier guard`](docs/cli/guard/README.MD).

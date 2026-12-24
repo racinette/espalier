@@ -1262,7 +1262,7 @@ The child is an ordinary directory of its own kind. A slot is instantiated by
 any governed file beneath it, as a dynamic directory is, whether or not the
 level it is in is occupied, so a slot that exists requires its `default.tsx`.
 It is declared at its real path by its own segment, `instanceOf = "@[slot]"`,
-and may be abstract or append-only; see
+and may be abstract; see
 [Declaring an instance at depth](INSTANCES.MD#declaring-an-instance-at-depth).
 Under `{name}(0..)` it is in addition a level of the contract when the
 contract's files occupy it. A file of the child's own, such as its

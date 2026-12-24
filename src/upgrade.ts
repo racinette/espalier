@@ -4,9 +4,8 @@
 // `migrate` rewrites one from it, so both follow one table.
 // docs/cli/migrate/README.MD "`protection`".
 
-import { RECURSIVE_NAME, type EspalierLayer, type ModuleRecord, type RuleModule } from "./compile.js";
+import { type EspalierLayer, type ModuleRecord, type RuleModule } from "./compile.js";
 import { fail } from "./errors.js";
-import { quoteMask } from "./pattern.js";
 import { describesDirectory, directoryOf, isWildcard, moduleAbove, type Protection } from "./protection.js";
 
 /** What one module says with the exports `protection` replaced. */
@@ -31,13 +30,21 @@ export interface SilentException {
 /**
  * What a translation changes that the setting does not say:
  * `closed`: files could join the frozen thing, and no longer can;
- * `admits`: no file could join the frozen pattern, and new ones now can;
- * `decide`: it was sealed and not frozen, which has no translation;
- * `each`: it froze something in each member of a pattern, which is no one thing;
+ * `decide`: it was sealed and not frozen, or a grouping was, which has no translation;
+ * `released`: it held the files of a pattern, which a `beforeRelease` compares with the last release;
+ * `group`: it held a declared group in each member of a pattern directory, which is no one thing;
  * `follows`: an unlocked module under a freeze, which now fixes rules too;
- * `held`: a member thawed under its pattern's freeze, which `appendOnly` holds with the others.
+ * `held`: a member thawed under its pattern's freeze, which the pattern's `beforeRelease` checks with the others.
  */
-export type Effect = "closed" | "admits" | "decide" | "each" | "follows" | "held";
+export type Effect = "closed" | "decide" | "released" | "group" | "follows" | "held";
+
+/**
+ * What a freeze or a seal on many files let a change do to them:
+ * `"grows"`: files may join, and none may change or go;
+ * `"members"`: files may change, and none may join or go;
+ * `"nothing"`: neither.
+ */
+export type Held = "grows" | "members" | "nothing";
 
 /** One module's settings, translated. */
 export interface Translation {
@@ -47,8 +54,8 @@ export interface Translation {
   replaced: Replaced;
   /** What it says now; null where it says nothing and follows the setting above it. */
   protection: Protection | null;
-  /** Whether its freeze was one of a pattern's members, which `appendOnly` says now. */
-  appendOnly: boolean;
+  /** What it held of the files of a pattern, which a `beforeRelease` says now; null where it held one thing or none. */
+  held: Held | null;
   effects: Effect[];
 }
 
@@ -58,18 +65,11 @@ export interface Upgrading {
   unmarked: "old" | "current";
 }
 
+const leafOf = (at: string): string => at.slice(at.lastIndexOf("/") + 1);
+
 type Layer = EspalierLayer & { protection: Map<string, Protection> };
 
 const KEYS = ["locked", "frozen", "sealed"] as const;
-
-/** Whether a module is a pattern, or a directory module of one, whose members `appendOnly` can hold fixed. */
-const isCollection = (module: string): boolean => {
-  const name = quoteMask(describesDirectory(module) ? directoryOf(module) : module).split("/").at(-1)!;
-  return name.includes("[") && !RECURSIVE_NAME.test(name);
-};
-
-/** Whether an old module held the members of its pattern fixed. A seal without a freeze is read as the stricter thing. */
-export const heldMembers = (modulePath: string, { frozen, sealed }: RuleModule): boolean => (frozen === true || sealed === true) && isCollection(modulePath);
 
 /** The settings a module makes with the old exports; null when it makes none. */
 export function replacedBy(code: "module_invalid_export" | "malformed_node_description", modulePath: string, module: RuleModule): Replaced | null {
@@ -151,12 +151,18 @@ export class Upgrade {
     }
   }
 
+  /** Whether any layer froze the pattern a file is declared a member of, or did until its migration left a `beforeRelease` there. */
+  private froze(contract: string | undefined, checking: ReadonlySet<string>): boolean {
+    return contract !== undefined && !describesDirectory(contract) && (checking.has(contract) || this.found.some((layer) => layer?.get(contract)?.frozen === true));
+  }
+
   /**
    * Translates every old setting, once each module's contract is known, and
    * states it in its layer. Each layer answers for itself: a base's freeze or
-   * lock guards the base's own source now.
+   * lock guards the base's own source now. `checking` names the modules with
+   * a `beforeRelease`.
    */
-  translate(layers: readonly EspalierLayer[], modules: ReadonlyMap<string, ModuleRecord>, held: ReadonlySet<string>): void {
+  translate(layers: readonly EspalierLayer[], modules: ReadonlyMap<string, ModuleRecord>, checking: ReadonlySet<string>): void {
     const views = layers as readonly Layer[];
     /** Whether a lock, a freeze or a seal above a module covers it: the nearest directory's that says so. */
     const covered = (key: "locked" | "frozen" | "sealed", layer: number, module: string): boolean => {
@@ -173,25 +179,24 @@ export class Upgrade {
         const effects: Effect[] = [];
         const { locked, frozen, sealed } = replaced;
         // A declared group is one thing, whatever placeholders its name keeps.
-        const group = isCollection(module) && !describesDirectory(module) && modules.get(module)?.contract !== undefined;
+        const contract = modules.get(module)?.contract;
+        const group = isWildcard(leafOf(module)) && !describesDirectory(module) && contract !== undefined;
         const thing = !isWildcard(group ? directoryOf(module) : module);
         const own = view.protection.get(module);
         let protection: Protection | null = own ?? (locked === undefined ? null : locked ? "locked" : "open");
-        if ((sealed === true && own !== "frozen" && (own !== undefined || frozen !== true)) || replaced.groupings.some((grouping) => grouping.sealed)) effects.push("decide");
+        const held: Held | null = thing || (frozen !== true && sealed !== true) ? null : frozen !== true ? "members" : sealed === true ? "nothing" : "grows";
+        if ((thing && sealed === true && own !== "frozen" && (own !== undefined || frozen !== true)) || replaced.groupings.some((grouping) => grouping.sealed)) effects.push("decide");
+        if (held !== null) effects.push(group ? "group" : "released");
         if (own !== undefined) {
           // It says both: the new export is what it says, and a seal it leaves
           // is still a person's to decide, unless a freeze already does.
         } else if (!thing) {
-          if (frozen === true) {
-            if (!isCollection(module) || group) effects.push("each");
-            else if (describesDirectory(module)) { if (sealed !== true) effects.push("closed"); }
-            else if (sealed === true) effects.push("admits");
-          }
+          // Its rule keeps the lock it had, and its files are compared with the last release.
         } else if (frozen === true) {
           protection = "frozen";
           if ((describesDirectory(module) || group) && !(sealed ?? covered("sealed", layer, module))) effects.push("closed");
           if (locked === false) effects.push("follows");
-        } else if (frozen === false && locked === undefined && held.has(module) && !covered("frozen", layer, module)) {
+        } else if (frozen === false && locked === undefined && this.froze(contract, checking) && !covered("frozen", layer, module)) {
           protection = null;
           effects.push("held");
         } else if (frozen === false) {
@@ -202,7 +207,7 @@ export class Upgrade {
           if (locked === false) effects.push("follows");
           if (sealed === false) effects.push("closed");
         }
-        this.translations.push({ module, layer, replaced, protection, appendOnly: own === undefined && frozen === true && !thing && isCollection(module) && !group, effects });
+        this.translations.push({ module, layer, replaced, protection, held: group ? null : held, effects });
         const strict = sealed === true && thing ? "frozen" : protection;
         if (strict !== null) view.protection.set(module, strict);
       }

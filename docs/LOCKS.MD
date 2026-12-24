@@ -1,9 +1,9 @@
-# Protection, append-only collections, and the shape a base gives
+# Protection, and checking a change against a base revision
 
 What does not change in an espalier's repository, what an agent may do there
 without asking, and how a change is checked.
 
-Four sentences carry the whole model:
+Three sentences carry the whole model:
 
 1. A rule applies to everything it matches, unless a narrower pattern takes it
    or an exception says that it is one.
@@ -11,11 +11,11 @@ Four sentences carry the whole model:
    that tree exists in it.
 3. `protection` says what does not change in this repository without approval:
    nothing, the rules, or the rules and their files.
-4. `appendOnly` says that a collection grows: new members may come, and old ones
-   do not change.
 
 The second is the subject of [CONFIG.MD](CONFIG.MD#building-on-a-base), and the
-others of this page.
+others of this page. What may not break once it is released, such as a migration or
+version 1 of an API, is a question for a rule's `beforeRelease`:
+[RELEASES.MD](RELEASES.MD).
 
 ```js
 // espalier/ESPALIER.mjs: the architecture is settled
@@ -26,15 +26,12 @@ export const protection = "frozen";
 
 // espalier/src/experiments/ESPALIER.mjs: still being designed
 export const protection = "open";
-
-// espalier/migrations/[number=0000]_[name].sql.mjs: a merged migration never changes
-export const appendOnly = true;
 ```
 
 In that project an agent writes code, creates `src/features/billing/` under
-`[feature]/`, describes it in a note of its own, and adds the next migration,
-all without asking. It asks before it edits the rule for features, adds a
-folder no rule knows, or touches a migration that is already merged.
+`[feature]/` and describes it in a note of its own, all without asking. It asks
+before it edits the rule for features, adds a folder no rule knows, or touches the
+license.
 
 ## The three values
 
@@ -166,93 +163,15 @@ is still empty, and no first note on a member. A module nearer the file may say
 `"open"` or `"locked"`, and its files are free.
 
 A pattern, a pattern directory, a recursive directory and a grouping are not
-things, so freezing one is refused, and the message names
-[`appendOnly`](#append-only-collections). Whatever stands beneath a pattern exists
+things, so freezing one is refused. A pattern whose files do not change once they are
+released says so with a [`beforeRelease`](RELEASES.MD), which the message names, and
+its new files stay free until then. Whatever stands beneath a pattern exists
 once for each member, so it is refused there as well: `[feature]/generated/` is as
 many directories as there are features. Each is frozen by a module of its own, such
 as `billing/generated/ESPALIER.mjs`.
 
 To edit one frozen file, make the edit and have the finding approved. No
 setting needs to change for that.
-
-## Append-only collections
-
-`appendOnly = true` on a pattern holds each of its members fixed once it is
-merged, and lets new ones come:
-
-| On | A member is | An old one |
-|---|---|---|
-| a file pattern, `[number]_[name].sql` | a file | is not edited, removed or renamed |
-| a pattern directory, `releases/v[release=0+]/` | a directory | the same for every file in it, and none is added |
-| a grouping, `appendOnly: true` in `groups` | a group | the same for each of its files, and none is added |
-
-The unit matters. With append-only files, `0003_03_users.sql` may join the steps
-of migration `0003`. With append-only groups it may not, since that migration
-exists already.
-
-It says how a collection works, in any repository that has it, so it is part of
-the rule, like `abstract`, and separate from `protection`: a base states it and
-every project that extends it follows. A layer or a project may add it to a base's
-pattern and never take it away. No member can be let out: one that has to change is
-edited, and the finding is approved.
-
-It is refused on a name that is not a pattern, and on a recursive directory,
-`[segment]+/`, whose members lie inside one another: a new directory beneath an old
-one would be a new member and a change to an old one. A pattern inside it may say
-it, and its members are files.
-
-A thing that is finished when someone says so, and not when it is merged, is not
-append-only. Release notes are edited until they are published, so each is
-[frozen](#frozen-files) by its own module then.
-
-### What counts as old
-
-**A member is old once it is on the main branch**, as far as the current branch has
-taken it in. The configuration names that branch:
-
-```yaml
-lint:
-  main: origin/main
-```
-
-`lint --base` looks for old members, and for the rules that make them so, in the
-commit where `HEAD` left [`lint.main`](CONFIG.MD#lintmain). So a new migration is
-written, committed and corrected as often as its branch needs, and is fixed once it
-is merged. The tip of the main branch would not do: a branch behind it would seem to
-delete every member it has not seen.
-
-Without `lint.main`, with one that names no commit, or in a shallow clone that holds
-no commit the two have in common, `lint --base` stops with `main_unavailable`. It
-does not try another revision, since each gives a different answer.
-
-### What counts as a change
-
-**An old member is reported when it changed since the revision `--base` names**, as a
-frozen file is. The two questions are separate: the main branch says what is old, and
-`--base` says since when. Say that an edit to a merged migration was approved and
-committed on a branch:
-
-| Run | Reports |
-|---|---|
-| `lint --base HEAD`, in the hook of a later commit | nothing, until the migration changes again |
-| `lint --base origin/main`, on the pull request | the edit, for whoever approves the merge |
-
-A file that is again as the main branch had it is no change, whatever `--base` names,
-so undoing an approved edit is free. What the main branch has gained or changed since
-this one left it is never this one's change either. And where `--base` names something
-older, such as the last release, a merged member it does not know yet is still held.
-
-### What the check does not see
-
-**An edit pushed straight to the main branch is not seen by a later check.** `HEAD`
-is the main branch then, and is compared with itself. A commit hook that runs
-`lint --base HEAD` sees it before it is committed, and so does a check on a pull
-request before it is merged.
-
-**A project that moves to another folder of its repository starts again.** The commit
-the branch left the main branch at has nothing at the new path, so until the move is
-merged every member there counts as new, and a change to one is not reported. Merge
-the move by itself.
 
 ## Beneath a recursive directory
 
@@ -279,10 +198,9 @@ What a base decides for its projects is their shape. It needs no lock and no
 approval, since a project that steps outside does not compile:
 [CONFIG.MD](CONFIG.MD#building-on-a-base) says what a project may add, and how a
 layer adds the rest. A base that wants something to hold in every project's
-file, such as a compiler option, states a check for it.
-
-`appendOnly` is part of the shape and does reach the projects, and each names its own
-`lint.main`.
+file, such as a compiler option, states a check for it. A
+[`beforeRelease`](RELEASES.MD) is such a check: it is part of the rule, so it reaches
+the projects, and each names its own release.
 
 ## What agents read
 
@@ -290,18 +208,16 @@ There are two maps, one for each kind of work:
 
 | Working on | Reads | Marks |
 |---|---|---|
-| code | the project map, in the generated documents | ❄️ where a freeze begins, ☀️ where one ends, `(append-only)` on a pattern |
+| code | the project map, in the generated documents | ❄️ where a freeze begins, ☀️ where one ends |
 | rules | [the rules map](#the-rules-map), in `espalier/AGENTS.MD` | open or locked |
 
 The project map shows no locks. Beside code, a lock mark would read as "do not
 touch" in the places where the work belongs. Where something is protected, each
 document says in one line to read the rules map before changing a rule, and the
-root's instructions say what needs approval, and what an append-only collection
-allows.
+root's instructions say what needs approval.
 
 `espalier explain` answers for one path, with `protection` and `protectedBy`
-for its rule, `files` for the file where that differs, and `appendOnly` for the
-collections that hold it. Computed guidance receives
+for its rule, and `files` for the file where that differs. Computed guidance receives
 [`protection`](TYPES.MD#guidance).
 
 ### The rules map
@@ -344,26 +260,25 @@ espalier lint --base HEAD          # what the working tree changes, while workin
 `--base` names a git revision. Lint then also reads the repository as it was
 there and reports every protected thing that changed between it and the working
 tree, uncommitted edits included. Each change is judged by the settings at that
-revision, so a change cannot unlock what it edits. [Append-only
-collections](#what-counts-as-old) are checked in the same run, where the main branch
-says which members are old.
+revision, so a change cannot unlock what it edits. The same run asks each
+[`beforeRelease`](RELEASES.MD) what is new since the revision.
 Without `--base`, lint never consults git.
 
 | Issue | When |
 |---|---|
 | `locked_module_changed` | a locked or frozen module, or a repository file it imports, changed or was removed |
 | `locked_directory_changed` | a module was added in a locked or frozen place, or takes names from a protected rule, and is not one of the [free additions](#what-locked-means); the message says why |
-| `locked_config_changed` | in `espalier.config.yaml`, `extends` or `root` changed where the revision extends a base; or, while anything was protected, `extends`, `root`, `addons`, `lint.main` or [`lint.bases`](#choosing-the-bases) changed, or the module `lint.bases` names or a file it imports. A change to `lint.main` is reported beside an append-only collection too |
+| `locked_config_changed` | in `espalier.config.yaml`, `extends` or `root` changed where the revision extends a base; or, while anything was protected, `extends`, `root`, `addons` or [`lint.released`](CONFIG.MD#lintreleased) changed, or the module `lint.released` names or a file it imports |
 | `untraceable_import` | a locked module, or a repository file it imports, imports a computed path |
 | `frozen_file_changed` | a frozen file changed, was removed or renamed, or a file joined a frozen directory or group; `added` tells the last apart |
-| `append_only_changed` | a file of an old member of an append-only collection changed, was removed or renamed, or a file joined an old directory or group |
 
-They are errors, and name the revision as `base` in their metadata. A module
+They are errors, and name the revision as `base` in their metadata. Each is
+[`approvable`](RELEASES.MD#approval-in-a-commit-gate) in JSON output but
+`untraceable_import`, which every run reports until the import is mended. A module
 issue sits on the module, with `module` and `lockedBy`, the module whose export
 decided it. A repository file that locked modules import is reported once, on
 that file, with `via`, the importing `modules`, and `lockedBy`. A file issue
-sits on the file, with `frozenBy`, `deleted` and `added`, or for an append-only one
-`appendOnlyBy`, `unit`, `deleted`, `added` and `main`. Path arguments scope
+sits on the file, with `frozenBy`, `deleted` and `added`. Path arguments scope
 them like any other issue.
 
 A module is compared together with every repository file it imports by a
@@ -389,7 +304,7 @@ before a failing check may be overridden:
 ```yaml
 - uses: actions/checkout@v4
   with:
-    fetch-depth: 0 # append-only collections need the commit this branch started from
+    fetch-depth: 0 # the revision, and the tags a beforeRelease compares with
 - run: npx espalier lint --base origin/main
 ```
 
@@ -403,7 +318,7 @@ protection:
 | `extends` or `root` in a configuration that extends a base, whatever is protected | `locked_config_changed` |
 | `extends` where there was none | `locked_config_changed`, only while something is protected |
 | a module of the project, the first one on a base's rule included | under the project's own protection, as without `extends` |
-| a member of a base's append-only collection | `append_only_changed` |
+| a released file that a base's `beforeRelease` holds | with the code that rule gives |
 | anything in a base: its rules, configuration, addons, or the files they import | no |
 | the installed version of the package `extends` names | no |
 
@@ -445,8 +360,8 @@ that names a `.gitignore` only its projects have in `ignoreFiles` stops with
 reports by the layer's own protection: the locked rules that changed, and its
 configuration. It reads no project file, runs no check and loads no
 [addon](CONFIG.MD#addons), and says so. A file outside the rules that a locked one
-imports is part of them, and is reported when it changes. Freezes and append-only
-collections are not checked, since the files are elsewhere. A rule module may import
+imports is part of them, and is reported when it changes. Freezes are not checked and
+no `beforeRelease` runs, since the files are elsewhere. A rule module may import
 from the rest of the repository, as one inside a package often does.
 
 Run it once for each layer that has a configuration. A layer that lies inside a
@@ -484,73 +399,13 @@ Anything else that keeps the revision from being read stops the run with
 installed version cannot load. A revision with no configuration protects
 nothing.
 
-### Choosing the bases
+### One revision
 
-`--base` names one revision: what the change is being merged into, which only
-the caller knows. Which other revisions the change must also answer to is the
-project's own policy, such as its last release, a release branch, or a tag
-for each package, so espalier does not guess it from a versioning scheme.
-`lint.bases` in `espalier.config.yaml` names a module that decides:
-
-```js
-// tools/espalier-bases.mjs
-import { execFileSync } from "node:child_process";
-
-export default ({ base, root }) => {
-  const release = execFileSync("git", ["describe", "--tags", "--abbrev=0", base], { cwd: root, encoding: "utf8" }).trim();
-  return [base, release];
-};
-```
-
-`lint --base <rev>` then checks the change against every revision the module
-returns, and only those. The module sees only the revision, so it tells the
-checks a project runs apart by where that revision lies. A
-[guard commit](#guarding-a-piece-of-work) is on a working branch, and checking
-against an older release there would report every change since it beside the
-work's own, so the module returns such a base alone:
-
-```js
-// tools/espalier-bases.mjs
-import { execFileSync } from "node:child_process";
-
-const git = (root, ...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
-
-export default ({ base, root }) => {
-  // A base the main branch does not contain, such as a guard commit, is checked alone.
-  try { git(root, "merge-base", "--is-ancestor", base, "origin/main"); } catch { return [base]; }
-  return [base, git(root, "describe", "--tags", "--abbrev=0", base)];
-};
-```
-
-The default export receives `base`, the revision
-`--base` named, and `root`, the project's absolute directory, and returns an
-array of revisions, or a promise of one. It is called once per run, and each
-espalier, nested ones included, calls its own. Without `lint.bases` the list
-is `<rev>` alone.
-
-The module, and the configuration naming it, are read at the `--base`
-revision, never from the working tree. Whatever chooses what a change is
-judged against cannot be part of that change: a branch that edited the module
-to return nothing would otherwise pass every check. An edit to the module takes
-effect once it is merged into the revision later changes name, and while the
-espalier protects something there, the edit is itself a
-`locked_config_changed`. A module that only a base's configuration names is
-read with the base: at the revision where a relative `extends` reaches it, and
-from the installed package otherwise. An edit to it is the base's, and is not
-reported.
-
-A finding the change shows against several of the revisions is reported once,
-against the first in the list that shows it. A revision further back than
-`--base` answers for everything since it, so a change approved since then,
-such as an approved edit to a frozen file, is reported on every later change until
-that revision moves past it; choosing the revisions decides how long an
-approval lasts. An approved edit to an append-only member is reported until it is
-merged, and not after. A module that fails to import, has no function as its default
-export, throws, or returns anything but a non-empty array of non-empty strings
-stops the run with `invalid_bases`. An empty list is refused rather than read
-as "check nothing": return `[base]` to check against the named revision alone.
-`--base` given twice is refused for the same reason the module exists: a
-second revision belongs in policy the project versions, not in one CI line.
+`--base` names one revision: what the change is being merged into, which only the
+caller knows. It is refused when given twice. Compared with an older revision as well,
+such as the last release, an approved edit to a frozen file would be reported again on
+every change until the next release. What has to be compared with the release says so
+in a rule, whose [approved findings last](RELEASES.MD#when-it-runs-and-approval).
 
 ## Guarding a piece of work
 
@@ -575,6 +430,5 @@ and rules may not: a feature works within the architecture. One guard is in
 place at a time, and lint reports one left behind as `guard_in_place`.
 
 A guard closes files, directories and declared groups. A pattern is closed by the
-directory that holds it. An append-only collection in a closed directory admits
-nothing while the guard is in place, and opening the directory leaves its old
-members fixed.
+directory that holds it. A guard says nothing to a [`beforeRelease`](RELEASES.MD),
+which runs as it does without one.

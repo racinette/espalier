@@ -50,9 +50,10 @@ Report the path and role the work needs and pause that part of the work. Do not
 hide the gap in a catch-all. A frozen file does not change, and a frozen directory
 or group takes no new one. `espalier help locks` has the details.
 
-A collection that grows and whose old members stay as they are, such as migrations,
-says `appendOnly = true` on its pattern, or `appendOnly: true` on its grouping.
-`"frozen"` on a pattern is refused.
+A file that may not change once it is released, such as a migration, or that may
+only grow, such as an API, says so in its rule: `beforeRelease`, beside `lint`,
+compares it with the last release. `espalier help releases` has examples. `"frozen"`
+on a pattern is refused.
 
 Where `extends` names a base, the base is the shape of the project, and nothing
 outside it can exist here. Its rules have no file here. You may declare members of

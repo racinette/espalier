@@ -1,0 +1,4 @@
+{
+  "exit": 2,
+  "error": { "code": "config_unknown_key", "message": "lint.bases has been removed: locks and frozen files are compared with the revision --base names alone, and what may not break since a release is a rule's `beforeRelease`, compared with the one lint.released names. Delete the key; `espalier help releases` describes both" }
+}

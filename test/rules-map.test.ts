@@ -67,7 +67,7 @@ test("the map lists where the answer changes, and what leads there", () => {
     "espalier/src/features/checkout/ESPALIER.mjs": LOCKED,
     "espalier/src/index.ts.mjs": OPEN,
     "espalier/src/other.ts.mjs": NOTE,
-    "espalier/migrations/[n=00].sql.mjs": "export const appendOnly = true;\n",
+    "espalier/migrations/[n=00].sql.mjs": NOTE,
   }, (at) => {
     assert.equal(at.map(), [
       "espalier/           locked",

@@ -76,8 +76,7 @@ working tree, and the working tree is always held to it.
   working tree's `node_modules` rather than installing `<ref>`'s dependencies,
   so version bumps to an npm base package remain governed by lockfile review.
   A base extended by package name, a linked workspace package included, is
-  therefore the installed one on both sides, and its append-only collections are
-  those it has now.
+  therefore the installed one on both sides.
 - **Reading project files inside computed `guidance()` / `description()`:**
   Base rules can read project-owned JSON files during `lint` and
   `addons.prepare` via `ctx.read()`. Exposing snapshot reads to `build`-time

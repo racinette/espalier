@@ -15,6 +15,9 @@ export function jobLimit(value: unknown = "auto"): number {
   return value;
 }
 
+/** Receives an issue, and which invocation of a `beforeRelease` found it. */
+export type Recorder = (issue: Issue, from?: number) => void;
+
 class Client {
   readonly worker: Worker;
   readonly ready: Promise<void>;
@@ -24,7 +27,7 @@ class Client {
   private exited = false;
   private disposing = false;
 
-  constructor(data: WorkerInputs, record: (issue: Issue) => void, private abort: (cause: unknown) => void) {
+  constructor(data: WorkerInputs, record: Recorder, private abort: (cause: unknown) => void, private tolerant: boolean) {
     this.ready = new Promise((resolve, reject) => this.pending.set(0, { resolve, reject }));
     // input-type requires a string entry. A dynamic import works in either
     // input mode and preserves Node's default runtime/loader flag inheritance.
@@ -35,8 +38,8 @@ class Client {
       ...(stringEntry ? { eval: true } : {}),
     });
     this.closed = new Promise((resolve) => this.worker.once("exit", () => resolve()));
-    this.worker.on("message", (message: { type: string; id: number; issue: Issue; failure: Failure }) => {
-      if (message.type === "issue") { record(message.issue); return; }
+    this.worker.on("message", (message: { type: string; id: number; issue: Issue; from?: number; failure: Failure }) => {
+      if (message.type === "issue") { record(message.issue, message.from); return; }
       const pending = this.pending.get(message.id);
       if (pending === undefined) return;
       this.pending.delete(message.id);
@@ -45,7 +48,7 @@ class Client {
         // A failed setup closes its port. Preserve that failure rather than
         // racing its expected exit against the ready promise's rejection.
         if (message.id === 0) this.disposing = true;
-        this.abort(error);
+        if (message.id === 0 || !this.tolerant) this.abort(error);
         pending.reject(error);
       } else pending.resolve();
     });
@@ -92,14 +95,15 @@ class Client {
   }
 }
 
-export async function runJobs(data: WorkerInputs, jobs: Job[], limit: number, record: (issue: Issue) => void): Promise<void> {
+/** Runs every job; with `tolerate`, one that fails is told there and the others still run. */
+export async function runJobs(data: WorkerInputs, jobs: Job[], limit: number, record: Recorder, tolerate?: (cause: unknown) => void): Promise<void> {
   const clients: Client[] = [];
   let problem: unknown;
   let failed = false;
   const remember = (cause: unknown): void => { if (!failed) { failed = true; problem = cause; } };
   try {
     for (let i = 0; i < Math.min(limit, Math.max(1, jobs.length)); i++) {
-      const client = new Client(data, record, remember);
+      const client = new Client(data, record, remember, tolerate !== undefined);
       clients.push(client);
       // Attach immediately so a failure during construction of another worker is observed.
       void client.ready.catch(remember);
@@ -111,7 +115,7 @@ export async function runJobs(data: WorkerInputs, jobs: Job[], limit: number, re
         const job = jobs[next++];
         if (job === undefined) return;
         try { await client.run(job); }
-        catch (cause) { remember(cause); }
+        catch (cause) { (tolerate ?? remember)(cause); }
       }
     }));
   } catch (cause) { remember(cause); }

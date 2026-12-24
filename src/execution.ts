@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 import { createEmit, within } from "./context.js";
 import { fail, OperationalError } from "./errors.js";
 import { matchGlob } from "./files.js";
+import { ObjectReader } from "./git.js";
 import type { CaptureValue } from "./match.js";
 import type { Issue } from "./output.js";
 
@@ -149,6 +150,18 @@ export interface Invocation {
   group?: string;
   /** The module declares one group of `group`, and its own `lint` runs over `matches`. */
   declaredGroup?: true;
+  /** It runs `beforeRelease` in place of `lint`, with what the release holds of the same thing. */
+  released?: ReleasedSide;
+}
+/** How a file differs from the last release. */
+export type Change = "added" | "modified" | "deleted";
+export interface ReleasedSide {
+  /** Tells the findings of one invocation from another's. */
+  id: number;
+  /** For one file. */
+  change?: Change;
+  /** For an aggregate or a group. */
+  matches?: Array<{ path: string; captures: Record<string, CaptureValue> }>;
 }
 export type Job = Invocation[];
 export interface WorkerInputs {
@@ -157,6 +170,40 @@ export interface WorkerInputs {
   addons: string[];
   prepared: unknown[];
   sources: SourceSnapshot;
+  /** The last release, where a `beforeRelease` runs. */
+  release?: ReleaseFiles;
+}
+/** The files of a release that the espalier governs. */
+export interface ReleaseFiles {
+  /** The repository whose git holds them. */
+  root: string;
+  revision: string;
+  /** Each file's object, by its path. */
+  files: Map<string, string>;
+}
+/** The files of a release, read when a rule asks for one. */
+export interface OpenRelease {
+  revision: string;
+  files(pattern: string): Promise<string[]>;
+  read(path: string, whose: string): Promise<string>;
+  close(): void;
+}
+export function openRelease(release: ReleaseFiles | undefined): OpenRelease | undefined {
+  if (release === undefined) return undefined;
+  const { root, revision, files } = release;
+  const objects = new ObjectReader(root);
+  return {
+    revision,
+    async files(pattern) { return [...files.keys()].filter((file) => matchGlob(pattern, file)); },
+    async read(target, whose) {
+      const normalized = within(target, whose);
+      const object = files.get(normalized);
+      if (object === undefined) fail("read_ungoverned", `${whose}: "${normalized}" is not among the files of the last release (${revision.slice(0, 12)}) that this espalier governs`);
+      try { return await objects.read(object); }
+      catch (cause) { fail("read_failed", `${whose}: could not read "${normalized}" in the last release: ${(cause as Error).message}`); }
+    },
+    close() { objects.close(); },
+  };
 }
 export interface Failure { code: string; message: string; detail: Record<string, unknown> }
 export function failure(cause: unknown): Failure {
@@ -165,39 +212,45 @@ export function failure(cause: unknown): Failure {
     : { code: "worker_failed", message: (cause as Error)?.message ?? String(cause), detail: {} };
 }
 
-export async function executeJob(data: WorkerInputs, job: Job, addons: Record<string, unknown>, record: (issue: Issue) => void): Promise<void> {
+/** What each kind of check calls a file it may read only by name. */
+const NAMES = { group: "a grouping", aggregate: "an aggregate constraint" } as const;
+
+export async function executeJob(
+  data: WorkerInputs, job: Job, addons: Record<string, unknown>, release: OpenRelease | undefined, record: (issue: Issue, from?: number) => void,
+): Promise<void> {
   for (const invocation of job) {
+    const { modulePath, group, matches, released } = invocation;
     const module = await import(pathToFileURL(invocation.moduleFile).href);
-    const context = inputs(data.sources, invocation.modulePath, data.root);
-    const { emit, settle } = createEmit({ ...invocation, record });
+    const context = inputs(data.sources, modulePath, data.root);
+    const { emit, settle } = createEmit({
+      ...invocation, ...(released === undefined ? {} : { approvable: true }), record: (issue) => record(issue, released?.id),
+    });
+    const kind = group !== undefined ? "group" as const : matches !== undefined ? "aggregate" as const : null;
+    /** Reads the invocation's own file where it has one, and else only what it names. */
+    const reading = (read: (target: string) => Promise<string>) => async (target?: string): Promise<string> => {
+      if (target === undefined && kind !== null) fail("read_failed", `${modulePath}: ${NAMES[kind]} must name the file to read`);
+      return read(target ?? invocation.path);
+    };
     try {
       // A module, or a grouping, may carry guidance and nothing to check.
-      const check = invocation.group === undefined || invocation.declaredGroup ? module.lint : module.groups[invocation.group].lint;
+      const owner = group === undefined || invocation.declaredGroup ? module : module.groups[group];
+      const check = released === undefined ? owner.lint : owner.beforeRelease;
       if (typeof check !== "function") continue;
-      if (invocation.group !== undefined) {
-        await check({
-          root: data.root, group: invocation.group, path: invocation.path, pattern: invocation.pattern, captures: invocation.captures,
-          matches: invocation.matches, files: context.files, emit, addons,
-          read: (target?: string) => {
-            if (target === undefined) fail("read_failed", `${invocation.modulePath}: a grouping must name the file to read`);
-            return context.read(target);
-          },
-        });
-      } else if (invocation.matches !== undefined) {
-        await check({
-          root: data.root, matches: invocation.matches, patterns: invocation.patterns, files: context.files, emit, addons,
-          read: (target?: string) => {
-            if (target === undefined) fail("read_failed", `${invocation.modulePath}: an aggregate constraint must name the file to read`);
-            return context.read(target);
-          },
-        });
-      } else {
-        await check({ root: data.root, path: invocation.path, pattern: invocation.pattern, captures: invocation.captures,
-          read: (target?: string) => context.read(target ?? invocation.path), files: context.files, emit, addons });
-      }
+      await check({
+        root: data.root,
+        ...(kind === "aggregate" ? { patterns: invocation.patterns } : { path: invocation.path, pattern: invocation.pattern, captures: invocation.captures }),
+        ...(group === undefined ? {} : { group }),
+        ...(matches === undefined ? {} : { matches }),
+        ...(released?.change === undefined ? {} : { change: released.change }),
+        ...(released === undefined ? {} : { released: {
+          revision: release!.revision, files: release!.files, read: reading((target) => release!.read(target, modulePath)),
+          ...(released.matches === undefined ? {} : { matches: released.matches }),
+        } }),
+        read: reading(context.read), files: context.files, emit, addons,
+      });
     } catch (cause) {
       if (cause instanceof OperationalError) throw cause;
-      fail("rule_threw", `${invocation.modulePath} threw while linting ${invocation.path}: ${(cause as Error).message}`);
+      fail("rule_threw", `${modulePath} threw ${released === undefined ? "while linting" : "in beforeRelease on"} ${invocation.path}: ${(cause as Error).message}`);
     } finally {
       settle();
     }

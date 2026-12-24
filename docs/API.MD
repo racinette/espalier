@@ -105,7 +105,7 @@ test("the repository conforms", async () => {
 | `paths` | every visible file | limit the run to a subtree |
 | `rule` | every rule | run one rule module only, by espalier-relative path |
 | `jobs` | each project's `lint.jobs`, otherwise `"auto"` | positive safe integer worker limit, or automatic sizing; an explicit value overrides nested projects too |
-| `base` | none | a git revision to check the change against, together with the revisions [`lint.bases`](LOCKS.MD#choosing-the-bases) chooses, as `lint --base` does; see [LOCKS.MD](LOCKS.MD#checking-against-a-base-revision) |
+| `base` | none | a git revision to check the change against, as `lint --base` does; see [LOCKS.MD](LOCKS.MD#checking-against-a-base-revision) and [RELEASES.MD](RELEASES.MD) |
 
 The package exports `Jobs` and `PrepareContext` types for worker limits and
 addon preparation:
@@ -133,6 +133,11 @@ counting warnings filters on it, as the human summary does. A warning or info
 its rule emitted with `ignorable: false` carries `ignorable: false`, and no
 other issue has the field. See
 [Ignoring a warning](cli/lint/README.MD#ignoring-a-warning).
+
+An issue that a person may approve carries
+[`approvable: true`](RELEASES.MD#approval-in-a-commit-gate), and no other issue has the
+field. The line that says that nothing was released yet is a warning of the run, which
+`check` does not return.
 
 Child espaliers are visited exactly as the CLI visits them, and their issues arrive in the same array with paths relative to the outer project root and `espalier` naming the one that reported them. A failure inside a child raises, like any other, once the runs that could still complete have — the first in path order, with the child's directory on the front of the message.
 
@@ -188,6 +193,7 @@ The first argument is the module — whatever `import` gave you. It is not looke
 | `read` | derived from `tree` | override for an exotic reader |
 | `files` | derived from `tree` | override for an exotic lister |
 | `addons` | `{}` | whatever the rule expects to find there |
+| `released` | absent | the last release, to run [`beforeRelease`](#testing-a-beforerelease) in place of `lint` |
 | `rule` | `null` | the module path to record on emitted issues |
 | `guidance` | absent | explicit `RuleGuidanceContext`, required when the module's `guidance` or `description` is a function |
 
@@ -266,6 +272,39 @@ fresh findings after source and implementation changes. Test semantic reuse befo
 whole-repository performance; copying the entire application into every
 counterexample repeats compiler work without establishing these boundaries.
 
+### Testing a `beforeRelease`
+
+With `released`, each of the three helpers runs the module's `beforeRelease` in place
+of its `lint`, over two sides that are both plain data:
+
+```js
+import { runRule } from "espalier";
+import * as rule from "../espalier/migrations/[number=00000]_[name].sql.mjs";
+
+const path = "migrations/00001_users.sql";
+
+test("a released migration does not change", async () => {
+  const issues = await runRule(rule, {
+    path, tree: { [path]: "create table people;" }, released: { tree: { [path]: "create table users;" } },
+  });
+  assert.deepEqual(issues.map((issue) => issue.code), ["migration_changed"]);
+});
+```
+
+`released` is a `ReleasedContext`, and a `ReleasedMatchesContext` where there are
+`matches`:
+
+| Field | Default | |
+|---|---|---|
+| `tree` | required | what the release holds: path → contents |
+| `matches` | required for `runAggregate` and `runGroup` | what the constraint or the group matched there |
+| `revision` | `"released"` | the commit given to the rule |
+
+`runRule` tells `change` from the two trees: a path that `tree` lacks was deleted, and
+one that `released.tree` lacks was added. Where the file is the same in both, or in
+neither, the rule is not asked, as in a real run. The issues carry `approvable: true`.
+What `--base` has already is the runner's question, so a helper returns every finding.
+
 ## `runAggregate(module, context)`
 
 Runs one aggregate constraint over a complete match set supplied by the test:
@@ -301,6 +340,7 @@ const issues = await runAggregate(rule, {
 | `read` | derived from `tree` | reader requiring an explicit path |
 | `files` | derived from `tree` | additional visible-file queries |
 | `addons` | `{}` | shared resources expected by the rule |
+| `released` | absent | the last release, with its `matches`; see [Testing a `beforeRelease`](#testing-a-beforerelease) |
 | `rule` | `null` | module path recorded on issues |
 | `guidance` | absent | explicit `RuleGuidanceContext` for function-valued prose or descriptions; use `path: null` for a constraint |
 
@@ -350,6 +390,7 @@ const issues = await runGroup(rule, {
 | `read` | derived from `tree` | reader requiring an explicit path |
 | `files` | derived from `tree` | additional visible-file queries |
 | `addons` | `{}` | shared resources expected by the rule |
+| `released` | absent | the last release, with its `matches`; see [Testing a `beforeRelease`](#testing-a-beforerelease) |
 | `rule` | `null` | module path recorded on issues |
 
 The module must export `groups` with the named grouping. Issues carry the

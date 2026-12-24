@@ -9,13 +9,10 @@
     │
     ├─ components/ ❄️  shared UI components
     │
-    ├─ locales/
     ├─ migrations/
     ├─ src/
     │  │
     │  └─ core/        the runtime every feature builds on
-    │
-    ├─ themes/
     │
     └─ vendor/ ❄️      third-party code, kept as received
 
@@ -127,10 +124,6 @@ everything under the mark until a ☀️, and the members it counts as frozen.
 Never edit, rename or delete one, even to fix it. A frozen directory or
 declared group takes no new file either. Report the path the work needs and
 wait for approval.
-
-A collection marked append-only grows: add a new member, such as the next
-migration. Never edit, rename or delete one that is on the main branch, or add
-a file to it, even to fix it: add a new one that corrects it.
 
 Use `espalier build --force` only to restore a generated file whose provenance
 marker was removed; it authorizes overwriting an unmarked document at a

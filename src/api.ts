@@ -23,20 +23,31 @@ export type { CaptureValue } from "./match.js";
 export { OperationalError } from "./errors.js";
 export {
   createAggregateLinter,
+  createAggregateReleaseCheck,
   createGroupLinter,
+  createGroupReleaseCheck,
   createLinter,
+  createReleaseCheck,
   type AggregateLintContext,
   type AggregateLinter,
   type AggregateReadFile,
+  type AggregateReleaseCheck,
+  type AggregateReleaseContext,
   type EmitIssue,
   type GroupLintContext,
   type GroupLinter,
+  type GroupReleaseCheck,
+  type GroupReleaseContext,
   type LintContext,
   type Linter,
   type LintIssue,
   type LintMatch,
   type ListFiles,
   type ReadFile,
+  type ReleaseCheck,
+  type ReleaseContext,
+  type Released,
+  type ReleasedMatches,
 } from "./linter.js";
 export {
   createTemplate,
@@ -60,7 +71,7 @@ export interface CheckOptions {
   rule?: string;
   /** Maximum lint workers; defaults to each project's lint.jobs setting. */
   jobs?: Jobs;
-  /** A git revision whose locks and frozen files the change is checked against. docs/LOCKS.MD. */
+  /** A git revision whose locks and frozen files the change is checked against, and what is new since it. docs/LOCKS.MD, docs/RELEASES.MD. */
   base?: string;
 }
 
@@ -111,23 +122,37 @@ export async function check(options: CheckOptions): Promise<Issue[]> {
   return issues;
 }
 
-export interface RuleContext {
-  /** Required for function-valued rule prose or descriptions; separate from the lint match. */
-  guidance?: RuleGuidanceContext;
+/** What the helpers below share. */
+interface Context {
   /** Absolute path to the governed project root. Defaults to `process.cwd()`. */
   root?: string;
-  /** The file being linted. */
-  path: string;
-  /** The declaration recorded on issues. Defaults to `path`. */
+  /** The declaration recorded on issues. Defaults to the path issues are reported on. */
   pattern?: string;
-  captures?: Record<string, CaptureValue>;
   /** A virtual repository backing both `read` and `files`. */
   tree?: Record<string, string>;
-  read?: (path?: string) => Promise<string>;
   files?: (pattern: string) => Promise<string[]>;
   addons?: Record<string, unknown>;
   /** The module path to record on emitted issues. */
   rule?: string | null;
+}
+
+/** The last release, as a test gives it. With it, a helper runs `beforeRelease` in place of `lint`. */
+export interface ReleasedContext {
+  /** The files the release holds. */
+  tree: Record<string, string>;
+  /** Defaults to `released`. */
+  revision?: string;
+}
+
+export interface RuleContext extends Context {
+  /** Required for function-valued rule prose or descriptions; separate from the lint match. */
+  guidance?: RuleGuidanceContext;
+  /** The file being linted. */
+  path: string;
+  captures?: Record<string, CaptureValue>;
+  read?: (path?: string) => Promise<string>;
+  /** Runs `beforeRelease`: `change` is told from the two trees, and nothing runs where the file is the same in both. */
+  released?: ReleasedContext;
 }
 
 export interface AggregateMatch {
@@ -135,42 +160,33 @@ export interface AggregateMatch {
   captures?: Record<string, CaptureValue>;
 }
 
-export interface AggregateRuleContext {
+export interface ReleasedMatchesContext extends ReleasedContext {
+  /** What the constraint or the group matched in the release. */
+  matches: AggregateMatch[];
+}
+
+export interface AggregateRuleContext extends Context {
   /** Required for function-valued rule prose or descriptions; no match represents the group. */
   guidance?: RuleGuidanceContext;
-  /** Absolute path to the governed project root. Defaults to `process.cwd()`. */
-  root?: string;
   matches: AggregateMatch[];
   /** Admission globs. Defaults to the recursive all-files glob. */
   patterns?: string[];
   /** Default path for emitted issues. Defaults to `.`. */
   at?: string;
-  /** The declaration recorded on issues. Defaults to `at`. */
-  pattern?: string;
-  tree?: Record<string, string>;
   read?: (path: string) => Promise<string>;
-  files?: (pattern: string) => Promise<string[]>;
-  addons?: Record<string, unknown>;
-  rule?: string | null;
+  released?: ReleasedMatchesContext;
 }
 
-export interface GroupRuleContext {
-  /** Absolute path to the governed project root. Defaults to `process.cwd()`. */
-  root?: string;
+export interface GroupRuleContext extends Context {
   /** The grouping to run, by its name in `groups`. */
   group: string;
   /** The values of the `by` captures the members share. */
   captures?: Record<string, CaptureValue>;
   matches: AggregateMatch[];
-  /** The declaration recorded on issues. Defaults to `at`. */
-  pattern?: string;
   /** Default path for emitted issues. Defaults to `.`. */
   at?: string;
-  tree?: Record<string, string>;
   read?: (path: string) => Promise<string>;
-  files?: (pattern: string) => Promise<string[]>;
-  addons?: Record<string, unknown>;
-  rule?: string | null;
+  released?: ReleasedMatchesContext;
 }
 
 function validateTargets(targets: unknown, caller: string): void {
@@ -202,19 +218,55 @@ function validateTemplate(template: unknown, caller: string): void {
   }
 }
 
+type Check = "lint" | "beforeRelease";
+
+function validateModule(module: RuleModule, caller: string): void {
+  if (module === null || typeof module !== "object") fail("module_invalid_export", `${caller} expects a rule module`);
+  if ("unobservedImplementationDependencies" in module) fail("module_invalid_export", "unobservedImplementationDependencies is not supported");
+}
+
+/** Both checks of a module or a grouping; `which` is the one that runs. */
+function checkOf(owner: { lint?: unknown; beforeRelease?: unknown }, which: Check, invalid: (key: Check) => string): ((context: unknown) => unknown) | undefined {
+  for (const key of ["lint", "beforeRelease"] as const) {
+    if (owner[key] !== undefined && typeof owner[key] !== "function") fail("module_invalid_export", invalid(key));
+  }
+  return owner[which] as ((context: unknown) => unknown) | undefined;
+}
+
+/** `read` and `files` over a tree of plain data. */
+function over(tree: Record<string, string>, whose: string, called = "the supplied tree"): { read: (target: string) => Promise<string>; files: (pattern: string) => Promise<string[]> } {
+  return {
+    // A rule reading a file it was not given gets `read_failed` rather than an
+    // empty string: a test that silently linted nothing is the failure mode
+    // this exists to prevent.
+    async read(target) {
+      const contents = Object.hasOwn(tree, target) ? tree[target] : undefined;
+      if (contents === undefined) fail("read_failed", `${whose}: could not read "${target}": not in ${called}`);
+      return contents;
+    },
+    files: async (pattern) => Object.keys(tree).filter((target) => matchGlob(pattern, target)).sort(),
+  };
+}
+
+const sorted = (matches: readonly AggregateMatch[]): { path: string; captures: Record<string, CaptureValue> }[] => matches
+  .map((match) => ({ path: match.path, captures: match.captures ?? {} }))
+  .sort((left, right) => (left.path < right.path ? -1 : left.path > right.path ? 1 : 0));
+
+/** The second side of a `beforeRelease` over many files. */
+function releasedMatches(released: ReleasedMatchesContext | undefined, whose: string): Record<string, unknown> {
+  return released === undefined ? {} : { released: { revision: released.revision ?? "released", ...over(released.tree, whose, "the released tree"), matches: sorted(released.matches) } };
+}
+
 /**
- * Runs one module's `lint` against a context you supply. No config, no espalier
- * tree, no repository on disk: a module's position in the tree is the matcher's
- * business, pinned by conformance fixtures rather than by unit tests.
+ * Runs one module's `lint` against a context you supply, or, with `released`,
+ * its `beforeRelease`. No config, no espalier tree, no repository on disk: a
+ * module's position in the tree is the matcher's business, pinned by
+ * conformance fixtures rather than by unit tests.
  */
 export async function runRule(module: RuleModule, context: RuleContext): Promise<Issue[]> {
-  if (module === null || typeof module !== "object") {
-    fail("module_invalid_export", "runRule expects a rule module");
-  }
-  if ("unobservedImplementationDependencies" in module) fail("module_invalid_export", "unobservedImplementationDependencies is not supported");
-  if (module.lint !== undefined && typeof module.lint !== "function") {
-    fail("module_invalid_export", "`lint` must be a function");
-  }
+  validateModule(module, "runRule");
+  const { released } = context;
+  const check = checkOf(module, released === undefined ? "lint" : "beforeRelease", (key) => `\`${key}\` must be a function`);
   validateTargets(module.targets, "runRule");
   validateTemplate(module.template, "runRule");
   if (module.aggregate !== undefined && typeof module.aggregate !== "boolean") {
@@ -227,28 +279,8 @@ export async function runRule(module: RuleModule, context: RuleContext): Promise
   const modulePath = context.rule ?? null;
   const whose = modulePath ?? "rule";
   const tree = context.tree ?? {};
+  const here = over(tree, whose);
   const issues: Issue[] = [];
-
-  // A rule reading a file it was not given gets `read_failed` rather than an
-  // empty string: a test that silently linted nothing is the failure mode this
-  // exists to prevent.
-  const read =
-    context.read ??
-    (async (where?: string): Promise<string> => {
-      const target = where ?? context.path;
-      const contents = tree[target];
-      if (contents === undefined) {
-        fail("read_failed", `${whose}: could not read "${target}": not in the supplied tree`);
-      }
-      return contents;
-    });
-
-  const files =
-    context.files ??
-    (async (pattern: string): Promise<string[]> =>
-      Object.keys(tree)
-        .filter((target) => matchGlob(pattern, target))
-        .sort());
 
   const { emit, settle } = createEmit({
     modulePath,
@@ -261,20 +293,33 @@ export async function runRule(module: RuleModule, context: RuleContext): Promise
       typeof module.referenceImplementation === "string"
         ? module.referenceImplementation
         : null,
+    ...(released === undefined ? {} : { approvable: true }),
     record: (issue) => void issues.push(issue),
   });
 
-  if (module.lint === undefined) return issues;
+  if (check === undefined) return issues;
+  let side = {};
+  if (released !== undefined) {
+    const [now, was] = [tree, released.tree].map((files) => Object.hasOwn(files, context.path) ? files[context.path] : undefined);
+    // The runner asks nothing of a file that is as it was.
+    if (now === was) return issues;
+    const there = over(released.tree, whose, "the released tree");
+    side = {
+      change: was === undefined ? "added" : now === undefined ? "deleted" : "modified",
+      released: { revision: released.revision ?? "released", files: there.files, read: (where?: string) => there.read(where ?? context.path) },
+    };
+  }
   try {
-    await (module.lint as (context: unknown) => unknown)({
+    await check({
       root: context.root ?? process.cwd(),
       path: context.path,
       pattern: context.pattern ?? context.path,
       captures: context.captures ?? {},
-      read,
-      files,
+      read: context.read ?? ((where?: string) => here.read(where ?? context.path)),
+      files: context.files ?? here.files,
       emit,
       addons: context.addons ?? {},
+      ...side,
     });
   } catch (cause) {
     if (cause instanceof OperationalError) throw cause;
@@ -292,13 +337,9 @@ export async function runAggregate(
   module: RuleModule,
   context: AggregateRuleContext,
 ): Promise<Issue[]> {
-  if (module === null || typeof module !== "object") {
-    fail("module_invalid_export", "runAggregate expects a rule module");
-  }
-  if ("unobservedImplementationDependencies" in module) fail("module_invalid_export", "unobservedImplementationDependencies is not supported");
-  if (module.lint !== undefined && typeof module.lint !== "function") {
-    fail("module_invalid_export", "`lint` must be a function");
-  }
+  validateModule(module, "runAggregate");
+  const { released } = context;
+  const check = checkOf(module, released === undefined ? "lint" : "beforeRelease", (key) => `\`${key}\` must be a function`);
   validateTargets(module.targets, "runAggregate");
   validateTemplate(module.template, "runAggregate");
   if (module.template !== undefined) {
@@ -313,30 +354,10 @@ export async function runAggregate(
 
   const modulePath = context.rule ?? null;
   const whose = modulePath ?? "rule";
-  const tree = context.tree ?? {};
-  const patterns = context.patterns ?? ["**/*"];
+  const here = over(context.tree ?? {}, whose);
   const at = context.at ?? ".";
   const pattern = context.pattern ?? at;
   const issues: Issue[] = [];
-  const matches = context.matches
-    .map((match) => ({ path: match.path, captures: match.captures ?? {} }))
-    .sort((left, right) => (left.path < right.path ? -1 : left.path > right.path ? 1 : 0));
-
-  const read =
-    context.read ??
-    (async (target: string): Promise<string> => {
-      const contents = tree[target];
-      if (contents === undefined) {
-        fail("read_failed", `${whose}: could not read "${target}": not in the supplied tree`);
-      }
-      return contents;
-    });
-  const files =
-    context.files ??
-    (async (glob: string): Promise<string[]> =>
-      Object.keys(tree)
-        .filter((target) => matchGlob(glob, target))
-        .sort());
   const { emit, settle } = createEmit({
     modulePath,
     pattern,
@@ -348,19 +369,21 @@ export async function runAggregate(
       typeof module.referenceImplementation === "string"
         ? module.referenceImplementation
         : null,
+    ...(released === undefined ? {} : { approvable: true }),
     record: (issue) => void issues.push(issue),
   });
 
-  if (module.lint === undefined) return issues;
+  if (check === undefined) return issues;
   try {
-    await (module.lint as (context: unknown) => unknown)({
+    await check({
       root: context.root ?? process.cwd(),
-      matches,
-      patterns,
-      read,
-      files,
+      matches: sorted(context.matches),
+      patterns: context.patterns ?? ["**/*"],
+      read: context.read ?? here.read,
+      files: context.files ?? here.files,
       emit,
       addons: context.addons ?? {},
+      ...releasedMatches(released, whose),
     });
   } catch (cause) {
     if (cause instanceof OperationalError) throw cause;
@@ -373,14 +396,11 @@ export async function runAggregate(
 
 /**
  * Runs one grouping of a dynamic structural rule over the members a test
- * supplies, or a declared group's own `lint`, given the module that declares
+ * supplies, or a declared group's own check, given the module that declares
  * the group and the grouping's name. docs/API.MD "runGroup".
  */
 export async function runGroup(module: RuleModule, context: GroupRuleContext): Promise<Issue[]> {
-  if (module === null || typeof module !== "object") {
-    fail("module_invalid_export", "runGroup expects a rule module");
-  }
-  if ("unobservedImplementationDependencies" in module) fail("module_invalid_export", "unobservedImplementationDependencies is not supported");
+  validateModule(module, "runGroup");
   let grouping: unknown;
   if (module.instanceOf !== undefined) {
     // A declared group carries its prose and check at the top level.
@@ -396,10 +416,9 @@ export async function runGroup(module: RuleModule, context: GroupRuleContext): P
   if (grouping === null || typeof grouping !== "object") {
     fail("module_invalid_export", `runGroup: ${where} must be a grouping`);
   }
-  const { description, guidance, lint } = grouping as { description?: unknown; guidance?: unknown; lint?: unknown };
-  if (lint !== undefined && typeof lint !== "function") {
-    fail("module_invalid_export", `runGroup: ${where}'s lint must be a function`);
-  }
+  const { released } = context;
+  const { description, guidance } = grouping as { description?: unknown; guidance?: unknown };
+  const check = checkOf(grouping as { lint?: unknown; beforeRelease?: unknown }, released === undefined ? "lint" : "beforeRelease", (key) => `runGroup: ${where}'s ${key} must be a function`);
   if ((description !== undefined && typeof description !== "string") || (guidance !== undefined && typeof guidance !== "string")) {
     fail("module_invalid_export", `runGroup: ${where}'s description and guidance must be strings`);
   }
@@ -407,30 +426,11 @@ export async function runGroup(module: RuleModule, context: GroupRuleContext): P
 
   const modulePath = context.rule ?? null;
   const whose = modulePath ?? "rule";
-  const tree = context.tree ?? {};
+  const here = over(context.tree ?? {}, whose);
   const at = context.at ?? ".";
   const pattern = context.pattern ?? at;
   const captures = context.captures ?? {};
   const issues: Issue[] = [];
-  const matches = context.matches
-    .map((match) => ({ path: match.path, captures: match.captures ?? {} }))
-    .sort((left, right) => (left.path < right.path ? -1 : left.path > right.path ? 1 : 0));
-
-  const read =
-    context.read ??
-    (async (target: string): Promise<string> => {
-      const contents = tree[target];
-      if (contents === undefined) {
-        fail("read_failed", `${whose}: could not read "${target}": not in the supplied tree`);
-      }
-      return contents;
-    });
-  const files =
-    context.files ??
-    (async (glob: string): Promise<string[]> =>
-      Object.keys(tree)
-        .filter((target) => matchGlob(glob, target))
-        .sort());
   const { emit, settle } = createEmit({
     modulePath,
     pattern,
@@ -443,12 +443,16 @@ export async function runGroup(module: RuleModule, context: GroupRuleContext): P
         ? module.referenceImplementation
         : null,
     group: context.group,
+    ...(released === undefined ? {} : { approvable: true }),
     record: (issue) => void issues.push(issue),
   });
 
-  if (lint === undefined) return issues;
+  if (check === undefined) return issues;
   try {
-    await (lint as (context: unknown) => unknown)({ root: context.root ?? process.cwd(), group: context.group, path: at, pattern, captures, matches, read, files, emit, addons: context.addons ?? {} });
+    await check({
+      root: context.root ?? process.cwd(), group: context.group, path: at, pattern, captures, matches: sorted(context.matches),
+      read: context.read ?? here.read, files: context.files ?? here.files, emit, addons: context.addons ?? {}, ...releasedMatches(released, whose),
+    });
   } catch (cause) {
     if (cause instanceof OperationalError) throw cause;
     fail("rule_threw", `${whose} threw while linting group ${context.group} at ${at}: ${(cause as Error).message}`);

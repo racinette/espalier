@@ -42,9 +42,9 @@ function create(root: string, ...args: string[]): { status: number; warnings: st
 const refused = (files: string, module: string): string =>
   `${files} what \`espalier/${module}\` freezes; \`lint --base\` reports ${files.includes(",") ? "them" : "it"} as \`frozen_file_changed\` against any base where that freeze is in force`;
 
-test("an append-only pattern admits a new file without a warning", () => {
+test("a pattern with a beforeRelease admits a new file without a warning", () => {
   scratch({
-    "espalier/migrations/[num=0000]_[table=a+].sql.mjs": `${RULE}export const appendOnly = true;\n`,
+    "espalier/migrations/[num=0000]_[table=a+].sql.mjs": `${RULE}export function beforeRelease() {}\n`,
     "migrations/0001_users.sql": "",
   }, (root) => {
     assert.deepEqual(create(root, "migrations/0002_orders.sql"), { status: 0, warnings: [] });

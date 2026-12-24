@@ -1,7 +1,7 @@
 // Ownership, requiredness, and the deepest recognized node.
 // docs/MATCHING.MD "Ownership", "What must exist", "The deepest recognized node".
 
-import { declaredGroups, groupingSays, rootGrouping, NODE_DESCRIPTION, type Constraint, type Espalier, type GroupInstance, type Grouping, type StructuralRule, type TrieNode } from "./compile.js";
+import { declaredGroups, rootGrouping, NODE_DESCRIPTION, type Constraint, type Espalier, type GroupInstance, type Grouping, type StructuralRule, type TrieNode } from "./compile.js";
 import { directoryModule, directoryOf, isWildcard, statements, type Setting } from "./protection.js";
 import { captureNames, isStrictSubset, matchSegment, quoteName, resolveSegment, specificity, type CaptureValue, type Segment } from "./pattern.js";
 
@@ -1057,51 +1057,4 @@ export function repositoryDirectorySetting(espalier: Espalier, directoryPath: st
   const by = ["", ...trail.map((entry) => entry.authored)].reverse()
     .filter((at) => !isWildcard(at)).map(directoryModule).find((module) => stated.has(module));
   return by === undefined ? { protection: "open", by: null } : { protection: stated.get(by)!, by };
-}
-
-/** A member of an append-only collection that a file is, or lies in. docs/LOCKS.MD "Append-only collections". */
-export interface Membership {
-  unit: "file" | "directory" | "group";
-  /** The member, by a key the files of one member share. */
-  member: string;
-  /** The module that says `appendOnly`. */
-  by: string;
-}
-
-/** Whether an espalier has an append-only collection anywhere. */
-export function hasAppendOnly({ root }: Espalier): boolean {
-  const holds = (node: TrieNode): boolean => node.appendOnly !== undefined || node.rule?.module.appendOnly === true
-    || node.rule?.module.groups.some((grouping) => groupingSays(grouping, "appendOnly")) === true || [...node.children.values()].some(holds);
-  return holds(root);
-}
-
-/** The append-only collections a repository directory is a member of, or lies in a member of, the smallest first. */
-export function directoryMemberships(espalier: Espalier, directory: string): Membership[] {
-  const { trail } = walk(espalier.root, directory.split("/").filter(Boolean), {}, false);
-  return trail.reverse().flatMap(({ node, real }) => {
-    const by = (node.through ?? node).appendOnly;
-    return by === undefined ? [] : [{ unit: "directory" as const, member: `${real}/`, by }];
-  });
-}
-
-/** The append-only collections a file is held by, the smallest member first. */
-export function memberships(espalier: Espalier, filePath: string): Membership[] {
-  const owner = resolve(espalier, filePath);
-  const directory = directoryOf(filePath);
-  const found: Membership[] = [];
-  if (isOwnership(owner)) {
-    if (owner.rule.module.appendOnly === true) {
-      const by = [...(owner.rule.inherited ?? []), owner.rule].find((rule) => rule.module.appendOnly === true)!;
-      found.push({ unit: "file", member: filePath, by: by.modulePath });
-    }
-    for (const { rule, captures } of structuralChecks(owner.rule, filePath, owner.captures)) {
-      for (const grouping of rule.module.groups) {
-        if (!groupingSays(grouping, "appendOnly")) continue;
-        const root = rootGrouping(grouping);
-        const by = [...(owner.rule.inherited ?? []), owner.rule].find((entry) => entry.module.groups.includes(root))!.modulePath;
-        found.push({ unit: "group", member: JSON.stringify([directory, by, root.name, grouping.by.map((name) => captures[name])]), by });
-      }
-    }
-  }
-  return [...found, ...directoryMemberships(espalier, directory)];
 }

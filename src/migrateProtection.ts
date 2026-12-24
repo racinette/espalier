@@ -15,16 +15,16 @@ import { parse, tokenizer } from "acorn";
 import { declaration, listEntries, NODE_DESCRIPTION, reimportModules, sourceCode, type Espalier } from "./compile.js";
 import { CONFIG_FILENAME, isRelativeExtends, loadConfig, type Config } from "./config.js";
 import { fail, OperationalError } from "./errors.js";
-import { defaultBranch } from "./git.js";
+import { tagPattern } from "./git.js";
 import { guardedModules, topLevelNames } from "./guardMarks.js";
 import { compileIgnore } from "./ignore.js";
 import { packagesAbove } from "./locks.js";
-import { hasAppendOnly } from "./match.js";
 import { quoteMask, unquote } from "./pattern.js";
 import type { Refusal } from "./layers.js";
 import { describesDirectory, directoryModule, directoryOf, isWildcard, moduleAbove, ruleSetting, thingSetting, type Protection } from "./protection.js";
 import { compileConfig } from "./repository.js";
-import type { Translation } from "./upgrade.js";
+import { checksReleases } from "./releases.js";
+import type { Held, Translation } from "./upgrade.js";
 
 /** One planned write, as `migrate.ts` plans it. */
 export interface Change {
@@ -259,6 +259,14 @@ async function planWith(plan: ProtectionPlan, findings: Findings): Promise<void>
       }
     }
 
+    const write = (module: string, text: string): void => {
+      const absolute = path.join(directory, module);
+      const planned = changes.find((change) => change.path === absolute && change.drop !== true);
+      if (planned !== undefined) planned.contents = text;
+      else changes.push({ path: absolute, contents: text });
+      mkdirSync(path.dirname(path.join(rules, module)), { recursive: true });
+      writeFileSync(path.join(rules, module), text);
+    };
     const wanted = new Map<string, Rewrite>();
     const rewriteOf = (module: string): Rewrite => {
       const found = wanted.get(module) ?? { exception: false };
@@ -315,32 +323,47 @@ async function planWith(plan: ProtectionPlan, findings: Findings): Promise<void>
     }
     reviewLocked(sources, espalier, beneath, findings);
     let left = false;
+    const holding: string[] = [];
     // An espalier with no string of its own takes the quotes of what it extends.
     const beside = config.layers.filter((layer) => !layer.local && existsSync(layer.rulesDir)).flatMap((layer) =>
       listEntries(layer.rulesDir, compileIgnore(layer.skip, "skip")).filter((entry) => entry.endsWith(".mjs")).map((entry) => readFileSync(path.join(layer.rulesDir, entry), "utf8")));
     const project = quoteOf(sources.values(), quoteOf(beside));
     for (const [module, rewrite] of [...wanted].sort(([a], [b]) => a < b ? -1 : 1)) {
+      const held = rewrite.translation?.held ?? null;
+      if (held === null || !describesDirectory(module)) continue;
+      // A directory module checks nothing, so a constraint on its files does.
+      const constraint = releasedConstraint(module, held, quoteOf([sources.get(module) ?? ""], project));
+      if (constraint !== null && local === 0 && !sources.has(constraint.module)) {
+        wanted.set(constraint.module, { exception: false });
+        sources.set(constraint.module, constraint.source);
+        holding.push(constraint.module);
+        write(constraint.module, constraint.source);
+        continue;
+      }
+      rewrite.leave = true;
+      report(module, `decide: \`frozen\` or \`sealed\` is left as it is, and lint and build stop while it is there. It held the files of every directory a pattern matches, which a constraint on them with a \`beforeRelease\` does now${local > 0 ? ", in this project's base or in a layer over it, since a project adds none" : ""}. Write one like the example in \`espalier help releases\`, then delete the line`);
+    }
+    for (const [module, rewrite] of [...wanted].sort(([a], [b]) => a < b ? -1 : 1)) {
+      if (holding.includes(module)) continue;
       const source = sources.get(module) ?? "";
       const { text, problems, unfinished } = rewriteModule(source, rewrite, quoteOf([source], project));
       left ||= unfinished;
       for (const problem of problems) report(module, problem);
       if (text === source && sources.has(module)) continue;
-      const absolute = path.join(directory, module);
-      const planned = changes.find((change) => change.path === absolute && change.drop !== true);
-      if (planned !== undefined) planned.contents = text;
-      else changes.push({ path: absolute, contents: text });
-      mkdirSync(path.dirname(path.join(rules, module)), { recursive: true });
-      writeFileSync(path.join(rules, module), text);
+      write(module, text);
+    }
+    if (upgrade.translations.some((translation) => translation.layer === local && translation.held !== null && wanted.get(translation.module)?.leave !== true)) {
+      findings.changed(`looser: files that were frozen or sealed by a pattern are checked by a \`beforeRelease\` now, which compares them with the last release and not with the revision --base names. A file may change until it is released, and a change to a released one can be approved. Say what may change in the rule's guidance too, since the documents no longer mark it${holding.length === 0 ? "" : `. For a pattern directory it is a constraint of its own:${listed(holding)}`}`);
     }
     if (extended === null && wanted.size === 0) return;
     // An export left to a person, and a base this preview reads as upgraded,
     // still hold the old exports.
     const refused: Refusal[] = [];
-    let grows = upgrade.translations.some(({ appendOnly }) => appendOnly);
+    let compares = upgrade.translations.some(({ held }) => held !== null);
     try {
       reimportModules();
       const compiled = await compileConfig(config, { survey: { refused }, ...(left || outdated.length > 0 ? { upgrading: { unmarked: "current" } } : {}) });
-      if (!left) grows = hasAppendOnly(compiled);
+      compares ||= checksReleases(compiled);
     } catch (cause) {
       if (!(cause instanceof OperationalError)) throw cause;
       if (!left) findings.todo(`the espalier does not compile yet: ${cause.message}`);
@@ -348,7 +371,7 @@ async function planWith(plan: ProtectionPlan, findings: Findings): Promise<void>
     for (const { code, message } of refused) if (code !== "outside_base") findings.todo(`lint and build refuse this espalier: ${message}`);
     const outside = refused.filter(({ code }) => code === "outside_base").map(({ module }) => module);
     if (outside.length > 0 && !plan.unbuilt) findings.todo(layerFor(outside, extended!, plan));
-    if (grows && config.lint.main === null && !plan.unbuilt) findings.todo(mainFor(plan));
+    if (compares && config.lint.released === null && !plan.unbuilt) findings.todo(releasedFor(plan));
   } finally {
     copy.dispose();
     reimportModules();
@@ -363,15 +386,51 @@ function layerFor(outside: readonly string[], extended: string, { espalierRoot, 
 }
 
 /**
- * Says that an append-only collection needs the main branch named, and which
- * one looks right. It is reported and not written: only `lint --base` reads it,
- * which stops until it is there, and a wrong branch would pass quietly.
+ * Says that what was released has to be named, and which tags look right. It
+ * is reported and not written: only `lint --base` reads it, which stops until
+ * it is there, and a wrong one would pass quietly.
  */
-function mainFor({ root, configPath }: ProtectionPlan): string {
-  const branch = defaultBranch(root);
-  return `an append-only collection is compared with the main branch, so lint --base stops until ${path.relative(root, configPath).split(path.sep).join("/")} names it as lint.main. ${branch === null
-    ? "No remote here says which that is; write the revision changes are merged into, such as origin/main, or main where there is no remote:"
-    : `The default branch of origin here is ${branch}; if changes are merged there, add:`}\n  lint:\n    main: ${branch ?? "<revision>"}\nCI needs the history up to where a branch left it, such as fetch-depth: 0. Lint without --base, and build, do not need it, and neither does a base that is checked by its rules alone`;
+function releasedFor({ root, configPath }: ProtectionPlan): string {
+  const pattern = tagPattern(root);
+  return `a beforeRelease compares with the last release, so lint --base stops until ${path.relative(root, configPath).split(path.sep).join("/")} says what that is. ${pattern === null
+    ? "Name the form of the tags releases get, such as v*, or the branch, such as origin/main, where every merge goes live:"
+    : `The tags here look like ${pattern}; if they mark releases, add:`}\n  lint:\n    released: ${pattern ?? "<tag pattern or branch>"}\nWhile no tag matches, nothing is compared and lint --base says so. CI needs the full history and the tags, such as fetch-depth: 0. Lint without --base, and build, do not need it, and neither does a base that is checked by its rules alone`;
+}
+
+/** The function that holds the files of a pattern as they were released, under the name it may have in a module. */
+function releasedCheck(held: Held, quote: Quote, name = "beforeRelease"): string {
+  const said = (text: string): string => `${quote}${text}${quote}`;
+  const [passes, code, message] = {
+    grows: ["added", "released_file_changed", "This file is released. Add a new one instead."],
+    members: ["modified", "released_files_changed", "What is released here keeps its files: none joins and none leaves."],
+    nothing: [null, "released_files_changed", "What is released here is finished: no file joins, changes or leaves."],
+  }[held] as [string | null, string, string];
+  return [
+    `function ${name}({ ${passes === null ? "" : "change, "}emit }) {`,
+    ...(passes === null ? [] : [`  if (change === ${said(passes)}) return;`]),
+    `  emit({ code: ${said(code)}, message: ${said(message)} });`,
+    "}",
+  ].join("\n");
+}
+
+/**
+ * The constraint that does the same for the files of a pattern directory; null
+ * beneath a recursive one, whose depth no path tells. A seal was about each
+ * directory, so a file may join one that was not released.
+ */
+function releasedConstraint(module: string, held: Held, quote: Quote): { module: string; source: string } | null {
+  const directory = directoryOf(module);
+  const parts = directory.split("/");
+  if (parts.some((part) => /\[[^\]]*\](?:\+|\()/.test(quoteMask(part)))) return null;
+  const rest = /\[path[\]=@]/.test(quoteMask(directory)) ? "rest" : "path";
+  const check = held === "grows" ? releasedCheck(held, quote) : releasedCheck(held, quote)
+    .replace(/^function beforeRelease\(.*$/m, "async function beforeRelease({ change, path, released, emit }) {")
+    .replace(/^ {2}emit/m, `  const directory = \`\${path.split(${quote}/${quote}).slice(0, ${parts.length}).join(${quote}/${quote})}/\`;\n  if (change === ${quote}added${quote} && !(await released.files(${quote}**${quote})).some((file) => file.startsWith(directory))) return;\n  emit`);
+  const guidance = { grows: "A released file here does not change: add a new one instead.", members: "A released directory keeps its files: none joins and none leaves.", nothing: "A released directory is finished: no file in it joins, changes or leaves." }[held];
+  return {
+    module: `${directory}/[...${rest}]/released.mjs`,
+    source: `export const targets = [${quote}**${quote}];\nexport const guidance = ${quote}${guidance}${quote};\n\nexport ${check}\n`,
+  };
 }
 
 /** Names what only a base's freeze held here: it holds the base's own files now. */
@@ -486,30 +545,31 @@ function readsLocked(source: string): boolean {
 /** What a translation changes, or leaves to a person, and what to do about it. */
 function explain({ replaced, protection, effects, module }: Translation): string[] {
   const group = !module.endsWith(NODE_DESCRIPTION);
-  return effects.map((effect) => {
+  return effects.flatMap((effect) => sayOf(effect) ?? []);
+
+  function sayOf(effect: Translation["effects"][number]): string | null {
     switch (effect) {
       case "closed":
         return protection === "frozen"
-          ? `stricter: ${group ? "this group" : "this directory"} was frozen and not sealed, so files could join it, and "frozen" admits none. If new files should still come, say "locked" here and ${group ? "`appendOnly` on the pattern" : "`appendOnly` on the patterns inside it, or \"frozen\" on each finished file"}`
-          : replaced.frozen === true ? "stricter: this pattern was frozen and not sealed, so files could join a directory it matches, and `appendOnly` lets none join one that exists. If new files should still come, say `appendOnly` on the patterns inside it instead"
+          ? `stricter: ${group ? "this group" : "this directory"} was frozen and not sealed, so files could join it, and "frozen" admits none. If new files should still come, say "locked" here and give ${group ? "the pattern a `beforeRelease`" : "the patterns inside it a `beforeRelease`, or say \"frozen\" on each finished file"}`
           : "stricter: `sealed = false` let files join beneath a freeze, and a freeze now admits none; it is removed. If new files should come here, say protection = \"locked\", which lets the files there change too, and \"frozen\" on each finished one";
-      case "admits":
-        return "looser: this pattern was sealed, so no file could join it, and an append-only one admits new files. To refuse them, say protection = \"frozen\" in the directory that holds it, or name each file in place of the pattern";
+      case "released":
+        return null;
       case "held":
-        return "stricter: `frozen = false` let this member change while its pattern was frozen, and `appendOnly` holds every member alike, with no way out for one; the line is removed. A change to it now needs approval";
+        return "stricter: `frozen = false` let this member change while its pattern was frozen, and the pattern's `beforeRelease` checks every member alike; the line is removed. To let this one change, tell it apart in that function";
       case "decide": {
-        const thing = replaced.sealed === true && !isWildcard(group ? module : directoryOf(module));
-        const where = replaced.sealed === true ? "`sealed`" : `\`sealed\` in groups.${replaced.groupings.filter((grouping) => grouping.sealed).map((grouping) => grouping.name).join(" and groups.")}`;
-        return `decide: ${where} is left as it is and has no translation: it let no member join and let the members change, and \`appendOnly\` is the other way round. ${thing
-          ? `If the files do not change either, say protection = "frozen" here; if they do, name each one in place of a pattern`
-          : `If new members may come and the old ones are finished, say \`appendOnly\` ${replaced.sealed === true ? "here" : "on the grouping"}; if none may come, name each one in place of the pattern`}. Then delete ${where}`;
+        const thing = replaced.sealed === true;
+        const where = thing ? "`sealed`" : `\`sealed\` in groups.${replaced.groupings.filter((grouping) => grouping.sealed).map((grouping) => grouping.name).join(" and groups.")}`;
+        return `decide: ${where} is left as it is and has no translation. ${thing
+          ? "It let no file join or leave and let the files change. If they do not change either, say protection = \"frozen\" here; if they do, name each one in place of a pattern"
+          : "It let no group appear or go. Give the grouping a `beforeRelease` that compares `matches` with `released.matches`, or name each group in place of the pattern"}. Then delete ${where}`;
       }
       case "follows":
         return "stricter: `locked = false` under a freeze left this rule free to change, and a freeze now fixes the rules too; \"open\" would open the files as well, so it is removed and the rule asks approval";
-      case "each":
-        return "decide: this froze a file or a group that every member of a pattern directory has, and \"frozen\" is for one thing, so the line is removed and nothing holds it now. To hold each merged member with everything in it, say `appendOnly = true` in the ESPALIER.mjs of the pattern directory; to hold this in one member, say \"frozen\" in that member's own module";
+      case "group":
+        return "decide: this held a group in every directory a pattern matches, and \"frozen\" is for one thing, so it is left as it is, and lint and build stop while it is there. Give this module a `beforeRelease` that compares `matches` with `released.matches`, or say \"frozen\" on the group in one directory's own module. Then delete the line";
     }
-  });
+  }
 }
 
 /** What to make of one module. */
@@ -517,6 +577,8 @@ interface Rewrite {
   translation?: Translation;
   /** Whether it says `instanceOf = null`. */
   exception: boolean;
+  /** Whether its freeze and its seal wait for a person. */
+  leave?: boolean;
 }
 
 /**
@@ -524,7 +586,7 @@ interface Rewrite {
  * Everything else keeps its bytes: comments stay where they are, and a
  * declaration is rewritten in place where one can be.
  */
-export function rewriteModule(source: string, { translation, exception }: Rewrite, quote: Quote = quoteOf([source])): { text: string; problems: string[]; unfinished: boolean } {
+export function rewriteModule(source: string, { translation, exception, leave: waits }: Rewrite, quote: Quote = quoteOf([source])): { text: string; problems: string[]; unfinished: boolean } {
   const problems: string[] = [];
   const quoted = (value: string): string => `${quote}${value}${quote}`;
   const eol = source.includes("\r\n") ? "\r\n" : "\n";
@@ -556,17 +618,31 @@ export function rewriteModule(source: string, { translation, exception }: Rewrit
   if (translation !== undefined) {
     const { replaced, effects } = translation;
     const drop = new Set<string>((["locked", "frozen", "sealed"] as Key[]).filter((key) => replaced[key] !== undefined
-      && !(key === "sealed" && replaced.sealed === true && effects.includes("decide"))));
-    if (replaced.sealed === true && effects.includes("decide")) unfinished = true;
-    const said = ([["protection", translation.protection === null ? null : quoted(translation.protection)], ["appendOnly", translation.appendOnly ? "true" : null]] as const)
-      .flatMap(([name, value]) => value === null || exportsName(program.body, name) ? [] : [{ name, value }]);
+      && !(key === "sealed" && replaced.sealed === true && effects.includes("decide"))
+      && !(key !== "locked" && (waits === true || effects.includes("group")))));
+    if (waits === true || effects.includes("group") || (replaced.sealed === true && effects.includes("decide"))) unfinished = true;
+    /** What the module newly exports, each with its text, and its declarator where it is one. */
+    const said: { name: string; text: string; declarator?: string }[] = [];
+    if (translation.protection !== null && !exportsName(program.body, "protection")) {
+      const value = quoted(translation.protection);
+      said.push({ name: "protection", text: exporting("protection", value), declarator: `protection = ${value}` });
+    }
+    if (translation.held !== null && waits !== true && !describesDirectory(translation.module)) {
+      if (exportsName(program.body, "beforeRelease")) problems.push("check: this module has a `beforeRelease` already, so none was written; see that it does what `frozen` or `sealed` did");
+      else {
+        let name = "beforeRelease";
+        while (names.has(name)) name = name === "beforeRelease" ? "exportedBeforeRelease" : `${name}_`;
+        const check = releasedCheck(translation.held, quote, name).replaceAll("\n", eol);
+        said.push({ name: "beforeRelease", text: name === "beforeRelease" ? `export ${check}` : `${check}${eol}export { ${name} as beforeRelease };` });
+      }
+    }
     let pending = said;
     let after: number | null = null;
     const seen = new Set<string>();
     /** The new export where a statement stood, or nothing there once it is written. */
     const inPlaceOf = (statement: Node): { start: number; end: number; text: string } => {
       if (pending.length === 0) return wholeStatement(source, statement);
-      const text = pending.map(({ name, value }) => exporting(name, value)).join(eol);
+      const text = pending.map(({ text }) => text).join(eol);
       pending = [];
       return { start: statement.start, end: statement.end, text };
     };
@@ -589,7 +665,7 @@ export function rewriteModule(source: string, { translation, exception }: Rewrit
           seen.add(id["name"] as string);
           taken.push(declarator);
           const init = declarator["init"] as Node | null;
-          if (init?.type !== "Literal") problems.push(`check: \`${id["name"] as string}\` was computed; protection is written as the value it has now`);
+          if (init?.type !== "Literal") problems.push(`check: \`${id["name"] as string}\` was computed; what is written in its place says the value it has now`);
         }
         if (taken.length === 0) continue;
         // A name the module reads elsewhere stays, and is no longer exported.
@@ -603,9 +679,9 @@ export function rewriteModule(source: string, { translation, exception }: Rewrit
           after = statement.end;
           continue;
         }
-        const carried = pending.length > 0 && !pending.some(({ name }) => names.has(name)) ? taken[0]! : null;
+        const carried = pending.length > 0 && !pending.some(({ name, declarator }) => declarator === undefined || names.has(name)) ? taken[0]! : null;
         if (carried !== null) {
-          edits.push({ start: carried.start, end: carried.end, text: pending.map(({ name, value }) => `${name} = ${value}`).join(", ") });
+          edits.push({ start: carried.start, end: carried.end, text: pending.map(({ declarator }) => declarator).join(", ") });
           pending = [];
         }
         const gone = taken.filter((declarator) => declarator !== carried);
@@ -631,7 +707,7 @@ export function rewriteModule(source: string, { translation, exception }: Rewrit
       leave(`decide: \`${starred.join("` and `")}\` comes through \`export *\` from another module; remove it there`);
     }
     if (pending.length > 0) {
-      const line = pending.map(({ name, value }) => exporting(name, value)).join(eol);
+      const line = pending.map(({ text }) => text).join(eol);
       if (after !== null) edits.push({ start: after, end: after, text: `${eol}${line}` });
       else edits.push({ start: source.length, end: source.length, text: `${source === "" || source.endsWith("\n") ? "" : eol}${line}${eol}` });
     }

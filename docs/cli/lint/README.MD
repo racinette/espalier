@@ -21,7 +21,7 @@ espalier lint [paths...]
   --config <path>       use this config file instead of discovering one
   --no-guidance         omit guidance bodies from output
   --jobs <n|auto>       maximum workers (default: lint.jobs, otherwise auto)
-  --base <rev>          check protected rules and files against a git revision
+  --base <rev>          report what is new since a git revision and needs approval
 ```
 
 ## What it does
@@ -86,10 +86,7 @@ Choosing whether an obligation is per-file or aggregate is
 change in the working tree to what [`protection`](../../LOCKS.MD) covered there:
 `locked_module_changed`, `locked_directory_changed`, `locked_config_changed`,
 `untraceable_import` and `frozen_file_changed`, each with the revision that
-showed it as `metadata.base`. In the same run it checks [append-only
-collections](../../LOCKS.MD#append-only-collections), and reports as
-`append_only_changed` a member that is on the main branch already, which
-[`lint.main`](../../CONFIG.MD#lintmain) names, and changed since the revision. Adding a member of a pattern, with a note of its
+showed it as `metadata.base`. Adding a member of a pattern, with a note of its
 own, is not reported. A locked module is compared together with every repository
 file it imports, and a changed file several locked modules import is reported
 once, on that file. In a project that [extends](../../CONFIG.MD#extends) a
@@ -97,12 +94,15 @@ base, only the project's own files and rules are covered, by its own settings, a
 change to `extends` or `root` is always reported; see [In a project with a
 base](../../LOCKS.MD#in-a-project-with-a-base).
 
-`--base` takes one revision, and is refused when given twice. A project that
-checks against several, such as its last release as well, names a module in
-[`lint.bases`](../../LOCKS.MD#choosing-the-bases) that chooses them. Each
-child espalier is checked against the same revision, and chooses any others
-with its own `lint.bases`. Without `--base`, lint never consults git. What
-each setting covers, and what the check can and cannot see, is
+The same run asks every [`beforeRelease`](../../RELEASES.MD) what the change does to the
+last release, which [`lint.released`](../../CONFIG.MD#lintreleased) names, and reports
+what the revision did not have already. Until something is released it says in one line
+that there is nothing to compare with. A release that cannot be found out stops the run
+with `released_unavailable`.
+
+`--base` takes one revision, and is refused when given twice. Each child espalier is
+checked against the same revision, and against its own last release. Without `--base`,
+lint never consults git. What each setting covers, and what the check can and cannot see, is
 [LOCKS.MD](../../LOCKS.MD#checking-against-a-base-revision).
 
 Every module carrying a guard's marks is reported as `guard_in_place`, on the
@@ -230,6 +230,7 @@ call, plus what the runner knows:
 | `guidance` | the module's `guidance` body, or the grouping's |
 | `ignored` | `{ "reason": string, "line": number }`: the reason and line of the marker that ignored it; present only on an ignored issue. See [Ignoring a warning](#ignoring-a-warning) |
 | `ignorable` | `false`: the rule forbids a marker to ignore this warning or info; present only then. See [Ignoring a warning](#ignoring-a-warning) |
+| `approvable` | `true`: a person may approve this, as a change to something protected or a break of the last release; present only then. See [Approval in a commit gate](../../RELEASES.MD#approval-in-a-commit-gate) |
 
 Human output uses the rendered description in rule headings. The JavaScript
 API also exposes `description` and `referenceImplementation` on its `Issue`
@@ -576,7 +577,7 @@ and reports the failure through the chosen format and destination:
 - addon preparation, setup, or disposal fails
 - prepared data cannot be cloned, or a worker exits unexpectedly
 - a path under the root cannot be read
-- a `lint` function throws
+- a `lint` or `beforeRelease` function throws
 
 A rule that throws is a bug in the rule, not a finding about the repository. Degrading it to a warning would let a broken espalier report a clean repository, which is the one outcome this tool exists to prevent.
 

@@ -446,7 +446,7 @@ const FRAMEWORK: Files[] = [
   {
     "ESPALIER.mjs": LOCKED,
     "migrations/ESPALIER.mjs": OPEN,
-    "migrations/[number=00000]_[subject@snake].sql.mjs": checked("migration", "export const appendOnly = true;\n"),
+    "migrations/[number=00000]_[subject@snake].sql.mjs": checked("migration"),
   },
 ];
 const PROJECT: Files = {

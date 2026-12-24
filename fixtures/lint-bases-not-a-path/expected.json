@@ -1,4 +1,0 @@
-{
-  "exit": 2,
-  "error": { "code": "config_invalid_value", "message": "lint.bases must be the path of a module" }
-}

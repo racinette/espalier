@@ -1006,15 +1006,15 @@ export async function lint(context) {
     espalier: { "extra.ts.mjs": INERT },
   },
   {
-    what: "an overlay lifting a base's appendOnly",
+    what: "an overlay making a base's required rule optional",
     code: "layer_weakens_base",
     config: "extends: ./base\n",
     files: {
       "base/espalier.config.yaml": "root: espalier\nignoreFiles: []\nskip: []\n",
-      "base/espalier/[name].ts.mjs": "export const appendOnly = true;\n",
+      "base/espalier/main.ts.mjs": INERT,
       ".espalierignore": "base/\n",
     },
-    espalier: { "[name].ts.mjs": "export const appendOnly = false;\n" },
+    espalier: { "main.ts.mjs": "export const optional = true;\n" },
   },
   {
     what: "two layered addons returning the same key",

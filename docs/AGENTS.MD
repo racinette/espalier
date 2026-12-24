@@ -40,10 +40,13 @@ keep the first kind that was buried in it.
     │
     ├─ INSTANCES.MD  declaring a path as an instance of a shared contract
     │
-    ├─ LOCKS.MD      protected rules and files, append-only collections, and
-    │                checking a change against a base revision
+    ├─ LOCKS.MD      protected rules and files, and checking a change against a
+    │                base revision
     │
     ├─ MATCHING.MD   how a rule module claims a file
+    │
+    ├─ RELEASES.MD   checks against the last release: beforeRelease, and what
+    │                counts as a release
     │
     └─ TYPES.MD      what a rule module exports and receives
 
@@ -82,11 +85,11 @@ generated guidance can point at `espalier help instances` instead of
 repeating the mechanism under every contract. The matching semantics of an
 instance stay in MATCHING.MD; what the module exports stays in TYPES.MD.
 
-## `LOCKS.MD` — protected rules and files, append-only collections, and checking a change against a base revision
+## `LOCKS.MD` — protected rules and files, and checking a change against a base revision
 
-The one statement of what `protection` and `appendOnly` mean, written once so that generated
+The one statement of what `protection` means, written once so that generated
 guidance and the rules map can point at `espalier help locks` instead of
-repeating it. It opens with the four sentences the model rests on and one small
+repeating it. It opens with the three sentences the model rests on and one small
 example, for a reader who has not met it. The exports themselves are listed in
 TYPES.MD; the issues the check reports are listed here and on the lint page.
 
@@ -95,6 +98,14 @@ TYPES.MD; the issues the check reports are listed here and on the lint page.
 Covers the espalier tree: how a path inside it becomes a pattern, which pattern
 owns a file when several could, and what must exist. What a module exports is
 TYPES.MD; what a command does with the answer is its page under `docs/cli/`.
+
+## `RELEASES.MD` — checks against the last release: beforeRelease, and what counts as a release
+
+Specifies `beforeRelease` and `lint.released`: when a check runs, what it
+receives, what counts as a release, and which findings are new. It opens with the
+problem in plain words and one example, for a reader who has not met it. The exports
+are listed in TYPES.MD, and the reasons for this shape are in `design/RELEASES.MD`.
+A test runs the example of a released directory from this page.
 
 ## `TYPES.MD` — what a rule module exports and receives
 

@@ -71,13 +71,11 @@ export interface Config {
   addonPaths: string[];
   lint: {
     jobs: number | "auto";
-    /** The revision that stands for the main branch, which append-only collections are compared with; never a base's. */
-    main: string | null;
     /**
-     * Absolute path of the module choosing the revisions `lint --base`
-     * checks against, or null for the named revision alone.
+     * What a `beforeRelease` compares with: a tag pattern, a revision, or the
+     * path of a module that says; never a base's. docs/RELEASES.MD.
      */
-    bases: string | null;
+    released: string | null;
   };
   build: { filename: string; espalierGuidance: boolean };
 }
@@ -180,32 +178,35 @@ function asBoolean(value: unknown, key: string): boolean {
   return value;
 }
 
-/**
- * The configured limit stays unevaluated so each project sizes its own pool.
- * `bases` is resolved against `root`, the directory of the file that names it.
- */
-export function parseLintConfig(value: unknown, root: string): Config["lint"] {
-  if (value === undefined) return { jobs: "auto", bases: null, main: null };
+/** Whether `lint.released` names a module that says what was released. */
+export const isReleaseModule = (released: string): boolean => released.endsWith(".mjs");
+
+/** The configured limit stays unevaluated so each project sizes its own pool. */
+export function parseLintConfig(value: unknown, ignoreRemoved = false): Config["lint"] {
+  if (value === undefined) return { jobs: "auto", released: null };
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
     fail("config_invalid_value", "lint must be a mapping");
   }
   const entries = value as Record<string, unknown>;
   for (const key of Object.keys(entries)) {
-    if (key !== "jobs" && key !== "bases" && key !== "main") fail("config_unknown_key", `unknown configuration key "lint.${key}"`);
+    if (key === "bases") {
+      if (ignoreRemoved) continue;
+      fail("config_unknown_key", "lint.bases has been removed: locks and frozen files are compared with the revision --base names alone, and what may not break since a release is a rule's `beforeRelease`, compared with the one lint.released names. Delete the key; `espalier help releases` describes both");
+    }
+    if (key !== "jobs" && key !== "released") fail("config_unknown_key", `unknown configuration key "lint.${key}"`);
   }
   const jobs = "jobs" in entries ? entries["jobs"] : "auto";
   if (jobs !== "auto" && (typeof jobs !== "number" || !Number.isSafeInteger(jobs) || jobs < 1)) {
     fail("config_invalid_value", "lint.jobs must be a positive safe integer or auto");
   }
-  const bases = "bases" in entries ? entries["bases"] : null;
-  if (bases !== null && (typeof bases !== "string" || bases === "")) {
-    fail("config_invalid_value", "lint.bases must be the path of a module");
+  const released = entries["released"] ?? null;
+  if (released !== null && (typeof released !== "string" || released === "" || /\s/.test(released) || released.startsWith("-"))) {
+    fail("config_invalid_value", "lint.released must be a tag pattern such as v*, a revision such as origin/main, or the path of a module ending in .mjs");
   }
-  const main = entries["main"] ?? null;
-  if (main !== null && (typeof main !== "string" || main.trim() === "" || main.startsWith("-"))) {
-    fail("config_invalid_value", "lint.main must name a revision, such as origin/main");
+  if (released !== null && isReleaseModule(released) && (path.isAbsolute(released) || released.split(/[\\/]/).includes(".."))) {
+    fail("config_invalid_value", "lint.released must name a module inside the project, since it is read at the revision --base names");
   }
-  return { jobs, bases: bases === null ? null : path.resolve(root, bases), main };
+  return { jobs, released };
 }
 
 function canonicalConfigPath(configPath: string): string {
@@ -271,8 +272,8 @@ interface LoadOptions {
 /**
  * Reads and validates a repository's configuration. A base revision is read
  * with `ignoreRemoved`: it predates the change being checked, so it may still
- * carry the removed `pin`, `version`, `build.guidanceMode` or `build.inline`,
- * which mean nothing now. A base that sets `build.guidanceMode` predates
+ * carry the removed `pin`, `version`, `build.guidanceMode`, `build.inline` or
+ * `lint.bases`, which mean nothing now. A base that sets `build.guidanceMode` predates
  * locks, so none were in force there. docs/LOCKS.MD "Checking against a base
  * revision".
  */
@@ -403,8 +404,8 @@ function loadConfigChain(
   }
 
   const lint = base !== null && values["lint"] === undefined
-    ? { ...base.lint, main: null }
-    : parseLintConfig(values["lint"], root);
+    ? { ...base.lint, released: null }
+    : parseLintConfig(values["lint"], options.ignoreRemoved);
 
   const espalierAbsolute = path.join(root, espalierRoot);
   if (existsSync(espalierAbsolute)) {

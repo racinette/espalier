@@ -14,5 +14,4 @@ raises no failures. Ambiguity was compile's to reject, and a path that does not
 resolve comes back as a \`Recognition\`, not an error. \`structuralChecks\` is
 the one list of the checks a file answers to, inherited ones included. Each
 check gets only the captures its own declaration names. Which freeze holds a
-file and which append-only member it belongs to are answered here too, as they
-follow the same walk: \`docs/LOCKS.MD\`.`;
+file is answered here too, as it follows the same walk: \`docs/LOCKS.MD\`.`;

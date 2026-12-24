@@ -12,9 +12,9 @@ espalier guard --close . \
 
 The work may now build the checkout component, wire it into the router and add
 migrations. Everything else is frozen: no existing file changes, no file appears or
-disappears elsewhere, and the rules need authorization to change. Where migrations
-are [append-only](../../LOCKS.MD#append-only-collections), the merged ones stay
-fixed inside the opening.
+disappears elsewhere, and the rules need authorization to change. Where the rule
+for migrations has a [`beforeRelease`](../../RELEASES.MD), it still holds the released
+ones inside the opening.
 
 ## Usage
 
@@ -106,9 +106,9 @@ only that directory's files. See
 `--close` writes `protection = "frozen"`, and `--lock` and `--open` write
 `"locked"`. `--open` takes a file, a directory or a group, and a
 file that does not exist yet, so a guard can admit one new file without opening
-its directory. Opening a directory leaves the `appendOnly` of a pattern in it
-standing: `--open migrations/` lets new migrations come and keeps old ones
-fixed. Opening a directory lets files join it as well as change,
+its directory. Opening a directory leaves the
+[`beforeRelease`](../../RELEASES.MD) of a rule in it standing: `--open migrations/` lets
+new migrations come, and a change to a released one is reported. Opening a directory lets files join it as well as change,
 so a work that must not add files opens the files by name.
 
 A declared directory or file is required by default, so a component the guard
@@ -176,10 +176,7 @@ git commit -am "Lift the guard"
 
 `lint --base` judges each change by the espalier at the guard commit, so the
 work cannot unfreeze what it edits. See
-[LOCKS.MD](../../LOCKS.MD#guarding-a-piece-of-work). A project whose
-[`lint.bases`](../../LOCKS.MD#choosing-the-bases) module adds older revisions,
-such as its last release, has it return the guard commit alone for a base on
-no release line, or the check reports every change since that release beside
-the work's own.
+[LOCKS.MD](../../LOCKS.MD#guarding-a-piece-of-work). A break of the last release that
+the guard commit has already is not reported as the work's.
 
 Every operational failure code is listed in [ERRORS.MD](../../ERRORS.MD).

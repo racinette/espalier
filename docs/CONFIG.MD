@@ -177,7 +177,7 @@ extends: "@scope/react-framework/espalier"
 
 - `name` and `.espalierignore` are local-only and never inherited.
 - `root` and `skip` apply per layer when walking each layer's rule tree; omitting `skip` locally inherits the base's `skip`.
-- `ignoreFiles`, `build.*` and `lint.*` inherit from the base when omitted locally and are overridable locally, except [`lint.main`](#lintmain), which each project names itself. `ignoreFiles` always resolve against the consuming repository's root.
+- `ignoreFiles`, `build.*` and `lint.*` inherit from the base when omitted locally and are overridable locally, except [`lint.released`](#lintreleased), which each project names itself. `ignoreFiles` always resolve against the consuming repository's root.
 - `addons` compose in order (`base0 → … → local`), each path resolved relative to its own layer's config directory. Duplicate keys returned by `setup` across layers fail with `addons_key_conflict`, and initialized addons dispose in reverse order.
 - Nested espaliers remain independent: a parent's `extends` does not reach its children.
 
@@ -185,7 +185,7 @@ extends: "@scope/react-framework/espalier"
 
 Layers merge into one virtual rule tree while each module keeps its physical location on disk for ESM imports. Cross-layer `instanceOf` resolves against the merged tree.
 
-- **Matching virtual paths** merge monotonically on top of the base module: `guidance` appends, `lint` runs for every contributing layer, and enforcement flags (`abstract`, `appendOnly`, `optional`, `minMatches`, `targets`, `aggregate`, `instanceOf`, `groups`) can only tighten (weakening fails with `layer_weakens_base`). Presentation and scaffolding exports (`description`, `template`, `fold`, `referenceImplementation`) inherit when omitted and override when explicitly exported.
+- **Matching virtual paths** merge monotonically on top of the base module: `guidance` appends, `lint` and `beforeRelease` run for every contributing layer, and enforcement flags (`abstract`, `optional`, `minMatches`, `targets`, `aggregate`, `instanceOf`, `groups`) can only tighten (weakening fails with `layer_weakens_base`). Presentation and scaffolding exports (`description`, `template`, `fold`, `referenceImplementation`) inherit when omitted and override when explicitly exported.
 - **`protection` does not travel.** It covers the repository it is written in, so only the project's own counts in the project. See [LOCKS.MD](LOCKS.MD#with-extends).
 - **New virtual paths** are limited to what [Building on a base](#building-on-a-base) lists.
 
@@ -490,62 +490,42 @@ little wall-time benefit when setup dominates. Compare `--jobs 1`, `2`, and
 appropriate default here. Put expensive transferable analysis in `prepare`,
 which runs once per project; live compiler instances still belong in `setup`.
 
-## `lint.bases`
+## `lint.released`
 
-The module that chooses the revisions [`lint --base`](LOCKS.MD#choosing-the-bases)
-checks a change against:
-
-```yaml
-lint:
-  bases: tools/espalier-bases.mjs
-```
-
-A path relative to the configuration file. Omitted, `lint --base <rev>` checks
-against `<rev>` alone. The module is read at that revision, never from the
-working tree, and its default export returns the revisions; what it receives
-and returns, and why it is read there, is [LOCKS.MD](LOCKS.MD#choosing-the-bases).
-A value that is not a non-empty string fails with `config_invalid_value`. From
-an [`extends`](#config-inheritance) base it is inherited with the rest of
-`lint` and resolved against that layer's configuration file. Like `lint.jobs`,
-it is not inherited by a nested project.
-
-## `lint.main`
-
-The revision that stands for the main branch, which says which members of [append-only
-collections](LOCKS.MD#append-only-collections) are old:
+What a [`beforeRelease`](RELEASES.MD) compares the project with, its last release:
 
 ```yaml
 lint:
-  main: origin/main
+  released: v*
 ```
 
-A member of such a collection is old, and holds still, once it is in the commit
-where `HEAD` left this revision. A change to it is reported when it was made [since the
-revision](LOCKS.MD#what-counts-as-a-change) `--base` names. Only `lint --base` reads
-the key. It is needed where the espalier, or a base it extends, has an append-only
-collection, and without it that run stops with `main_unavailable`. A base's own value
-is not inherited, since a branch name belongs to one repository, and a parent's does
-not reach a nested project.
-A value that is not a non-empty string fails with `config_invalid_value`.
+| Value | The release is |
+|---|---|
+| with a `*`, such as `v*` or `cinema@*` | the nearest matching tag in the history of `HEAD` |
+| another revision, such as `origin/main` | the commit where `HEAD` left it |
+| a path ending in `.mjs`, relative to the project | what the module's default export returns for `{ root }`: a revision, or `null` for none yet |
 
-Which form to write depends on the remote:
+Only `lint --base` reads it. It is needed where the espalier, or a base it extends, has
+a `beforeRelease`, and without it that run stops with `released_unavailable`. What each
+form means, and at which revision the setting itself is read, is
+[RELEASES.MD](RELEASES.MD#what-counts-as-a-release). A base's own value is not
+inherited, since tags and branches belong to one repository, and a parent's does not
+reach a nested project. Another value, or a module outside the project, fails with
+`config_invalid_value`.
 
-- **With a remote, `origin/main`.** Every clone has it, and a pull request's checkout in
-  CI has it alone: `main` names no branch there, whatever the fetch depth. The run
-  then stops, and the message names `origin/main`. Before the first push there is no
-  `origin/main`, so push the main branch first.
-- **Without one, `main`**, the branch itself. Change it when the repository gains a
-  remote.
-
-A clone in CI has to reach that commit. A shallow one, as `actions/checkout` makes
-by default, does not:
+In CI, `origin/main` is there and `main` names no branch, whatever the fetch depth. A
+clone needs the full history with its tags, which `actions/checkout` does not fetch by
+default:
 
 ```yaml
 - uses: actions/checkout@v4
   with:
     fetch-depth: 0
-- run: npx espalier lint --base origin/main
 ```
+
+`lint.bases`, which named a module that chose further revisions for `--base`, has been
+removed, and is refused with `config_unknown_key`: locks and frozen files answer to
+the one revision `--base` names, and `lint.released` is the other.
 
 ## `addons`
 

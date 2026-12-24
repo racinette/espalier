@@ -175,16 +175,6 @@ test("matching directory and rule modules merge guidance, inherit/override prese
 test("weakening base flags or changing constraint targets/aggregate is refused", async () => {
   const cases: Array<{ name: string; baseFiles: Record<string, string>; appFiles: Record<string, string> }> = [
     {
-      name: "lifting appendOnly on a base pattern",
-      baseFiles: { "base/espalier/[name].ts.mjs": "export const appendOnly = true;\n" },
-      appFiles: { "app/espalier/[name].ts.mjs": "export const appendOnly = false;\n" },
-    },
-    {
-      name: "lifting appendOnly on a base pattern directory",
-      baseFiles: { "base/espalier/[name]/ESPALIER.mjs": "export const appendOnly = true;\n" },
-      appFiles: { "app/espalier/[name]/ESPALIER.mjs": "export const appendOnly = false;\n" },
-    },
-    {
       name: "making required base rule optional",
       baseFiles: { "base/espalier/a.ts.mjs": "export const description = 'a';\n" },
       appFiles: { "app/espalier/a.ts.mjs": "export const optional = true;\n" },

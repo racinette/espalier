@@ -1,11 +1,11 @@
-// Reading a base revision from git, for `lint --base`, and the branch that
-// `migrate` suggests. docs/LOCKS.MD "Checking against a base revision".
+// Reading revisions from git, for `lint --base`: the one it names, and what was
+// released. docs/LOCKS.MD "Checking against a base revision", docs/RELEASES.MD.
 //
 // Nothing else in espalier consults git: the repository walk is a pure
 // function of the working tree. A check that asks what changed needs a
 // reference state, and git is where the project keeps it.
 
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { fail } from "./errors.js";
 
 /** One tracked entry at a revision: a blob, an executable blob, or a symlink. */
@@ -45,20 +45,29 @@ export function mergeBase(root: string, one: string, other: string): string | nu
   return spawned.status === 0 ? spawned.stdout.trim() : null;
 }
 
-/**
- * The remote branch a repository's changes most plainly go to: the default
- * branch of `origin` as the clone recorded it, or the one of `origin/main` and
- * `origin/master` that is there. Null where neither says.
- */
-export function defaultBranch(root: string): string | null {
-  const ask = (...args: string[]): string => {
-    const spawned = spawnSync("git", ["-C", root, ...args], { encoding: "utf8" });
-    return spawned.status === 0 ? spawned.stdout.trim() : "";
-  };
-  const recorded = ask("symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD");
-  if (recorded !== "") return recorded;
-  const found = ask("for-each-ref", "--format=%(refname:short)", "refs/remotes/origin/main", "refs/remotes/origin/master").split("\n").filter(Boolean);
-  return found.length === 1 ? found[0]! : null;
+/** Whether a commit is in the history of another, itself included. */
+export function contains(root: string, commit: string, ancestor: string): boolean {
+  return spawnSync("git", ["-C", root, "merge-base", "--is-ancestor", ancestor, commit]).status === 0;
+}
+
+/** Whether a clone lacks part of its history, and so may lack what it does not find. */
+export function isShallow(root: string): boolean {
+  return git(root, ["rev-parse", "--is-shallow-repository"]).toString("utf8").trim() === "true";
+}
+
+/** The commit of the nearest tag matching a pattern in the history of `HEAD`, or null when none is there. */
+export function nearestTag(root: string, pattern: string): string | null {
+  if (git(root, ["tag", "--merged", "HEAD", "--list", pattern]).toString("utf8").trim() === "") return null;
+  const tag = git(root, ["describe", "--tags", "--abbrev=0", "--match", pattern, "HEAD"]).toString("utf8").trim();
+  return resolveRevision(root, `refs/tags/${tag}`);
+}
+
+/** The one pattern the version tags of a repository follow, such as `v*`; null where none or several do. */
+export function tagPattern(root: string): string | null {
+  const spawned = spawnSync("git", ["-C", root, "tag", "--list"], { encoding: "utf8" });
+  if (spawned.status !== 0) return null;
+  const prefixes = new Set(spawned.stdout.split("\n").flatMap((tag) => /^(.*?)\d+(?:\.\d+)+/.exec(tag)?.[1] ?? []));
+  return prefixes.size === 1 ? `${[...prefixes][0]!}*` : null;
 }
 
 /** The git repository toplevel and the prefix from toplevel to `root` (with trailing slash when nested). */
@@ -99,6 +108,58 @@ export function readObjects(root: string, objects: string[]): Map<string, Buffer
     at = end + 1 + size + 1;
   }
   return contents;
+}
+
+/**
+ * Reads objects one by one, each when it is asked for, from one git process
+ * that the first read starts. A release may be large, and a rule reads little of it.
+ */
+export class ObjectReader {
+  private process: ChildProcessWithoutNullStreams | null = null;
+  private readonly waiting: { resolve(contents: string): void; reject(cause: Error): void }[] = [];
+  private chunks: Buffer[] = [];
+  private held = 0;
+  /** Bytes to hold before there is anything to answer with. */
+  private wanted = 1;
+
+  constructor(private readonly root: string) {}
+
+  read(object: string): Promise<string> {
+    if (this.process === null) {
+      this.process = spawn("git", ["-C", this.root, "cat-file", "--batch"], { env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
+      const stop = (reason: string): void => { for (const { reject } of this.waiting.splice(0)) reject(new Error(reason)); };
+      this.process.on("error", (cause) => stop(cause.message));
+      this.process.on("close", () => stop("git ended before it answered"));
+      this.process.stdin.on("error", () => { /* `close` says it */ });
+      this.process.stderr.resume();
+      this.process.stdout.on("data", (chunk: Buffer) => { this.chunks.push(chunk); this.held += chunk.length; this.answer(); });
+    }
+    return new Promise((resolve, reject) => {
+      this.waiting.push({ resolve, reject });
+      this.process!.stdin.write(`${object}\n`);
+    });
+  }
+
+  private answer(): void {
+    while (this.held >= this.wanted && this.waiting.length > 0) {
+      const all = Buffer.concat(this.chunks);
+      const keep = (from: number, wanted: number): void => { this.chunks = [all.subarray(from)]; this.held = all.length - from; this.wanted = wanted; };
+      const end = all.indexOf(0x0a);
+      if (end === -1) { keep(0, all.length + 1); return; }
+      const [object, type, size] = all.subarray(0, end).toString("utf8").split(" ");
+      if (type !== "blob") {
+        this.waiting.shift()!.reject(new Error(`git has no file ${object}`));
+        keep(end + 1, 1);
+        continue;
+      }
+      const next = end + 1 + Number(size) + 1;
+      if (all.length < next) { keep(0, next); return; }
+      this.waiting.shift()!.resolve(all.subarray(end + 1, next - 1).toString("utf8"));
+      keep(next, 1);
+    }
+  }
+
+  close(): void { this.process?.kill(); }
 }
 
 /**

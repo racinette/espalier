@@ -15,11 +15,10 @@
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 import { type Espalier } from "./compile.js";
-import { CONFIG_FILENAME, isRelativeExtends, loadConfig, type Config } from "./config.js";
-import { hashFiles, ignoredEntries, listTree, mergeBase, readObjects, repoLocation, resolveRevision, type TreeEntry } from "./git.js";
-import { fileSetting, hasAppendOnly, memberships, type Membership } from "./match.js";
+import { CONFIG_FILENAME, isRelativeExtends, isReleaseModule, loadConfig, type Config } from "./config.js";
+import { hashFiles, ignoredEntries, listTree, readObjects, repoLocation, resolveRevision, type TreeEntry } from "./git.js";
+import { fileSetting } from "./match.js";
 import { classifier } from "./layers.js";
 import { describesDirectory, directoryModule, directoryOf, moduleAbove, ruleSetting, statements, stricter, type Setting } from "./protection.js";
 import { openConfig, type Repository } from "./repository.js";
@@ -75,6 +74,15 @@ export interface Base {
   /** Tracked files at the base, by path relative to the repository root. */
   tree: Map<string, TreeEntry>;
   /** Removes the temporary copy. */
+  dispose(): void;
+}
+
+/** A project's tracked files at a commit, written out. */
+export interface Copy {
+  /** Where the project's root is in the copy. */
+  root: string;
+  tree: Map<string, TreeEntry>;
+  /** Removes it. */
   dispose(): void;
 }
 
@@ -151,19 +159,14 @@ function collectRelativeExtendsDirs(
 }
 
 /**
- * Opens a git revision of this repository as a repository of its own. Its
- * tracked files are written to a temporary directory, and the project's
- * installed packages are linked beside it, outside the copy, so the base's
- * rule modules import what the head's would and no walk wanders into them.
- * Null when the revision has no espalier, and so no locks. The copy holds the
- * project and the bases it extends by path; where a rule module imports from
- * elsewhere in the repository, as those of a base inside a package may, it is
- * made again with the `whole` repository.
+ * Writes a project's tracked files at a commit to a temporary directory. Its
+ * installed packages are linked beside them, outside the copy, so what runs
+ * there imports what it would here and no walk wanders into them. The copy
+ * holds the project and the bases it extends by path, or, on request, the
+ * `whole` repository.
  */
-export async function loadBase(root: string, revision: string, rulesOnly = false, whole = false): Promise<Base | null> {
-  const commit = resolveRevision(root, revision);
+export function copyAt(root: string, commit: string, whole = false): Copy {
   const tree = listTree(root, commit);
-  if (!tree.has("espalier.config.yaml")) return null;
   const holder = mkdtempSync(path.join(os.tmpdir(), "espalier-base-"));
   // One folder around the copy for each `node_modules` above the project, so
   // each is linked where resolution reaches it in the project's own order:
@@ -173,7 +176,8 @@ export async function loadBase(root: string, revision: string, rulesOnly = false
   const dispose = (): void => rmSync(holder, { recursive: true, force: true });
   try {
     const contents = readObjects(root, [...tree.values()].map((entry) => entry.object));
-    const configText = contents.get(tree.get("espalier.config.yaml")!.object)!.toString("utf8");
+    const configured = tree.get(CONFIG_FILENAME);
+    const configText = configured === undefined ? "" : contents.get(configured.object)!.toString("utf8");
     const { toplevel, prefix } = repoLocation(root);
     const extraDirs = prefix === "" ? [] : whole ? [""] : collectRelativeExtendsDirs(toplevel, commit, prefix, configText);
     const mirror = extraDirs.length === 0
@@ -217,7 +221,25 @@ export async function loadBase(root: string, revision: string, rulesOnly = false
       if (entry === "node_modules" || existsSync(path.join(mirror, entry))) continue;
       symlinkSync(path.join(root, entry), path.join(mirror, entry));
     }
+    return { root: mirror, tree, dispose };
+  } catch (cause) {
+    dispose();
+    throw cause;
+  }
+}
 
+/**
+ * Opens a git revision of this repository as a repository of its own, from a
+ * copy of its files. Null when the revision has no espalier, and so no locks.
+ * Where a rule module imports from elsewhere in the repository, as those of a
+ * base inside a package may, the copy is made again with the `whole` of it.
+ */
+export async function loadBase(root: string, revision: string, rulesOnly = false, whole = false): Promise<Base | null> {
+  const commit = resolveRevision(root, revision);
+  const { prefix } = repoLocation(root);
+  if (!listTree(root, commit).has(CONFIG_FILENAME)) return null;
+  const { root: mirror, tree, dispose } = copyAt(root, commit, whole);
+  try {
     let repository: Repository;
     try {
       // A base may predate a removed key, a directory module declaring its
@@ -293,105 +315,6 @@ export function frozenViolations(base: Base, head: Pick<Repository, "visible">, 
   ];
 }
 
-/** A file of an old member of an append-only collection that changed, went away, or joined it. */
-export interface AppendOnlyViolation extends Membership {
-  path: string;
-  deleted: boolean;
-  added: boolean;
-}
-
-/**
- * The commit that says which members of append-only collections are old: where HEAD left the
- * main branch, not its tip, which may have members this branch has not seen.
- * There is no other revision to fall back to, since each gives a different
- * answer. docs/LOCKS.MD "What counts as old".
- */
-export function mainRevision(root: string, main: string | null): string {
-  const stop = (problem: string): never => fail("main_unavailable", `an append-only collection holds what is on the main branch, and ${problem}`, { main });
-  if (main === null) return stop("espalier.config.yaml does not name it; add the revision that stands for it, such as `main: origin/main` under `lint`, or `main: main` in a repository without a remote");
-  let commit: string;
-  try { commit = resolveRevision(root, main); } catch (cause) {
-    if (!(cause instanceof OperationalError)) throw cause;
-    // Said and not used: another branch would give another answer without a word.
-    let remote = true;
-    try { resolveRevision(root, `refs/remotes/origin/${main}`); } catch { remote = false; }
-    if (remote) return stop(`lint.main names ${main}, which is not a commit here, while origin/${main} is: a checkout in CI has the remote branch alone. Write \`main: origin/${main}\` under \`lint\``);
-    return stop(`lint.main names ${main}, which is not a commit here; fetch it, in CI by checking out the full history (\`fetch-depth: 0\`), or correct the key. In a repository that was not pushed yet, push that branch first, or name a local one, such as main`);
-  }
-  return mergeBase(root, "HEAD", commit)
-    ?? stop(`HEAD and ${main}, which lint.main names, have no commit in common here; if this clone is shallow, fetch the full history (\`fetch-depth: 0\` in CI, or git fetch --unshallow)`);
-}
-
-/**
- * Every change to a member of an append-only collection that was on the main
- * branch already, by the rules there. The widest member that is old decides what
- * a file is reported as, since nothing smaller in it can be added. docs/LOCKS.MD "Append-only collections".
- */
-export function appendOnlyViolations(main: Base, head: Pick<Repository, "visible">, root: string): AppendOnlyViolation[] {
-  const { espalier, visible } = main.repository;
-  const old = new Map(visible.filter((file) => main.tree.has(file)).map((file) => [file, memberships(espalier, file)] as const).filter(([, held]) => held.length > 0));
-  const members = new Set([...old.values()].flatMap((held) => held.map(({ member }) => member)));
-  return [
-    ...[...changedSince(main, [...old.keys()], root)].map(([file, { deleted }]) => ({ ...old.get(file)!.at(-1)!, path: file, deleted, added: false })),
-    ...head.visible.filter((file) => !main.tree.has(file)).flatMap((file) => {
-      const joined = memberships(espalier, file).findLast(({ member }) => members.has(member));
-      return joined === undefined ? [] : [{ ...joined, path: file, deleted: false, added: true }];
-    }),
-  ];
-}
-
-/**
- * Those of some changes to old members that were made since a revision, so one
- * approved and committed before it is not reported again. A file that is as it was
- * at the revision was still changed since, if the revision only had it from
- * before the main branch changed it: an older release says nothing about what
- * was merged later. docs/LOCKS.MD "What counts as a change".
- */
-export function madeSince(root: string, revision: string, main: string, changes: readonly AppendOnlyViolation[]): AppendOnlyViolation[] {
-  if (changes.length === 0) return [];
-  const commit = resolveRevision(root, revision);
-  const tree = listTree(root, commit);
-  const differing = changedSince({ tree }, changes.map((change) => change.path).filter((file) => tree.has(file)), root);
-  const shared = mergeBase(root, commit, main);
-  const before = shared === null || shared === commit ? tree : listTree(root, shared);
-  return changes.filter(({ path: file, deleted }) => {
-    const there = tree.get(file);
-    const same = there === undefined ? deleted : !differing.has(file);
-    return !same || there?.object === before.get(file)?.object;
-  });
-}
-
-/**
- * The revisions `lint --base <revision>` checks against: whatever the module
- * `lint.bases` names in the configuration at that revision returns, or the
- * revision alone. The module is the base's copy, never the working tree's, so
- * a change cannot choose what it is judged against. docs/LOCKS.MD "Choosing
- * the bases".
- */
-export async function baseRevisions(anchor: Base, revision: string, root: string): Promise<string[]> {
-  const script = anchor.repository.config.lint.bases;
-  if (script === null) return [revision];
-  const shown = path.relative(anchor.repository.config.root, script).split(path.sep).join("/");
-  const refuse = (problem: string): never =>
-    fail("invalid_bases", `the lint.bases module ${shown}, as of ${revision}, ${problem}`, { module: shown, revision });
-  let chosen: unknown;
-  try {
-    const loaded = (await import(pathToFileURL(script).href)) as { default?: unknown };
-    if (typeof loaded.default !== "function") refuse("has no default export that is a function");
-    chosen = await (loaded.default as (context: { base: string; root: string }) => unknown)({ base: revision, root });
-  } catch (cause) {
-    if (cause instanceof OperationalError) throw cause;
-    refuse(`failed: ${cause instanceof Error ? cause.message : String(cause)}`);
-  }
-  if (!Array.isArray(chosen) || chosen.some((entry) => typeof entry !== "string" || entry === "")) {
-    refuse("must return an array of revisions, each a non-empty string");
-  }
-  const revisions = chosen as string[];
-  // An empty list would turn the check off without saying so.
-  if (revisions.length === 0) refuse("returned no revisions; return the base itself to check against it alone");
-  return [...new Set(revisions)];
-}
-
 /** What a module's file and its local imports contain, by path relative to the project. */
 interface Closure {
   files: Map<string, string>;
@@ -450,10 +373,6 @@ function differs(before: Closure, after: Closure): string[] {
 const lockedBy = (module: string, by: string | null): string => by === null || by === module ? "locked" : `locked by ${by}`;
 
 
-/** Whether a loaded configuration sets `lint` itself, rather than taking a base's or the defaults. */
-const writesLint = ({ configPath }: Config): boolean =>
-  (parseYaml(readFileSync(configPath, "utf8")) as Record<string, unknown> | null)?.["lint"] !== undefined;
-
 /** What the project itself declares on one side, without what it extends. */
 interface Own {
   /** The files of its modules, by espalier-relative path. */
@@ -488,11 +407,9 @@ export async function configViolation({ config: was, espalier }: Side, now: Conf
   // `extends` and `root` hold a project to its base's shape, so where the
   // revision extends a base a change to either is always reported. The other
   // keys, and `extends` where there was none, are guarded while something is
-  // locked, so a change cannot alter what later ones are checked against. An
-  // append-only collection needs `lint.main` too. docs/LOCKS.MD "In a project
-  // with a base".
+  // locked, so a change cannot alter what later ones are checked against.
+  // docs/LOCKS.MD "In a project with a base".
   const baseLockHolders = [...statements(espalier)].filter(([, protection]) => protection !== "open").map(([module]) => module).sort();
-  const repointed = was.lint.main !== null && was.lint.main !== now.lint.main;
   const fromTo = (from: string | null, to: string | null): string => ` from ${from ?? "nothing"} to ${to ?? "nothing"}`;
   const moved = new Map<string, string>([
     ...(was.extends !== now.extends ? [["extends", fromTo(was.extends, now.extends)] as const] : []),
@@ -500,20 +417,17 @@ export async function configViolation({ config: was, espalier }: Side, now: Conf
   ]);
   const shape = [...moved.keys()];
   const reshapes = was.extends !== null && shape.length > 0;
-  if (baseLockHolders.length === 0 && !reshapes && !(repointed && hasAppendOnly(espalier))) return null;
-  const changedKeys: string[] = [...(repointed ? ["lint.main"] : []), ...shape];
+  if (baseLockHolders.length === 0 && !reshapes) return null;
+  const changedKeys: string[] = [...shape];
   if (was.addons !== now.addons) changedKeys.push("addons");
-  // The bases module decides what later changes are judged against, so
-  // under locks it is guarded like the keys above, its imports included.
-  // One the project only inherits is its base's to change.
-  if (writesLint(was) || writesLint(now)) {
-    const bases = ({ root, lint }: Config): { at: string | null; files: Map<string, string> } =>
-      lint.bases === null ? { at: null, files: new Map() } : { at: path.relative(root, lint.bases), files: closure(root, [lint.bases]).files };
-    const chose = bases(was);
-    const chooses = bases(now);
-    if (chose.at !== chooses.at || chose.files.size !== chooses.files.size || [...chose.files].some(([file, source]) => chooses.files.get(file) !== source)) {
-      changedKeys.push("lint.bases");
-    }
+  // What a change is compared with is not a change's to choose, so the
+  // setting is guarded like the keys above, and the module it names with
+  // everything it imports.
+  const chose = ({ root, lint: { released } }: Config): Closure =>
+    released === null || !isReleaseModule(released) ? { files: new Map(), untraceable: false } : closure(root, [path.join(root, released)]);
+  if (was.lint.released !== now.lint.released || differs(chose(was), chose(now)).length > 0) {
+    if (was.lint.released !== now.lint.released) moved.set("lint.released", fromTo(was.lint.released, now.lint.released));
+    changedKeys.push("lint.released");
   }
   if (changedKeys.length === 0) return null;
   const configFile = path.relative(now.root, now.configPath).split(path.sep).join("/");
@@ -523,7 +437,7 @@ export async function configViolation({ config: was, espalier }: Side, now: Conf
     lockedBy: baseLockHolders,
     message: `${configFile} changes ${changedKeys.map((key) => `\`${key}\`${moved.get(key) ?? ""}`).join(", ")}${reshapes
       ? `; ${shape.length === 1 ? "that key decides" : "those keys decide"} the project's shape, so this needs approval whatever is locked`
-      : ` while the espalier has ${baseLockHolders.length > 0 ? "locks" : "append-only collections"} in force`}`,
+      : ` while the espalier has locks in force`}`,
   };
 }
 

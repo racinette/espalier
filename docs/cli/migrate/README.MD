@@ -134,17 +134,19 @@ Run `build` afterwards to update generated output.
 
 ### `protection`
 
-`locked`, `frozen` and `sealed` became [`protection`](../../LOCKS.MD) and
-[`appendOnly`](../../LOCKS.MD#append-only-collections), and a name beside a pattern
-that admits it now follows that pattern unless it says it is an exception.
+`locked`, `frozen` and `sealed` became [`protection`](../../LOCKS.MD), and on a pattern a
+[`beforeRelease`](../../RELEASES.MD). A name beside a pattern that admits it now follows
+that pattern unless it says it is an exception.
 
 | Module says | Becomes |
 |---|---|
 | `locked = true` | `protection = "locked"`, or `"frozen"` where a freeze covers it |
 | `locked = false` | `protection = "open"` |
 | `frozen = true` on a file, a directory or a declared group, with or without `sealed` or `locked` | `protection = "frozen"` |
-| `frozen = true` on a pattern or a pattern directory | `appendOnly = true`, with `protection` beside it where `locked` is there |
-| `frozen = false` on a member of such a pattern | nothing: `appendOnly` holds every member |
+| `frozen = true` on a file pattern | a `beforeRelease` that reports every change but an added file, with `protection` beside it where `locked` is there |
+| `sealed = true` on a file pattern | one that reports an added or a deleted file; with `frozen`, every change |
+| either on a pattern directory | the same function in a constraint of its own, `[...path]/released.mjs` in that directory, where a file may join a directory that is not released yet |
+| `frozen = false` on a member of a frozen pattern | nothing: the pattern's `beforeRelease` checks every member |
 | `frozen = false` | `"locked"` where a lock covers the module, otherwise `"open"` |
 | nothing, at a static name beside a pattern that admits it | the same, with `instanceOf = null`; a directory held only by its rules gets an `ESPALIER.mjs` that says so |
 
@@ -174,21 +176,29 @@ modules or more is one warning with a list. A warning says what to do when:
   `"frozen"` admits none;
 - `locked = false` stood under a freeze, which now fixes the rule too. The
   export is removed;
-- `frozen = false` stood on a member of a frozen pattern. Every member of an
-  append-only one is held, so the export is removed;
-- a file pattern was both frozen and sealed. An append-only one admits new files;
-- a pattern directory was frozen and not sealed. Files could join a directory it
-  matches, and an append-only one takes none;
+- `frozen = false` stood on a member of a frozen pattern. The pattern's
+  `beforeRelease` checks every member, so the export is removed;
+- files were frozen or sealed by a pattern. They are compared with the last release
+  now, and not with the revision `--base` names, so a file may change until it is
+  released, and a change to a released one can be approved;
+- a pattern directory cannot be given its constraint: it is recursive, the project
+  extends a base and so adds no constraint, or the file exists. The old export is left
+  until a person writes one;
 - a freeze stood on one file or group beneath a pattern directory, which exists once
   for each member, so there is no one thing to freeze;
-- `sealed` stands without `frozen`, or on a grouping. It let no member join and let
-  the members change, and `appendOnly` is the other way round, so it has no
-  translation. It is left, and lint refuses it until a person decides;
-- an append-only collection needs [`lint.main`](../../CONFIG.MD#lintmain) and the
-  configuration has none. The warning names the default branch of `origin` where the
-  clone knows it, and `migrate` does not write it: a wrong branch would pass
-  quietly, while a missing one stops `lint --base` with a message that names the key.
-  `lint` without `--base`, and `build`, work without it;
+- `sealed` stands without `frozen` on one directory or declared group, or in a
+  grouping. On one thing it let no file join and let the files change, which nothing
+  says now. A grouping needs a `beforeRelease` that compares its two sides. Either is
+  left, and lint refuses it until a person decides;
+- a `beforeRelease`, of the project or of its base, needs
+  [`lint.released`](../../CONFIG.MD#lintreleased) and the configuration has none. The
+  warning names the form of the tags here where they have one, and `migrate` does not
+  write it: a wrong one would pass quietly, while a missing one stops `lint --base` with
+  a message that names the key. `lint` without `--base`, and `build`, work without it;
+- the configuration has [`lint.bases`](../../CONFIG.MD#lintreleased), which has been
+  removed. The key is left, and lint refuses it until `lint.released` is written in its
+  place or it is deleted;
+- a module exports a `beforeRelease` already, so none was written;
 - a name had a rule of its own in place of a base's rule, which it now follows;
 - the export is destructured, or comes through `export *`;
 

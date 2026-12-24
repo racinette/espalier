@@ -6,11 +6,9 @@
       { "kind": "written", "path": "clients/AGENTS.MD" },
       { "kind": "written", "path": "components/AGENTS.MD" },
       { "kind": "written", "path": "components/Checkout/AGENTS.MD" },
-      { "kind": "written", "path": "locales/AGENTS.MD" },
       { "kind": "written", "path": "migrations/AGENTS.MD" },
       { "kind": "written", "path": "src/core/AGENTS.MD" },
       { "kind": "written", "path": "src/core/plugins/AGENTS.MD" },
-      { "kind": "written", "path": "themes/AGENTS.MD" },
       { "kind": "written", "path": "vendor/AGENTS.MD" },
       { "kind": "written", "path": "vendor/patches/AGENTS.MD" }
     ]
@@ -26,10 +24,7 @@
     "vendor/lib.js": "vendor/[file].js.mjs",
     "vendor/patches/retry.diff": "vendor/patches/[patch].diff.mjs",
     "migrations/000101_users.sql": "migrations/[num=0000][ord=00]_[table=a+].sql.mjs",
-    "migrations/000201_orders.sql": "migrations/[num=0000][ord=00]_[table=a+].sql.mjs",
-    "locales/en.json": "locales/[lang=a+].json.mjs",
-    "themes/dark_base.css": "themes/[theme=a+]_[part=a+].css.mjs",
-    "themes/light_base.css": "themes/[theme=a+]_[part=a+].css.mjs"
+    "migrations/000201_orders.sql": "migrations/[num=0000][ord=00]_[table=a+].sql.mjs"
   },
   "explain": {
     "src/core/http.ts": {
@@ -73,10 +68,6 @@
       "exit": 0,
       "object": { "files": { "protection": "frozen", "protectedBy": "migrations/0001[ord=00]_users.sql.mjs" } },
       "human": "human/frozen.txt"
-    },
-    "locales/en.json": {
-      "exit": 0,
-      "object": { "rule": "locales/[lang=a+].json.mjs", "appendOnly": [{ "unit": "file", "by": "locales/[lang=a+].json.mjs" }] }
     }
   }
 }

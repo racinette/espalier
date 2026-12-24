@@ -14,8 +14,8 @@ Seven codes are **issues** rather than failures and are not listed here:
 `outside_declared_group`. They come from matching, exit `1`, and are documented in [MATCHING.MD](MATCHING.MD#built-in-issues) and [cli/lint/README.MD](cli/lint/README.MD#built-in-issues).
 Five more come from checking a change against a base revision and are documented
 in [LOCKS.MD](LOCKS.MD#checking-against-a-base-revision): `locked_module_changed`,
-`locked_directory_changed`, `locked_config_changed`, `untraceable_import`,
-`frozen_file_changed` and `append_only_changed`.
+`locked_directory_changed`, `locked_config_changed`, `untraceable_import`
+and `frozen_file_changed`.
 One more, `guard_in_place`, is a warning that a module still carries a guard,
 documented in [cli/guard/README.MD](cli/guard/README.MD#one-guard-at-a-time).
 Three more are about markers that ignore a warning at the site, documented in
@@ -81,7 +81,7 @@ repository linting begins.
 | `inconsistent_capture_names` | one dynamic directory described under two names |
 | `duplicate_structural_rule` | two modules governing the same path, such as `'main'.ts.mjs` beside `main.ts.mjs`, or one directory written two ways, such as `'src'/` beside `src/`, by rule modules or directory modules |
 | `outside_base` | a project that extends a base adds a name none of the base's contracts admits, a new pattern or a new constraint; `detail.module` names the module. A layer may add it: write [one](CONFIG.MD#a-layer-beside-a-project) and extend that. The espalier a command runs on is read as a project, and as a layer only by `espalier lint <root> <config>`, which checks its rules alone. See [Building on a base](CONFIG.MD#building-on-a-base) |
-| `layer_weakens_base` | a module of a project or a layer weakens what a base beneath it says: a requirement, a minimum, `abstract`, `appendOnly`, `instanceOf`, `targets`, `aggregate` or a grouping; or makes an exception to one of its rules, or adds a pattern that overlaps one. See [Building on a base](CONFIG.MD#building-on-a-base) |
+| `layer_weakens_base` | a module of a project or a layer weakens what a base beneath it says: a requirement, a minimum, `abstract`, `instanceOf`, `targets`, `aggregate` or a grouping; or makes an exception to one of its rules, or adds a pattern that overlaps one. See [Building on a base](CONFIG.MD#building-on-a-base) |
 
 ## Rule modules
 
@@ -166,8 +166,7 @@ See [CONFIG.MD](CONFIG.MD#addons).
 | `create_write_failed` | the rendered file or staged directory could not be written to its requested path |
 | `invalid_check_options` | programmatic check was passed the unsupported cache option |
 | `base_unreadable` | `lint --base` could not read the base revision: git is missing or fails, the revision is not a commit, or its configuration or a module there fails to load; `detail.cause` names the underlying code when there is one. See [LOCKS.MD](LOCKS.MD#checking-against-a-base-revision) |
-| `main_unavailable` | `lint --base` has an append-only collection and cannot tell which members are on the main branch: `lint.main` is missing, names no commit, as `origin/main` before the first push, or names one with no commit in common with `HEAD`, as in a shallow clone, where the message names the fetch depth; `detail.main` is the revision named. See [LOCKS.MD](LOCKS.MD#what-counts-as-old) |
-| `invalid_bases` | the module `lint.bases` names, read at the `--base` revision, could not be imported, has no default export that is a function, threw or rejected, or returned something other than a non-empty array of non-empty strings; `detail.module` and `detail.revision` name it. See [LOCKS.MD](LOCKS.MD#choosing-the-bases) |
+| `released_unavailable` | `lint --base` has a `beforeRelease` to run and cannot tell what was released: `lint.released` is missing, names a revision that is not there or has no commit in common with `HEAD`, or a module that fails, has no function as its default export or returns something other than a commit or `null`; or no tag matches in a shallow clone, where the message names the fetch depth. `detail.released` is the value, and `detail.revision` the one it was read at. See [RELEASES.MD](RELEASES.MD#what-counts-as-a-release) |
 
 ## Rule-module parse locations
 

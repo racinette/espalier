@@ -260,8 +260,8 @@ const CHAIN: Files = {
   "l0/espalier.config.yaml": config(null, "addons: ./addons.mjs\n"), "l0/addons.mjs": "export default {};\n",
   [`l0/${RULE}`]: importing("../../.."), "l0/tools/help.mjs": HELP,
   "l0/espalier/docs/a.md.mjs": 'export const optional = true;\nexport const protection = "frozen";\n', "app/espalier/docs/a.md.mjs": 'export const protection = "frozen";\n',
-  "l1/espalier.config.yaml": config("../l0", "lint:\n  bases: ./tools/bases.mjs\n"),
-  "l1/tools/bases.mjs": `import "./more.mjs";\nexport default ({ base }) => [base];\n`, "l1/tools/more.mjs": HELP,
+  "l1/espalier.config.yaml": config("../l0", "lint:\n  released: tools/released.mjs\n"),
+  "l1/tools/released.mjs": `import "./more.mjs";\nexport default () => null;\n`, "l1/tools/more.mjs": HELP,
   "l1/espalier/ESPALIER.mjs": LOCKED,
   "app/espalier.config.yaml": config("../l1", "addons: ./addons.mjs\n"), "app/addons.mjs": "export default {};\n",
   [`app/${VAULT}`]: importing("../../.."), "app/tools/help.mjs": HELP, "app/docs/a.md": "1",
@@ -355,19 +355,15 @@ test("the project's computed imports are reported under its own lock alone", asy
   await steps({ ...CHAIN, ...PROJECT_LOCK }, [edit, ["tools/help.mjs: locked_module_changed by ESPALIER.mjs", `${VAULT}: untraceable_import by ESPALIER.mjs`]]);
 });
 
-test("the project's own choice of a bases module is reported while the project has locks", async () => {
+test("the project's own lint.released is guarded while the project has locks, and a base's is nothing to it", async () => {
   const changed = ["espalier.config.yaml: locked_config_changed by docs/a.md.mjs"];
-  const naming = (module: string): string => config("../l1", `lint:\n  bases: ${module}\n`);
-  const script = "export default ({ base }) => [base];\n";
-  await steps({ ...CHAIN, "app/bases.mjs": script },
-    [{ "app/espalier.config.yaml": naming("./bases.mjs") }, changed],
-    [{ "app/bases.mjs": `// edited\n${script}` }, changed],
-    // A file in the base's folder is the base's, though the project names it.
-    [{ "app/espalier.config.yaml": naming("../l1/tools/bases.mjs") }, changed],
-    [{ "l1/tools/bases.mjs": `// edited\n${script}` }, []],
-    // Declaring none over the base's, and then taking the base's.
+  const naming = (released: string): string => config("../l1", `lint:\n  released: ${released}\n`);
+  const script = "export default () => null;\n";
+  await steps({ ...CHAIN, "app/released.mjs": script, "app/espalier.config.yaml": naming("released.mjs") },
+    [{ "app/released.mjs": `// edited\n${script}` }, changed],
+    [{ "app/espalier.config.yaml": naming("v*") }, changed],
+    [{ "l1/tools/released.mjs": `// edited\n${script}`, "l1/espalier.config.yaml": config("../l0") }, []],
     [{ "app/espalier.config.yaml": config("../l1", "lint:\n  jobs: 1\n") }, changed],
-    [{ "app/espalier.config.yaml": config("../l1") }, changed],
   );
 });
 
@@ -386,30 +382,13 @@ test("a member the project freezes is held with or without a note on its files, 
   }
 });
 
-test("several bases each answer by the project's locks of their own revision", async () => {
-  await withTemp(async (dir) => {
-    const overlay = "app/espalier/src/Vault/ESPALIER.mjs";
-    writeFiles(dir, { ...BASE, ...PROJECT_LOCK, [overlay]: INERT, "app/espalier.config.yaml": config("../l0", "lint:\n  bases: ./bases.mjs\n"),
-      "app/bases.mjs": `export default ({ base }) => [base, "release"];\n` } as Record<string, string>);
-    initRepo(dir);
-    git(dir, ["tag", "release"]);
-    writeFiles(dir, { "app/espalier/ESPALIER.mjs": INERT });
-    git(dir, ["commit", "-am", "unlock"]);
-    writeFiles(dir, { [overlay]: `export const guidance = "2";\n` });
-    assert.deepEqual(await against(dir, "HEAD"), [
-      "espalier/ESPALIER.mjs: locked_module_changed by ESPALIER.mjs",
-      "espalier/src/Vault/ESPALIER.mjs: locked_module_changed by ESPALIER.mjs",
-    ].sort());
-  });
-});
-
-test("a base installed as a package keeps its own packages, bases module and addons out of the check", async () => {
+test("a base installed as a package keeps its own packages, release module and addons out of the check", async () => {
   await withTemp(async (dir) => {
     baseFrameworkPackage(dir);
     writeFiles(dir, {
-      "node_modules/@scope/fw/espalier.config.yaml": "root: espalier\nignoreFiles:\n  - .gitignore\nskip: []\naddons: ./addons.mjs\nlint:\n  bases: ./bases.mjs\n",
+      "node_modules/@scope/fw/espalier.config.yaml": "root: espalier\nignoreFiles:\n  - .gitignore\nskip: []\naddons: ./addons.mjs\nlint:\n  released: released.mjs\n",
       "node_modules/@scope/fw/addons.mjs": "export default {};\n",
-      "node_modules/@scope/fw/bases.mjs": "export default ({ base }) => [base];\n",
+      "node_modules/@scope/fw/released.mjs": "export default () => null;\n",
       "espalier.config.yaml": `name: app\nextends: "@scope/fw/espalier"\n`,
       "src/app/main.ts": "",
     });
@@ -426,13 +405,13 @@ test("a base may enclose the project, lie inside it, or have packages of its own
   }, [{ "espalier/src/main.ts.mjs": `export const guidance = "2";\n` }, []]);
   // Inside the project's root, a file the project's locked module imports is the project's.
   const inside: Files = {
-    "app/base/espalier.config.yaml": config(null, "lint:\n  bases: ./bases.mjs\n"), "app/base/bases.mjs": "export default ({ base }) => [base];\n",
+    "app/base/espalier.config.yaml": config(null, "lint:\n  released: released.mjs\n"), "app/base/released.mjs": "export default () => null;\n",
     "app/base/espalier/src/ESPALIER.mjs": LOCKED, "app/base/espalier/src/main.ts.mjs": INERT, "app/base/help.mjs": HELP,
     "app/espalier.config.yaml": config("./base"), "app/.espalierignore": "base/\n", ...PROJECT_LOCK,
     "app/espalier/src/main.ts.mjs": `import "../../base/help.mjs";\n${INERT}`, "app/src/main.ts": "",
   };
   await steps(inside,
-    [{ "app/base/espalier/src/main.ts.mjs": `export const guidance = "2";\n`, "app/base/bases.mjs": "export default async ({ base }) => [base];\n" }, []],
+    [{ "app/base/espalier/src/main.ts.mjs": `export const guidance = "2";\n`, "app/base/released.mjs": "export default async () => null;\n" }, []],
     [{ "app/base/help.mjs": "export const a = 2;\n" }, ["base/help.mjs: locked_module_changed by ESPALIER.mjs"]]);
   await steps({
     ...BASE, ".gitignore": "node_modules/\n",
@@ -510,11 +489,11 @@ test("an upgrade of a base is judged by the rules installed now, and its locks a
     writeFiles(dir, { "espalier/ESPALIER.mjs": INERT });
     assert.deepEqual(await issues(), ["espalier/ESPALIER.mjs: locked_module_changed"]);
   });
-  // A new version that makes a collection append-only holds the members that are on the main branch.
-  const main = `name: x\nextends: fw/espalier\nignoreFiles: [.gitignore]\nskip: []\nlint:\n  main: main\n`;
-  await upgraded(open, { ...open, [sql]: "export const appendOnly = true;\n" }, { ...files, "espalier.config.yaml": main }, async (dir, issues) => {
+  // A check that a new version brings asks about the files released before it.
+  const main = `name: x\nextends: fw/espalier\nignoreFiles: [.gitignore]\nskip: []\nlint:\n  released: HEAD\n`;
+  await upgraded(open, { ...open, [sql]: `export const beforeRelease = ({ change, emit }) => { if (change !== "added") emit({ code: "migration_changed", message: change }); };\n` }, { ...files, "espalier.config.yaml": main }, async (dir, issues) => {
     writeFiles(dir, { "migrations/00001_films.sql": "changed", "migrations/00003_items.sql": "3" });
-    assert.deepEqual(await issues(), ["migrations/00001_films.sql: append_only_changed"]);
+    assert.deepEqual(await issues(), ["migrations/00001_films.sql: migration_changed"]);
   });
 });
 

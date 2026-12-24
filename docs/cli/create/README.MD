@@ -131,10 +131,8 @@ written   vendor/patch.ts
 
 It is a warning, and `create` exits `0`, because whether the file may join is a
 question about a revision, and `create` has none: a freeze the same change adds
-admits the files created with it. An
-[append-only](../../LOCKS.MD#append-only-collections) collection takes new members, so
-creating the next migration warns of nothing. Whether a group or a directory of one
-is on the main branch already is for `lint --base` to say.
+admits the files created with it. Whether a new file breaks the last release is for a
+rule's [`beforeRelease`](../../RELEASES.MD) to say, in `lint --base`.
 
 ## Beneath a recursive directory
 

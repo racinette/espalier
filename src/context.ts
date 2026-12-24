@@ -40,6 +40,8 @@ export interface EmitOptions {
   referenceImplementation?: string | null;
   /** The grouping that is running, recorded on every issue it emits. */
   group?: string;
+  /** A `beforeRelease` is running, whose findings a person may approve and a marker may not ignore. */
+  approvable?: true;
   record: (issue: Issue) => void;
 }
 
@@ -98,7 +100,8 @@ export function createEmit(options: EmitOptions): { emit: (raw: unknown) => void
       referenceImplementation: options.referenceImplementation,
       ...(options.group === undefined ? {} : { group: options.group }),
       // An error is never ignorable, so the field would say nothing there.
-      ...(ignorable || severity === "error" ? {} : { ignorable: false as const }),
+      ...((ignorable && options.approvable === undefined) || severity === "error" ? {} : { ignorable: false as const }),
+      ...(options.approvable === undefined ? {} : { approvable: true as const }),
     };
     // The context fixes rule identity, pattern and captures. Only emitted
     // fields vary; compare metadata structurally without serializing it.

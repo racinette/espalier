@@ -25,14 +25,14 @@ function git(root: string, ...args: string[]): void {
   assert.equal(result.status, 0, result.stderr);
 }
 
-/** A repository with a component contract, a routes rule, append-only migrations grouped in sets, and a reopened plugins directory. */
+/** A repository with a component contract, a routes rule, migrations checked against the release and grouped in sets, and a reopened plugins directory. */
 const PROJECT: Record<string, string> = {
-  "espalier.config.yaml": "root: espalier\nignoreFiles: []\nskip: []\nlint:\n  main: main\n",
+  "espalier.config.yaml": "root: espalier\nignoreFiles: []\nskip: []\nlint:\n  released: main\n",
   ".espalierignore": ".git\n",
   "espalier/components/[component]/index.tsx.mjs": 'export const description = "a component";\n',
   "espalier/routes/[route].ts.mjs": "",
   "espalier/migrations/[num=0000][ord=00]_[table=a+].sql.mjs":
-    'export const appendOnly = true; export const groups = { set: { by: ["num", "table"] } };\n',
+    'export function beforeRelease({ change, emit }) { if (change !== "added") emit({ code: "migration_changed", message: change }); } export const groups = { set: { by: ["num", "table"] } };\n',
   "espalier/plugins/ESPALIER.mjs": 'export const description = "plugins";\nexport const protection = (\n  "open"\n);\n',
   "espalier/plugins/[plugin].ts.mjs": "",
   "components/Button/index.tsx": "button\n",
@@ -90,8 +90,8 @@ test("a guard closes the repository, opens what it names, and is checked against
     const plugins = readFileSync(path.join(root, "espalier/plugins/ESPALIER.mjs"), "utf8");
     assert.match(plugins, /^\/\/ espalier guard: export const protection = \($/m);
     assert.match(plugins, /^\/\/ espalier guard: {3}"open"$/m);
-    // What the pattern says of its collection is left as it is written.
-    assert.match(readFileSync(path.join(root, "espalier/migrations/[num=0000][ord=00]_[table=a+].sql.mjs"), "utf8"), /^export const appendOnly = true; export const groups/);
+    // What the pattern checks is left as it is written.
+    assert.match(readFileSync(path.join(root, "espalier/migrations/[num=0000][ord=00]_[table=a+].sql.mjs"), "utf8"), /^export function beforeRelease\(.*export const groups/);
     // Openings are declarations of exactly what was named.
     assert.match(readFileSync(path.join(root, "espalier/components/Checkout/ESPALIER.mjs"), "utf8"), /export const instanceOf = "\.\.\/\[component\]";\nexport const protection = "locked";/);
     assert.match(readFileSync(path.join(root, "espalier/routes/orders.ts.mjs"), "utf8"), /export const instanceOf = "\[route\]\.ts\.mjs";\nexport const protection = "locked";/);
@@ -123,16 +123,16 @@ test("a guard closes the repository, opens what it names, and is checked against
       writeFileSync(path.join(root, name), contents);
     }
     const issues = (await check({ cwd: root, jobs: 1, base: "HEAD" }))
-      .filter((issue) => ["frozen_file_changed", "append_only_changed"].includes(issue.code))
+      .filter((issue) => ["frozen_file_changed", "migration_changed"].includes(issue.code))
       .map((issue) => `${issue.code} ${issue.path}`).sort();
     // Opening migrations/, or one set in it, lets new ones come and leaves the old ones as they are.
     assert.deepEqual(issues, [
-      "append_only_changed migrations/000101_users.sql",
-      "append_only_changed migrations/000201_orders.sql",
       "frozen_file_changed components/Cart/index.tsx",
       "frozen_file_changed plugins/slack.ts",
       "frozen_file_changed routes/admin.ts",
       "frozen_file_changed routes/refunds.ts",
+      "migration_changed migrations/000101_users.sql",
+      "migration_changed migrations/000201_orders.sql",
     ]);
   }));
 
@@ -320,7 +320,7 @@ test("--open admits one file that does not exist yet, and --lock closes rules an
       ["frozen_file_changed routes/other.ts", "locked_module_changed espalier/components/[component]/index.tsx.mjs"]);
   }));
 
-test("a guard over an append-only pattern, a closed folder with looser settings and free notes keeps to what each says", () =>
+test("a guard over a pattern with a beforeRelease, a closed folder with looser settings and free notes keeps to what each says", () =>
   scratch({
     ...PROJECT,
     "espalier/migrations/ESPALIER.mjs": 'export const description = "migrations";\n',
@@ -358,8 +358,9 @@ test("a guard over an append-only pattern, a closed folder with looser settings 
     put("components/Modal/index.tsx", "modal\n");
     put("espalier/components/[component]/extra.ts.mjs", 'export const optional = true;\n');
     assert.deepEqual(await report(), [
-      "append_only_changed migrations/000101_users.sql", "frozen_file_changed components/Modal/index.tsx", "frozen_file_changed docs/draft.md", "frozen_file_changed seeds/a.sql",
+      "frozen_file_changed components/Modal/index.tsx", "frozen_file_changed docs/draft.md", "frozen_file_changed seeds/a.sql",
       "locked_directory_changed espalier/components/[component]/extra.ts.mjs", "locked_directory_changed espalier/routes/orders.ts.mjs",
+      "migration_changed migrations/000101_users.sql",
     ]);
     assert.ok((await check({ cwd: root, jobs: 1 })).some((issue) => issue.code === "guard_in_place"));
     git(root, "clean", "-fdq");
@@ -369,13 +370,13 @@ test("a guard over an append-only pattern, a closed folder with looser settings 
     assert.deepEqual(espalierFiles(root), before);
   }));
 
-test("a guard over a base closes and opens the project's own part, and the base's collections stay append-only", () =>
+test("a guard over a base closes and opens the project's own part, and the base's beforeRelease still runs", () =>
   scratch({
     "node_modules/fw/package.json": JSON.stringify({ name: "fw", type: "module", exports: { "./espalier": "./espalier.config.yaml" } }),
     "node_modules/fw/espalier.config.yaml": "ignoreFiles: []\nskip: [AGENTS.MD]\n",
-    "node_modules/fw/espalier/db/[n=00].sql.mjs": "export const appendOnly = true;\n",
+    "node_modules/fw/espalier/db/[n=00].sql.mjs": `export function beforeRelease({ change, emit }) { if (change !== "added") emit({ code: "migration_changed", message: change }); }\n`,
     "node_modules/fw/espalier/src/[name].ts.mjs": 'export const protection = "locked";\n',
-    "espalier.config.yaml": "extends: fw/espalier\nignoreFiles: [.gitignore]\nskip: [AGENTS.MD]\nlint:\n  main: main\n",
+    "espalier.config.yaml": "extends: fw/espalier\nignoreFiles: [.gitignore]\nskip: [AGENTS.MD]\nlint:\n  released: main\n",
     ".gitignore": "node_modules\n", ".espalierignore": ".git\n",
     "espalier/src/a.ts.mjs": 'export const description = "a";\n',
     "db/01.sql": "1\n", "src/a.ts": "a\n",
@@ -394,7 +395,7 @@ test("a guard over a base closes and opens the project's own part, and the base'
     writeFileSync(path.join(root, "db/01.sql"), "changed\n");
     writeFileSync(path.join(root, "src/a.ts"), "changed\n");
     writeFileSync(path.join(root, "src/c.ts"), "c\n");
-    assert.deepEqual(await report(), ["append_only_changed db/01.sql", "frozen_file_changed src/a.ts", "frozen_file_changed src/c.ts"]);
+    assert.deepEqual(await report(), ["frozen_file_changed src/a.ts", "frozen_file_changed src/c.ts", "migration_changed db/01.sql"]);
     const lifted = run(root, ["unguard", "--no-build"]);
     assert.equal(lifted.status, 0, lifted.stdout + lifted.stderr);
     assert.deepEqual(espalierFiles(root), before);
@@ -418,7 +419,7 @@ test("a guard closes and opens things, and sends a pattern to the directory that
     assert.match(readFileSync(path.join(root, "espalier/routes/[route].ts.mjs"), "utf8"), /export const protection = "locked";/);
   }));
 
-test("a closed directory admits nothing to the append-only collection in it, and opened again it only grows", () =>
+test("a closed directory admits nothing, and opened again it answers to its beforeRelease alone", () =>
   scratch(PROJECT, async (root) => {
     const report = async (): Promise<string[]> => (await check({ cwd: root, jobs: 1, base: "HEAD" })).filter((issue) => /changed$/.test(issue.code)).map((issue) => `${issue.code} ${issue.path}`).sort();
     const commit = (): void => {
@@ -436,5 +437,5 @@ test("a closed directory admits nothing to the append-only collection in it, and
     writeFileSync(path.join(root, "migrations/000301_items.sql"), "a\n");
     assert.deepEqual(await report(), []);
     writeFileSync(path.join(root, "migrations/000101_users.sql"), "edited\n");
-    assert.deepEqual(await report(), ["append_only_changed migrations/000101_users.sql"]);
+    assert.deepEqual(await report(), ["migration_changed migrations/000101_users.sql"]);
   }));

@@ -266,7 +266,7 @@ test("a frozen subdirectory of the contract is one per member, so it is said in 
     put("espalier/routes/[segment]+/components/[name].ts.mjs");
     const module = "routes/[segment]+/components/ESPALIER.mjs";
     put(`espalier/${module}`, "export const protection = \"frozen\";\n");
-    await assert.rejects(open(undefined, root), { code: "malformed_node_description", message: /appendOnly/ });
+    await assert.rejects(open(undefined, root), { code: "malformed_node_description", message: /beforeRelease/ });
     put(`espalier/${module}`);
     put("espalier/routes/markets/btc/ESPALIER.mjs", 'export const instanceOf = "[segment]+";\n');
     put("espalier/routes/markets/btc/components/ESPALIER.mjs", "export const protection = \"frozen\";\n");
