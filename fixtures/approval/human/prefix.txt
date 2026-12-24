@@ -1,0 +1,29 @@
+vendor/                                  third-party code, kept as received
+
+  Needs approval  files, by vendor/ESPALIER.mjs
+
+  Declared here:
+    ├─ patches/ 🔓         local patches to the vendored code
+    │  │
+    │  └─ [patch].diff 0+  a local patch
+    │
+    └─ [file].js 0+        a vendored script
+
+  🔒 marks files that need a person's approval to change, with everything under
+  the mark until a 🔓; a directory or declared group with it takes no new file
+  (`espalier help approval`). A count after a pattern, such as `0+` or `1+`, is
+  the fewest matching names that must exist.
+
+  Every path under vendor/ must fit the project layout or a documented
+  repository-specific purpose.
+
+── vendor/patches/[patch].diff ───────────────────────────────────────
+
+  a local patch
+
+── vendor/[file].js ──────────────────────────────────────────────────
+
+  a vendored script
+
+  Guidance
+    Replaced only by a new release, never patched.

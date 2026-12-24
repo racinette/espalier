@@ -1,7 +1,7 @@
 # `espalier guard`
 
 Closes parts of the repository for one piece of work, and opens what the work
-needs, by writing [`protection`](../../LOCKS.MD) into the espalier.
+needs, by writing [`needsApproval`](../../APPROVAL.MD) into the espalier.
 [`espalier unguard`](../unguard/README.MD) takes the whole guard back.
 
 ```bash
@@ -11,8 +11,8 @@ espalier guard --close . \
 ```
 
 The work may now build the checkout component, wire it into the router and add
-migrations. Everything else is frozen: no existing file changes, no file appears or
-disappears elsewhere, and the rules need authorization to change. Where the rule
+migrations. Everything else needs approval: changing a file, adding or removing one
+elsewhere, and changing a rule. Where the rule
 for migrations has a [`beforeRelease`](../../RELEASES.MD), it still holds the released
 ones inside the opening.
 
@@ -21,22 +21,23 @@ ones inside the opening.
 ```text
 espalier guard [options]
 
-  --close <target>   nothing there changes; repeat for more
-  --lock <target>    its rules do not change
-  --open <target>    inside what is closed: files may change, rules may not
-  --no-build         do not rebuild the generated documentation
-  --dry-run          print what would be written, write nothing
-  --config <path>    use this config file instead of discovering one
-  --format <fmt>     human or jsonl (default: human)
-  --out <dest>       stdout, stderr, or a file path (default: stdout)
+  --close <target>      its rules and files need approval; repeat for more
+  --close-rules <target>
+                        its rules need approval
+  --open <target>       inside what is closed: files change freely, rules do not
+  --no-build            do not rebuild the generated documentation
+  --dry-run             print what would be written, write nothing
+  --config <path>       use this config file instead of discovering one
+  --format <fmt>        human or jsonl (default: human)
+  --out <dest>          stdout, stderr, or a file path (default: stdout)
 ```
 
 Every flag may repeat, and their order does not matter: the closing flags are
 applied first, then the opening ones, and each file answers to the most
 specific statement about it. A target both closed and opened is refused as `guard_conflict`. Without `--no-build`, the generated
 documents are rebuilt afterwards, so the guard and the marks the working agent
-reads, ❄️ where it closes and ☀️ where it opens, are committed together with
-the [rules map](../../LOCKS.MD#the-rules-map).
+reads, 🔒 where it closes and 🔓 where it opens, are committed together with
+the [rules map](../../APPROVAL.MD#the-rules-map).
 
 ## Targets
 
@@ -51,10 +52,10 @@ Guard writes to the one module that speaks for exactly that set:
 | a group | `migrations/0003[ord=00]_users.sql` | its group declaration, new if need be |
 | a directory a recursive directory reaches | `routes/markets/btc/` | a directory module at its own path, new if need be, without `instanceOf` |
 
-`--lock` also takes a pattern, `src/routes/[route].ts`, or a pattern directory,
-`src/components/[component]/`, and fixes its rule. `--close` and `--open` refuse one
-as `guard_invalid_target`, since a pattern is not one thing whose files could be
-[frozen](../../LOCKS.MD#frozen-files); the message names the directory that holds it.
+`--close-rules` also takes a pattern, `src/routes/[route].ts`, or a pattern directory,
+`src/components/[component]/`, and covers its rule. `--close` and `--open` refuse one
+as `guard_invalid_target`, since a pattern is not one thing whose [files could need
+approval](../../APPROVAL.MD#files); the message names the directory that holds it.
 
 A repository path whose name holds brackets, such as `app/[slug]/`, names the
 module the rule tree declares it at, `app/'[slug]'/ESPALIER.mjs`, and a
@@ -75,7 +76,7 @@ bracketed name on the way in quotes. Nothing is written for the directories on
 the way, so opening `routes/markets/btc/` does not make `markets/` a required
 endpoint, and the module declares no instance. Such a module speaks for the files
 beneath it; see
-[LOCKS.MD](../../LOCKS.MD#beneath-a-recursive-directory). A file there is
+[APPROVAL.MD](../../APPROVAL.MD#beneath-a-recursive-directory). A file there is
 guarded only in a [declared instance](../../INSTANCES.MD#declaring-an-instance-at-depth),
 where its module restates the contract's file; a file, or a directory inside
 an instance, that no declaration holds is refused as `guard_unknown_target`.
@@ -89,7 +90,7 @@ its real path without `instanceOf`, and so is a level beneath it, such as
 `app/dashboard/@a/x/`; the module speaks for every file beneath that real
 directory. Another directory inside the slot, such as `app/dashboard/@a/_lib/`
 under `_[private]/`, lies inside the slot's undeclared level and is refused.
-With `--lock`, the contract's rules and directory module are named as the rule tree
+With `--close-rules`, the contract's rules and directory module are named as the rule tree
 writes them, such as `routes/[segment]+/route.ts`.
 
 A target under a directory the espalier admits only through a contract, such
@@ -103,13 +104,20 @@ as the pattern's instance, and a group, such as
 only that directory's files. See
 [INSTANCES.MD](../../INSTANCES.MD#in-a-named-instance).
 
-`--close` writes `protection = "frozen"`, and `--lock` and `--open` write
-`"locked"`. `--open` takes a file, a directory or a group, and a
-file that does not exist yet, so a guard can admit one new file without opening
-its directory. Opening a directory leaves the
+| Flag | Writes |
+|---|---|
+| `--close` | `needsApproval = { rules: true, files: true }` |
+| `--close-rules` | `needsApproval = { rules: true }` |
+| `--open` | `needsApproval = { rules: true, files: false }` |
+
+A key that a flag does not write keeps the value the module gives it. A member's first
+note is [free](../../APPROVAL.MD#rules) in all three. `--open` takes a file, a directory
+or a group, and a file that does not exist yet, so a guard can admit one new file
+without opening its directory. Opening a directory leaves the
 [`beforeRelease`](../../RELEASES.MD) of a rule in it standing: `--open migrations/` lets
-new migrations come, and a change to a released one is reported. Opening a directory lets files join it as well as change,
-so a work that must not add files opens the files by name.
+new migrations come, and a change to a released one is reported. Opening a directory
+lets files join it as well as change, so a work that must not add files opens the files
+by name.
 
 A declared directory or file is required by default, so a component the guard
 declares and the work has not yet created is reported by lint as missing. The
@@ -117,32 +125,32 @@ guard doubles as the list of what the work must deliver.
 
 ## What it writes
 
-Closing a directory covers everything beneath it, so a module there that says something looser has that export taken
-away; otherwise the closed set would not be closed. An equal or stricter one
-stays, so locking what a freeze already covers writes nothing, and a guard with
-nothing to write says so.
+Closing a directory covers everything beneath it, so a module there that says `false`
+for what is closed has that key taken away; otherwise the closed set would not be
+closed. A `true` stays, so closing what needs approval already writes nothing, and a
+guard with nothing to write says so.
 
 In a project that [extends](../../CONFIG.MD#extends) a base, guard writes only
 to the project's own rule tree, whose settings are the only ones that count there.
 The guard holds no module of the base itself, whose changes [are not
-the project's to report](../../LOCKS.MD#in-a-project-with-a-base).
+the project's to report](../../APPROVAL.MD#in-a-project-with-a-base).
 
 A guard never deletes what an author wrote. A statement it changes is commented
 out line by line and its replacement is fenced:
 
 ```js
-// espalier guard: export const protection = "open";
+// espalier guard: export const needsApproval = { rules: false };
 // espalier guard begin
-export const protection = "frozen";
+export const needsApproval = { rules: true, files: true };
 // espalier guard end
 ```
 
-An export already holding the value is left alone, and a module that does not
+An export that already says as much is left alone, and a module that does not
 export it gains a fenced line at its end. A module the guard creates opens with
 `// espalier guard created` and a hash of its contents. The export may be
 written in any form a module can export it: a value over several lines, one of
 several declarations, an export list, or a re-export. One that is destructured,
-`export const { protection } = settings`, is refused as `guard_unsupported_export`,
+`export const { needsApproval } = settings`, is refused as `guard_unsupported_export`,
 since there is no line to set it on. Every edit is restored in memory before it
 is written, and one that would not come back byte for byte is refused as
 `guard_unsupported_module`.
@@ -175,8 +183,8 @@ git commit -am "Lift the guard"
 ```
 
 `lint --base` judges each change by the espalier at the guard commit, so the
-work cannot unfreeze what it edits. See
-[LOCKS.MD](../../LOCKS.MD#guarding-a-piece-of-work). A break of the last release that
+work cannot free what it edits. See
+[APPROVAL.MD](../../APPROVAL.MD#guarding-a-piece-of-work). A break of the last release that
 the guard commit has already is not reported as the work's.
 
 Every operational failure code is listed in [ERRORS.MD](../../ERRORS.MD).

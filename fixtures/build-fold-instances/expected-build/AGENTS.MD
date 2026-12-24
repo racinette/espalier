@@ -42,7 +42,7 @@
        │     │
        │     └─ schema.ts                the response schema
        │
-       ├─ legacy/ ❄️                     the old API (instance of
+       ├─ legacy/ 🔒                     the old API (instance of
        │                                 [segment@kebab]+/)
        │
        ├─ markets/                       market data (level of
@@ -87,7 +87,7 @@
           │
           └─ schema.ts                   the response schema
 
-- ❄️ frozen files, and everything under it: they do not change without approval, and a frozen directory or declared group takes no new file (`espalier help locks`).
+- 🔒 files that need a person's approval to change, with everything under the mark; a directory or declared group with it takes no new file (`espalier help approval`).
 - 📋 an abstract contract: every match must be declared in the espalier, and an undeclared one is reported.
 - A named file or directory must exist unless it is tagged `(optional)`.
 - 🔁 a contract that repeats at any depth. Every directory beneath it that the layout does not name is one more level of it. A level that holds any of the contract's files is an instance; one that holds none is only a path to deeper levels.
@@ -96,7 +96,7 @@
 
 `[param@camel]` accepts a camelCase name: letters and digits starting with a lowercase letter. `[segment@kebab]` accepts a kebab-case name: lowercase words of letters and digits joined by dashes, starting with a letter. `'['[param@camel]']'` is a directory named with real brackets: quoted text is part of the name, the quotes are not. `espalier help matching` has the full grammar.
 
-Before changing a rule, ask `espalier explain <path>` whether it is locked.
+Before changing a rule, ask `espalier explain <path>` whether it needs approval.
 
 ## `features/` — product features
 

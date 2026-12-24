@@ -7,7 +7,7 @@ Preserve this authored child policy.
     ./
     └─ main.ts  source
 
-Before changing a rule, ask `espalier explain <path>` whether it is locked.
+Before changing a rule, ask `espalier explain <path>` whether it needs approval.
 
 ## `main.ts` — source
 
@@ -19,7 +19,7 @@ These paths are part of the repository but serve specific purposes outside the p
 
 | Paths | Purpose |
 | --- | --- |
-| `AGENTS.MD` | Generated repository guidance; edits here will be overwritten. Modify [`ESPALIER.mjs`](espalier/ESPALIER.mjs) to change this document's persistent guidance; it is locked, so that needs approval. |
+| `AGENTS.MD` | Generated repository guidance; edits here will be overwritten. Modify [`ESPALIER.mjs`](espalier/ESPALIER.mjs) to change this document's persistent guidance, which needs a person's approval. |
 | `espalier`<br>`espalier.config.yaml` | Sources used to generate and check this repository guidance. |
 
 Every path in this directory must fit the project layout or a documented

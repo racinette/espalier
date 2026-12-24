@@ -18,14 +18,12 @@ release procedure itself is `RELEASING.md`, written for the person running it.
     ├─ RELEASING.md    how a release is prepared and published
     │
     └─ RELEASE-[major=0+].[minor=0+].[patch=0+].md 1+
-       one release's notes, published as its GitHub release (23 frozen members
-       declared)
+       one release's notes, published as its GitHub release (23 members
+       declared, all 🔒)
 
 A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
 
 In `[major=0+]`, the text after `=` is a mask: each character matches one character of the name. `0` matches a digit. `+` repeats the element before it one or more times. `espalier help matching` has the full grammar.
-
-Before changing a rule, read which rules may change in [`../espalier/AGENTS.MD`](../espalier/AGENTS.MD).
 
 ## `RELEASING.md` — how a release is prepared and published
 
@@ -40,13 +38,12 @@ Written for someone upgrading: what changed that they will notice, what they
 must do about it, and what `espalier migrate` does for them. Opens with
 `# Espalier <version>`. The file is the release body `gh release create
 --notes-file` publishes, so it is written before the release is tagged.
-Published notes are frozen: the GitHub release already carries them, so a
+Published notes need approval to change: the GitHub release already carries them, so a
 correction is a new release's notes. Publishing a release adds its module,
-`RELEASE-X.Y.Z.md.mjs` with `protection = "frozen"`; the notes of the release
+`RELEASE-X.Y.Z.md.mjs` with `needsApproval = { files: true }`; the notes of the release
 being prepared stay editable until then.
 
-23 members are declared only to freeze them: their files do not change once
-merged.
+23 members are declared only so that their files need approval to change.
 
 ### Adding new instances
 
@@ -59,7 +56,7 @@ A `RELEASE-[major=0+].[minor=0+].[patch=0+].md` needs no declaration. Declaring 
 Runs on every supported Node version. It holds a push to what a release must
 pass, so a release never discovers a failure CI could have reported. A pull
 request is also checked against its target branch with `lint --base`, so a
-change to a locked module or a frozen file fails until
+change to a rule or a file that needs approval fails until
 someone authorized overrides it.
 
 ### `release.yml` — validating and publishing a GitHub release to npm

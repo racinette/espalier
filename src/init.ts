@@ -179,7 +179,7 @@ function vendorAuthoring(
   const at = path.join(directory, AUTHORING_FILENAME);
   const reported = `${espalierRoot}/${AUTHORING_FILENAME}`;
   const existing = existsSync(at) ? readFileSync(at, "utf8") : null;
-  // Rules that are here already may be protected, or older than this release:
+  // Rules that are here already may need approval, or be older than this release:
   // `build` maps the first and sends the second to `migrate`.
   const empty = readdirSync(directory).every((entry) => entry === ".gitkeep" || entry === AUTHORING_FILENAME);
   if (!empty && guidePredatesMap(existing)) return;

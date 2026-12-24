@@ -7,9 +7,9 @@ local rule tree on top. It is built, and specified in `docs/`:
 |---|---|
 | `extends` resolution, config inheritance, multi-layer `addons`, monotonic merging and CLI behavior | [CONFIG.MD, `extends`](../docs/CONFIG.MD#extends) |
 | What a project and a layer may add to a base | [CONFIG.MD, Building on a base](../docs/CONFIG.MD#building-on-a-base) |
-| What `protection` means across layers | [LOCKS.MD, With `extends`](../docs/LOCKS.MD#with-extends) |
-| Checking layered trees against a base revision, one read after a base upgrade included | [LOCKS.MD, In a project with a base](../docs/LOCKS.MD#in-a-project-with-a-base) |
-| What generated guidance says of a base and of the project's own locks | [LOCKS.MD, What agents read](../docs/LOCKS.MD#what-agents-read) |
+| What `needsApproval` means across layers | [APPROVAL.MD, With `extends`](../docs/APPROVAL.MD#with-extends) |
+| Checking layered trees against a base revision, one read after a base upgrade included | [APPROVAL.MD, In a project with a base](../docs/APPROVAL.MD#in-a-project-with-a-base) |
+| What generated guidance says of a base and of what the project asks approval for | [APPROVAL.MD, What agents read](../docs/APPROVAL.MD#what-agents-read) |
 | Operational failure codes (`extends_not_found`, `extends_cycle`, `outside_base`, `layer_weakens_base`, `addons_key_conflict`) | [ERRORS.MD](../docs/ERRORS.MD) |
 
 This document also keeps the reason for each choice, what is left out under
@@ -43,12 +43,12 @@ espalier-relative paths, while every module is imported from its real file on
 disk. Base rules inside `node_modules/` naturally resolve their own helper
 imports without reaching into the consuming repository.
 
-**A lock does not cross layers.** Within one espalier, `"locked"` protects rules that
+**Approval does not cross layers.** Within one espalier, `rules: true` covers rules that
 anyone with the repository can edit, so it asks for approval of every change to one. An
-extended base is not the project's to edit, so asking there would protect nothing. What
+extended base is not the project's to edit, so asking there would hold nothing. What
 could happen is that a project adds rules that bypass the base's, and that is a
-question of shape, which the compiler answers whatever is locked. What bypasses a rule
-is the same in both, and one classifier decides it. [PROTECTION.MD](PROTECTION.MD) has
+question of shape, which the compiler answers whatever needs approval. What bypasses a rule
+is the same in both, and one classifier decides it. [APPROVAL.MD](APPROVAL.MD) has
 the reasons.
 
 **A project and a layer differ in one thing.** Both refine what is beneath them and
@@ -58,12 +58,12 @@ project, and a layer is checked by naming its rules.
 
 **A base's changes are not a project's to report.** A base is the source code
 of whoever develops it, and in development it has to be open to edits. Its
-`protection` is for its own repository. Reporting an edit would also make the answer
+`needsApproval` is for its own repository. Reporting an edit would also make the answer
 depend on how `extends` is written, since a base reached through
 `node_modules/` cannot be compared with its past, and the same folder reached
 by a relative path can. So `lint --base` compares the project's own layer
 alone. Where a repository wants a second reader for changes to its base, a
-required review on that folder asks for one without a lock.
+required review on that folder asks for one without it.
 
 **A revision that a base now refuses is read without the limit.** The
 alternatives are to leave the upgrade uncheckable, or to install the packages

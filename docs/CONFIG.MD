@@ -186,7 +186,7 @@ extends: "@scope/react-framework/espalier"
 Layers merge into one virtual rule tree while each module keeps its physical location on disk for ESM imports. Cross-layer `instanceOf` resolves against the merged tree.
 
 - **Matching virtual paths** merge monotonically on top of the base module: `guidance` appends, `lint` and `beforeRelease` run for every contributing layer, and enforcement flags (`abstract`, `optional`, `minMatches`, `targets`, `aggregate`, `instanceOf`, `groups`) can only tighten (weakening fails with `layer_weakens_base`). Presentation and scaffolding exports (`description`, `template`, `fold`, `referenceImplementation`) inherit when omitted and override when explicitly exported.
-- **`protection` does not travel.** It covers the repository it is written in, so only the project's own counts in the project. See [LOCKS.MD](LOCKS.MD#with-extends).
+- **`needsApproval` does not travel.** It covers the repository it is written in, so only the project's own counts in the project. See [APPROVAL.MD](APPROVAL.MD#with-extends).
 - **New virtual paths** are limited to what [Building on a base](#building-on-a-base) lists.
 
 Generated documents from `espalier build` mark base-supplied directories as read-only using the `extends` label instead of linking into `node_modules/`. `espalier explain` names the layers each rule and directory module comes from. `espalier guard` writes marks strictly into the local espalier root.
@@ -207,9 +207,9 @@ A project fills its shape in, and nothing outside the shape exists in it:
 |---|---|
 | create the files the tree admits | hold a path the tree does not admit |
 | declare members of its patterns, and describe them | add a pattern, a constraint, or a name no pattern admits |
-| add guidance and checks to a rule of the base; with [approval](LOCKS.MD#what-locked-means) where the project is locked | edit, replace or loosen one, or make an exception to it |
+| add guidance and checks to a rule of the base; with [approval](APPROVAL.MD#rules) where the project asks for it | edit, replace or loosen one, or make an exception to it |
 
-So the tree answers for every path, and an agent never has to guess which part of a project its template describes. The compiler enforces this: no lock is involved in that, no approval, and no revision to compare with. What a project adds outside the shape is `outside_base`, and what loosens or replaces a rule of the base is `layer_weakens_base`.
+So the tree answers for every path, and an agent never has to guess which part of a project its template describes. The compiler enforces this: it takes no approval, and no revision to compare with. What a project adds outside the shape is `outside_base`, and what loosens or replaces a rule of the base is `layer_weakens_base`.
 
 A module at a path the base declares merges with it. At a new path, a project may add one of these:
 
@@ -228,7 +228,7 @@ A module answers to every layer beneath its own, so one that any of them refuses
 
 **What the shape leaves out.** A rule that a project should be free to leave out is left out of the base, or is `optional`. A base cannot stop a project from declaring members of an abstract contract, so one that ships a fixed list writes each member as a named rule, with no pattern beside them. [`.espalierignore`](#espalierignore) is outside the shape: Espalier does not look at what a project lists there, so a project can keep a scratch directory its base never admitted, and the committed file shows it to whoever reviews.
 
-**A new version of a base may hold more.** A contract it adds makes names the project already declares follow it, and a path it drops is refused in the project. What does not fit then fails to compile or to lint, which is how the project learns of the new rule. The change that upgrades the base and mends the project can still be [checked against the revision before it](LOCKS.MD#reading-a-revision). Changing `extends` itself, to leave a base or name another, is [always reported](LOCKS.MD#in-a-project-with-a-base) by `lint --base`.
+**A new version of a base may hold more.** A contract it adds makes names the project already declares follow it, and a path it drops is refused in the project. What does not fit then fails to compile or to lint, which is how the project learns of the new rule. The change that upgrades the base and mends the project can still be [checked against the revision before it](APPROVAL.MD#reading-a-revision). Changing `extends` itself, to leave a base or name another, is [always reported](APPROVAL.MD#in-a-project-with-a-base) by `lint --base`.
 
 ### A layer beside a project
 
@@ -254,7 +254,7 @@ extends: "@acme/service/espalier"
 
 ```js
 // layer/espalier/ESPALIER.mjs: adding architecture asks for approval
-export const protection = "locked";
+export const needsApproval = { rules: true };
 
 // layer/espalier/scripts/[name].ts.mjs
 export const guidance = "One task, run by hand with `node scripts/<name>.ts`.";
@@ -268,7 +268,7 @@ extends: ./layer/espalier.config.yaml
 
 The project has no rules of its own yet, so it has no `espalier/` folder. Its generated documents describe `scripts/` with the rest of the shape.
 
-The layer has its own configuration, so it is a nested espalier: the project's tree does not have to admit `layer/`. The project's `lint` checks it by its rules alone beside the project, and with `--base` by its own protection, so with the lock above a new pattern in it asks for approval. `build` writes no documents there. A command run inside `layer/` takes it for a project; to check it by itself, name its rules and its configuration, as [A change to a base](LOCKS.MD#a-change-to-a-base) shows.
+The layer has its own configuration, so it is a nested espalier: the project's tree does not have to admit `layer/`. The project's `lint` checks it by its rules alone beside the project, and with `--base` by its own `needsApproval`, so with the one above a new pattern in it asks for approval. `build` writes no documents there. A command run inside `layer/` takes it for a project; to check it by itself, name its rules and its configuration, as [A change to a base](APPROVAL.MD#a-change-to-a-base) shows.
 
 ## `.espalierignore`
 
@@ -365,7 +365,7 @@ When the root `.gitignore` is named, Espalier discovers nested `.gitignore` file
 
 Matching is implemented inside Espalier; no Git executable, index, global excludes, or repository metadata is consulted. Character classes, escapes, negation, anchoring, and directory rules follow gitignore syntax. Matching is deliberately case-sensitive on every platform because Git's `core.ignoreCase` is machine configuration, not repository input.
 
-**A file named here must exist.** A missing one is `ignore_file_missing` and the run stops. The alternative — contributing nothing and carrying on — turns a typo or a deleted file into a repository that governs everything and reports thousands of paths, with the cause several steps removed from the symptom. A configuration that names a file is a configuration that depends on it. A base may name a file that only the projects extending it have: they inherit the list and read their own. The base itself is then checked [by its rules alone](LOCKS.MD#a-change-to-a-base).
+**A file named here must exist.** A missing one is `ignore_file_missing` and the run stops. The alternative — contributing nothing and carrying on — turns a typo or a deleted file into a repository that governs everything and reports thousands of paths, with the cause several steps removed from the symptom. A configuration that names a file is a configuration that depends on it. A base may name a file that only the projects extending it have: they inherit the list and read their own. The base itself is then checked [by its rules alone](APPROVAL.MD#a-change-to-a-base).
 
 That is also why the key does not default to `.gitignore`. A default that must exist is a default that breaks every repository without one, and a repository without a `.gitignore` is unusual rather than wrong. `init` decides, once, and writes down what it decided; the config never assumes.
 
@@ -524,7 +524,7 @@ default:
 ```
 
 `lint.bases`, which named a module that chose further revisions for `--base`, has been
-removed, and is refused with `config_unknown_key`: locks and frozen files answer to
+removed, and is refused with `config_unknown_key`: what needs approval answers to
 the one revision `--base` names, and `lint.released` is the other.
 
 ## `addons`
@@ -572,7 +572,7 @@ or `undefined`; `undefined` and an absent setup hook both give rules an empty
 addon object. Arrays, `null`, and primitive return values are rejected.
 Prepared data is passed to setup, not automatically exposed as `context.addons`.
 
-A [layer checked by its rules alone](LOCKS.MD#a-change-to-a-base) has no files, so no
+A [layer checked by its rules alone](APPROVAL.MD#a-change-to-a-base) has no files, so no
 check runs and neither function is called.
 
 Each participating worker calls `setup(prepared)` once. All workers must finish
@@ -630,10 +630,10 @@ about the generated document's edit target.
 
 Whether an agent may change a rule on its own judgment or needs approval first
 is not configuration. The espalier says so itself, with
-[`protection`](LOCKS.MD) on the modules it covers; on the root directory module
+[`needsApproval`](APPROVAL.MD) on the modules it covers; on the root directory module
 it covers everything. `build.guidanceMode` is rejected with migration guidance:
-`espalier migrate` removes it, and turns `fixed` into `protection = "locked"` on
-the espalier root's `ESPALIER.mjs`.
+`espalier migrate` removes it, and turns `fixed` into
+`needsApproval = { rules: true }` on the espalier root's `ESPALIER.mjs`.
 
 ### Ownership
 

@@ -30,8 +30,6 @@ the two still point at each other, rather than checking style.
     │
     └─ README.MD     the front page
 
-Before changing a rule, read which rules may change in [`espalier/AGENTS.MD`](espalier/AGENTS.MD).
-
 ## `README.MD` — the front page
 
 Opens with a level-one heading, and links into `docs/` for
@@ -156,25 +154,11 @@ A new node can also bypass existing restrictions; check which rules will
 apply. When the work conflicts with the intended architecture, report the
 design gap instead of hiding it in a catch-all or relaxing the rules.
 
-Some rules here are finished: the map in [`espalier/AGENTS.MD`](espalier/AGENTS.MD)
-shows which.
-
-Work the rules already admit needs nothing more: editing, creating and deleting
-files, and adding a member of a pattern with its first note.
-
-Changing or removing a locked rule, its guidance and its `protection`
-included, needs explicit approval that names the change, however obvious it is.
-So does adding a pattern, a constraint, an exception (`instanceOf = null`) or a
-name no pattern admits where the rules are locked. Report the path and the role
-the work needs, pause that part, and continue with the rest. Do not place the
-work in a catch-all or widen an open pattern to avoid asking.
-`espalier help locks` has the details.
-
-Files marked ❄️ in **Project layout** or in a heading are frozen, and so is
-everything under the mark until a ☀️, and the members it counts as frozen.
-Never edit, rename or delete one, even to fix it. A frozen directory or
-declared group takes no new file either. Report the path the work needs and
-wait for approval.
+Files marked 🔒 in **Project layout** or in a heading need a person's approval to
+change, and so does everything under the mark until a 🔓, and the members
+counted as needing it. Never edit, rename or delete one without it, even to fix
+it. A directory or declared group with the mark takes no new file either. Report
+the path the work needs and wait for approval.
 
 Use `espalier build --force` only to restore a generated file whose provenance
 marker was removed; it authorizes overwriting an unmarked document at a

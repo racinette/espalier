@@ -479,14 +479,14 @@ test("a setting is read at the base, and works in the change that adds it", () =
     assert.deepEqual(await repo.found(), ["added b.txt"]);
   }));
 
-test("under a lock, a change to the setting or to its module needs approval", () =>
-  history({ "ESPALIER.mjs": 'export const protection = "locked";\n', "a.txt.mjs": "", "a.txt": "", "espalier.config.yaml": config("tools/released.mjs"), "tools/it.mjs": "export const it = null;\n", "tools/released.mjs": 'import { it } from "./it.mjs";\nexport default () => it;\n' }, async (repo) => {
+test("where a rule needs approval, a change to the setting or to its module needs approval", () =>
+  history({ "ESPALIER.mjs": 'export const needsApproval = { rules: true };\n', "a.txt.mjs": "", "a.txt": "", "espalier.config.yaml": config("tools/released.mjs"), "tools/it.mjs": "export const it = null;\n", "tools/released.mjs": 'import { it } from "./it.mjs";\nexport default () => it;\n' }, async (repo) => {
     const changes = async (): Promise<string[]> => (await repo.issues()).filter((issue) => issue.approvable).map((issue) => `${issue.code}: ${issue.message}`);
     assert.deepEqual(await changes(), []);
     repo.write({ "tools/it.mjs": 'export const it = "HEAD";\n' });
-    assert.deepEqual(await changes(), ["locked_config_changed: espalier.config.yaml changes `lint.released` while the espalier has locks in force"]);
+    assert.deepEqual(await changes(), ["config_changed: espalier.config.yaml changes `lint.released`, which needs approval while anything in the espalier does"]);
     repo.write({ "espalier.config.yaml": config("v*") });
-    assert.deepEqual(await changes(), ["locked_config_changed: espalier.config.yaml changes `lint.released` from tools/released.mjs to v* while the espalier has locks in force"]);
+    assert.deepEqual(await changes(), ["config_changed: espalier.config.yaml changes `lint.released` from tools/released.mjs to v*, which needs approval while anything in the espalier does"]);
   }));
 
 test("rules checked alone compare nothing, and the run says so", () =>

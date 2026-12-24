@@ -10,7 +10,7 @@ Two questions are asked of a change, each with a revision of its own:
 
 | Question | Asked by | Compared with |
 |---|---|---|
-| Did someone change this without approval? | [`protection`](LOCKS.MD) | the revision `--base` names |
+| Did someone change this without approval? | [`needsApproval`](APPROVAL.MD) | the revision `--base` names |
 | Does this break something people already have? | `beforeRelease` | the last release, [`lint.released`](#what-counts-as-a-release) |
 
 ## `beforeRelease`
@@ -67,7 +67,7 @@ second side, `released`:
 The rules are those of the working tree, applied to both sides: which files exist for
 espalier, which rule each belongs to and what its captures are. The released rules are
 not read, so a new check judges what was released before it existed. A rule that is
-removed takes its check with it, and it is a [lock](LOCKS.MD) that guards the rule.
+removed takes its check with it, so ask [approval](APPROVAL.MD) for the rule.
 
 `beforeRelease` is part of a rule. A [base's](CONFIG.MD#building-on-a-base) reaches the
 projects on it, an instance has its pattern's and may add one, and nothing takes one
@@ -137,8 +137,8 @@ lack it. In CI, check out the full history with its tags, such as `fetch-depth: 
 **A change cannot choose what it is compared with.** The setting is read at the
 revision `--base` names where that has one, and its module there too, with what it
 imports. A setting or a module that the change adds is read from the working tree, so
-it works in the commit that brings it. While anything is locked at the revision, a
-change to either is [`locked_config_changed`](LOCKS.MD#checking-against-a-base-revision).
+it works in the commit that brings it. While anything needs approval at the revision, a
+change to either is [`config_changed`](APPROVAL.MD#checking-against-a-base-revision).
 
 ## When it runs, and approval
 
@@ -150,9 +150,10 @@ espalier lint --base origin/main   # pull request
 espalier lint --base v1.4.0        # before a release: everything since the last one
 ```
 
-A finding can be approved, as a change to a locked rule can: sometimes version 1 is
-broken on purpose. **An approval lasts.** What the `--base` revision has already is not
-reported again, so the next commit is not refused for the last one's break.
+A finding can be approved, as a change to a rule that needs approval can: sometimes
+version 1 is broken on purpose. **An approval lasts.** What the `--base` revision has
+already is not reported again, so the next commit is not refused for the last one's
+break.
 
 So each run reports what is new since its base, and a run against the last release
 lists every break that the next one will contain, the approved ones included. That
@@ -215,7 +216,7 @@ What was repaired and comes back is new, and asks again.
 
 A finding that a person may approve carries `approvable: true` in JSON output and in
 what [`check()`](API.MD) returns: every one of a `beforeRelease`, and those of
-`protection`, `locked_*` and `frozen_*`. A gate reads that field and needs no list of
+`needsApproval`. A gate reads that field and needs no list of
 codes, which goes stale in silence when a code is added:
 
 ```bash
@@ -234,7 +235,7 @@ releases, and what must never pass in any version belongs in `lint`.
 - Path arguments select files, those the release has and the working tree lacks
   included. An aggregate or a group runs whole when one of its files is selected, on
   either side.
-- A [base checked by its rules alone](LOCKS.MD#a-change-to-a-base) has no files, so no
+- A [base checked by its rules alone](APPROVAL.MD#a-change-to-a-base) has no files, so no
   `beforeRelease` runs, and the run says so. It needs no `lint.released`.
 - Under a [guard](cli/guard/README.MD), nothing is different: the guard commit is a
   `--base` like any other, and holds what was approved before the work began.
@@ -252,4 +253,4 @@ releases, and what must never pass in any version belongs in `lint`.
   what it leads to seems added.
 - **A duplicate number**, where two branches each add migration `0005`, is no
   matter of releases. It is a `lint` of both files, once both are in one tree.
-- **Whoever may change the rule may remove the check.** Lock the rule.
+- **Whoever may change the rule may remove the check.** Ask approval for the rule.

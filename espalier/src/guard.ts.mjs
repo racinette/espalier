@@ -1,7 +1,7 @@
 export const instanceOf = "[module].ts.mjs";
 export const description = "the guard command";
 
-export const guidance = `Closes parts of a repository for one piece of work by writing \`protection\`
+export const guidance = `Closes parts of a repository for one piece of work by writing \`needsApproval\`
 exports, and the declarations an opening needs, into the espalier.
 It resolves each target to the one module that speaks for exactly
 what the target names, plans every write before making one, and compiles the

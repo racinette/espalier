@@ -1,13 +1,13 @@
 // What an espalier says of a module added to it: whether the rules there
 // still hold for everything with it, or it is a rule of its own, or it takes
 // something away from a rule. One answer decides what a project may add to its
-// bases and what `lint --base` asks approval for in a locked place.
-// docs/LOCKS.MD "What locked means" and "With `extends`".
+// bases and what `lint --base` asks approval for where rules need it.
+// docs/APPROVAL.MD "Rules" and "With `extends`".
 
 import { LEGACY_NODE_DESCRIPTION, NODE_DESCRIPTION, type NodeDoc, type StepDirectory, type TrieNode } from "./compile.js";
 import { fail } from "./errors.js";
 import { effectiveChildren, selectChild } from "./match.js";
-import { directoryModule } from "./protection.js";
+import { directoryModule } from "./approval.js";
 import {
   intersectSegments,
   isStrictSubset,
@@ -209,7 +209,7 @@ export interface Refusal {
  * Refuses what an espalier may not add to the layers beneath it: anywhere, an
  * exception to one of their rules or a pattern that shares names with one, and
  * in a project, which its bases give its shape, any rule of its own.
- * docs/LOCKS.MD "With `extends`".
+ * docs/APPROVAL.MD "With `extends`".
  */
 export function checkOverlay({ base, added, docs, exported, project, refuse }: Overlay): void {
   const classify = classifier(base, { docs, exported });

@@ -79,20 +79,20 @@ directory to decide whether it intersects the scope. See
 Choosing whether an obligation is per-file or aggregate is
 [`espalier help authoring`](../help/README.MD).
 
-## Protected rules and files
+## Rules and files that need approval
 
 `--base <rev>` names a git revision, such as a pull request's target branch or
 `HEAD`. Lint then also reads the repository at that revision and reports every
-change in the working tree to what [`protection`](../../LOCKS.MD) covered there:
-`locked_module_changed`, `locked_directory_changed`, `locked_config_changed`,
-`untraceable_import` and `frozen_file_changed`, each with the revision that
+change in the working tree to what [`needsApproval`](../../APPROVAL.MD) covered there:
+`rule_changed`, `rule_added`, `file_changed`, `approval_removed`, `config_changed` and
+`untraceable_import`, each with the revision that
 showed it as `metadata.base`. Adding a member of a pattern, with a note of its
-own, is not reported. A locked module is compared together with every repository
-file it imports, and a changed file several locked modules import is reported
+own, is not reported. A module whose rule needs approval is compared together with every repository
+file it imports, and a changed file that several of them import is reported
 once, on that file. In a project that [extends](../../CONFIG.MD#extends) a
 base, only the project's own files and rules are covered, by its own settings, and a
 change to `extends` or `root` is always reported; see [In a project with a
-base](../../LOCKS.MD#in-a-project-with-a-base).
+base](../../APPROVAL.MD#in-a-project-with-a-base).
 
 The same run asks every [`beforeRelease`](../../RELEASES.MD) what the change does to the
 last release, which [`lint.released`](../../CONFIG.MD#lintreleased) names, and reports
@@ -103,7 +103,7 @@ with `released_unavailable`.
 `--base` takes one revision, and is refused when given twice. Each child espalier is
 checked against the same revision, and against its own last release. Without `--base`,
 lint never consults git. What each setting covers, and what the check can and cannot see, is
-[LOCKS.MD](../../LOCKS.MD#checking-against-a-base-revision).
+[APPROVAL.MD](../../APPROVAL.MD#checking-against-a-base-revision).
 
 Every module carrying a guard's marks is reported as `guard_in_place`, on the
 module's path under the espalier root with the `module` in metadata. It is a
@@ -230,7 +230,7 @@ call, plus what the runner knows:
 | `guidance` | the module's `guidance` body, or the grouping's |
 | `ignored` | `{ "reason": string, "line": number }`: the reason and line of the marker that ignored it; present only on an ignored issue. See [Ignoring a warning](#ignoring-a-warning) |
 | `ignorable` | `false`: the rule forbids a marker to ignore this warning or info; present only then. See [Ignoring a warning](#ignoring-a-warning) |
-| `approvable` | `true`: a person may approve this, as a change to something protected or a break of the last release; present only then. See [Approval in a commit gate](../../RELEASES.MD#approval-in-a-commit-gate) |
+| `approvable` | `true`: a person may approve this, as a change to something that needs approval or a break of the last release; present only then. See [Approval in a commit gate](../../RELEASES.MD#approval-in-a-commit-gate) |
 | `key` | what a finding of a `beforeRelease` says breaks; present only where the rule names it. See [What an approval covers](../../RELEASES.MD#what-an-approval-covers) |
 
 Human output uses the rendered description in rule headings. The JavaScript
@@ -390,7 +390,7 @@ than worked around:
 - an issue attached to a directory, to a path that does not exist, or to a
   file the espalier does not govern cannot be ignored
 - a file that cannot hold a comment, such as JSON, cannot hold a marker
-- a frozen file cannot gain one, since adding it changes the file
+- a file that needs approval cannot gain one without it, since adding it changes the file
 - a file `espalier build` wrote is not read for markers at all, since
   nobody can maintain a marker in it
 

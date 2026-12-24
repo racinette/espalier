@@ -10,10 +10,9 @@ espalier adopt src/clients
 
 `adopt` produces structure. It cannot produce meaning — the `guidance` bodies are yours to write, and until you do, the generated documentation says where things go and nothing about how they should be written. Choosing a rule's kind and writing that prose is [`espalier help authoring`](../help/README.MD).
 
-Adoption changes architectural declarations. In a
-[locked](../../LOCKS.MD) part of the espalier, agents need approval for that
-work. The command itself runs either way and never adds, removes or changes a
-`protection` export.
+Adoption changes architectural declarations. Where rules [need
+approval](../../APPROVAL.MD#rules), agents need it for that work. The command itself runs either way and never adds, removes or changes a
+`needsApproval` export.
 
 ## Usage
 

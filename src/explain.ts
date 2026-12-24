@@ -9,7 +9,7 @@ import path from "node:path";
 import { fail } from "./errors.js";
 import type { ConstraintAnswer, DeclaredGroupAnswer, RecursiveAnswer, RuleAnswer } from "./explainText.js";
 import { declaredGroup, rootGrouping, type Espalier, type GroupInstance, type Grouping, type LayerSource, type StructuralRule } from "./compile.js";
-import { directoryModule, ruleSetting, type Protection, type Setting } from "./protection.js";
+import { approvalOf, asksApproval, directoryModule, settingOf, type Approval, type Setting } from "./approval.js";
 import {
   isDirectoryOwnership,
   fileSetting,
@@ -202,7 +202,7 @@ export async function explain(options: ExplainOptions, reporter: Reporter): Prom
         rule: visit.node.rule!.modulePath,
         ...layersOf(visit.node.rule!.module.sources),
         ...(visit.node.rule!.module.abstract ? { abstract: true } : {}),
-        ...(visit.node.rule!.module.protection === "open" ? {} : { protection: visit.node.rule!.module.protection }),
+        ...((approval) => asksApproval(approval) ? { needsApproval: approval } : {})(approvalOf(espalier, visit.node.rule!.modulePath)),
         description: visit.node.rule!.module.description,
         guidance: visit.node.rule!.module.guidance.trim(),
         referenceImplementation: visit.node.rule!.module.referenceImplementation,
@@ -225,7 +225,7 @@ export async function explain(options: ExplainOptions, reporter: Reporter): Prom
       referenceImplementation: doc?.referenceImplementation ?? null,
       ...(doc?.instanceOf === undefined ? {} : { instanceOf: `${((step) => step?.child ?? step?.contract)(espalier.steps.get(found.path)) ?? path.posix.normalize(path.posix.join(found.path, doc.instanceOf))}/` }),
       ...((step ?? level) === null ? {} : { recursive: recursiveAnswer(espalier, (step ?? level)!) }),
-      ...protectionAnswer(ruleSetting(espalier, directoryModule(found.path)), repositoryDirectorySetting(espalier, target)),
+      ...approvalAnswer(settingOf(espalier, directoryModule(found.path), "rules"), repositoryDirectorySetting(espalier, target)),
       captures: found.captures,
       rules,
       // A refinement is drawn required where its level is an instance in
@@ -341,7 +341,7 @@ export async function explain(options: ExplainOptions, reporter: Reporter): Prom
     rule: owner.rule.modulePath,
     ...layersOf(owner.rule.module.sources),
     ...(owner.rule.module.abstract ? { abstract: true } : {}),
-    ...protectionAnswer({ protection: owner.rule.module.protection, by: owner.rule.module.protectedBy }, fileSetting(espalier, target, owner)),
+    ...approvalAnswer(settingOf(espalier, owner.rule.modulePath, "rules"), fileSetting(espalier, target, owner)),
     pattern: owner.rule.pattern,
     captures: owner.captures,
     description: owner.rule.module.description,
@@ -391,12 +391,13 @@ function declaredAnswer(instance: GroupInstance): DeclaredGroupAnswer {
 }
 
 /**
- * The setting of a path's rule and of its files, as explain reports them: each
- * present only where some module decides it. docs/LOCKS.MD.
+ * Whether a path's rule and its files need approval, as explain reports them:
+ * nothing where no module says either. docs/APPROVAL.MD.
  */
-function protectionAnswer(rule: Setting, files: Setting): { protection?: Protection; protectedBy?: string; files?: { protection: Protection; protectedBy: string } } {
+function approvalAnswer(rules: Setting, files: Setting): { needsApproval?: Approval; decidedBy?: { rules?: string; files?: string } } {
+  if (rules.by === null && files.by === null) return {};
   return {
-    ...(rule.by === null ? {} : { protection: rule.protection, protectedBy: rule.by }),
-    ...(files.by === null ? {} : { files: { protection: files.protection, protectedBy: files.by } }),
+    needsApproval: { rules: rules.needed, files: files.needed },
+    decidedBy: { ...(rules.by === null ? {} : { rules: rules.by }), ...(files.by === null ? {} : { files: files.by }) },
   };
 }

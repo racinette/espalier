@@ -10,17 +10,17 @@ a second copy of the contract. The shipped source is `authoring/AGENTS.MD`.
 still the marked shipped text, and only when `skip` would actually skip
 `AGENTS.MD`. A customized file — sentinel removed — is left alone.
 [`espalier build`](cli/build/README.MD#the-rules-map) keeps it current, and writes
-[the map of which rules may change](LOCKS.MD#the-rules-map) at its top, in a
+[the map of which rules may change](APPROVAL.MD#the-rules-map) at its top, in a
 customized file too.
 
 The contract is the advice. This page is the route to it.
 
 It opens with what an espalier is and how to agree on architectural changes,
-including placement and enforcement boundaries. It lists what is free in a
-locked place and what needs approval, and says that an open rule takes changes
-the task implies and proposals for open designs, that frozen files stay as they are,
-that a `beforeRelease` holds what is released, and what a project on a base may add.
-See [LOCKS.MD](LOCKS.MD) and [RELEASES.MD](RELEASES.MD). It then introduces the three
+including placement and enforcement boundaries. It lists what is free where rules
+need approval and what is not, and says that a rule that is free to change takes
+changes the task implies and proposals for open designs, that files marked as needing
+approval stay as they are, that a `beforeRelease` holds what is released, and what a project on a base may add.
+See [APPROVAL.MD](APPROVAL.MD) and [RELEASES.MD](RELEASES.MD). It then introduces the three
 kinds of rule: structural, per-file, and aggregate. How each kind is written in
 the tree comes after that. Four plain questions check that the sentence was
 filed under the right kind.

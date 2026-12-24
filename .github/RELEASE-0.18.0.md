@@ -1,11 +1,12 @@
 # Espalier 0.18.0
 
 A base is now the shape of the projects that extend it: a project fills it in, and
-nothing outside it can exist there. Protection stays in the repository that wrote
-it. One export, `protection`, takes the place of `locked`, `frozen` and `sealed`. A new
-one, `beforeRelease`, lets a rule compare a change with the last release: a migration
-that ran does not change, and version 1 of an API may grow and not shrink. Every
-espalier needs `espalier migrate` once. See [Upgrading from 0.17.0](#upgrading-from-0170).
+nothing outside it can exist there. What a person approves is said in one export,
+`needsApproval`, in place of `locked`, `frozen` and `sealed`, and it stays in the
+repository that wrote it. A new one, `beforeRelease`, lets a rule compare a change with
+the last release: a migration that ran does not change, and version 1 of an API may grow
+and not shrink. Every espalier needs `espalier migrate` once. See
+[Upgrading from 0.17.0](#upgrading-from-0170).
 
 The whole model of who may change what is three sentences:
 
@@ -13,27 +14,27 @@ The whole model of who may change what is three sentences:
    exception says that it is one.
 2. A project that extends a base follows the base's tree, and nothing outside that
    tree exists in it.
-3. `protection` says what does not change in this repository without approval:
-   nothing, the rules, or the rules and their files.
+3. `needsApproval` says what does not change in this repository without a person's
+   approval: rules, files, or both.
 
 ## Breaking changes
 
-- **A project adds no rules of its own to a base**, whether the base is locked or
-  not. It creates files, declares members of the base's patterns, and adds guidance
-  and checks to its rules. A new pattern, constraint or path fails with
-  `outside_base`, and belongs in a [layer](#projects-and-layers).
-- **A base's `locked` and `frozen` no longer reach the projects that extend it.** They
-  protect the base's own source. **A project that relied on its base's lock is
-  unlocked after the upgrade** until it adds a lock of its own. The last warning of
-  `migrate` has the lines to add.
+- **A project adds no rules of its own to a base**, whatever the base says about
+  approval. It creates files, declares members of the base's patterns, and adds guidance
+  and checks to its rules. A new pattern, constraint or path fails with `outside_base`,
+  and belongs in a [layer](#projects-and-layers).
+- **A base's `locked` and `frozen` no longer reach the projects that extend it.** What a base
+  asks approval for is its own source. **In a project that relied on its base's lock the
+  rules are free to change after the upgrade** until it asks for approval itself. The
+  last warning of `migrate` has the lines to add.
 - **`locked`, `frozen` and `sealed` are refused.** A module that exports one
   fails to load, with a message naming `espalier migrate`.
-- **A pattern cannot be frozen.** `"frozen"` is for one file, directory or declared
-  group, and fixes its rule as well. A frozen directory or group admits no new file.
-  Files of a pattern that must not change once they are released have a
+- **A pattern cannot be frozen.** `files` is for one file, directory or declared group,
+  and a directory or group with it admits no new file without approval. Files of a pattern
+  that must not change once they are released have a
   [`beforeRelease`](#checks-against-the-last-release) instead, which needs
   `lint.released` in the configuration.
-- **`lint.bases` is removed.** The key is refused. Locks and frozen files are compared
+- **`lint.bases` is removed.** The key is refused. What needs approval is compared
   with the one revision `--base` names, and what has to be compared with the last release
   says so in a rule. `lint.released` names the release, and may name a module too.
   `invalid_bases` is gone with it.
@@ -43,36 +44,53 @@ The whole model of who may change what is three sentences:
 - **A base's rule is never replaced.** An exception to one, and a pattern that
   overlaps one, are refused.
 - **Leaving a base needs approval.** `lint --base` reports a change to `extends` or
-  `root` in a project on a base, even where nothing is locked.
-- **Codes.** `lock_changed` is now `locked_module_changed`, `sealed_collection_changed`
-  is `frozen_file_changed` with `added: true`, `locked_base_directory` is
-  `outside_base`, and `conflicting_frozen` is `conflicting_protection`.
-  `released_unavailable` is new.
-- **`espalier guard` has three flags**: `--close`, `--lock` and `--open`.
+  `root` in a project on a base, even where nothing else needs approval.
+- **Codes.** `approval_removed` and `released_unavailable` are new, and
+  these have new names:
+
+  | 0.17.0 | 0.18.0 |
+  |---|---|
+  | `locked_module_changed`, `lock_changed` | `rule_changed` |
+  | `locked_directory_changed` | `rule_added` |
+  | `locked_config_changed` | `config_changed` |
+  | `frozen_file_changed` | `file_changed` |
+  | `sealed_collection_changed` | `file_changed` with `added: true` |
+  | `conflicting_frozen` | `conflicting_approval` |
+  | `locked_base_directory` | `outside_base` |
+- **`espalier guard` has three flags**: `--close`, `--close-rules` and `--open`.
   `--edit`, `--add`, `--freeze` and `--seal` are gone. `--close` and `--open` take no
   pattern; name the directory that holds it.
-- **JSON output and computed guidance** carry `protection`. `locked`, `lockedBy`,
-  `frozen`, `frozenBy` and `sealedBy` are gone from `explain` answers, and
-  `locked` from the context of `guidance` and `description` functions. A function
-  that reads it fails, in `lint` and in `build`, with a message naming
-  `protection`.
+- **JSON output and computed guidance** carry `needsApproval`, with `rules` and
+  `files`. `explain` and the findings of `lint --base` name the module that decided as
+  `decidedBy`, in place of `lockedBy`, `frozenBy` and `sealedBy`. `locked` is gone from
+  the context of `guidance` and `description` functions. A function that reads it fails,
+  in `lint` and in `build`, with a message naming `needsApproval.rules`.
 
-## Protection
+## What needs approval
 
 ```js
-export const protection = "locked"; // "open", "locked" or "frozen"
+export const needsApproval = { rules: true };                // the rules here
+export const needsApproval = { files: true };                // the files, and joining them
+export const needsApproval = { rules: false, files: true };  // the files, whatever is above says of the rules
 ```
 
-| | Change a rule | Change a file | Add a member and its first note |
-|---|---|---|---|
-| `"open"`, the default | free | free | free |
-| `"locked"` | approval | free | free |
-| `"frozen"` | approval | approval | approval |
+Two questions, each with its own answer: may a rule change, and may a file. Each key is
+taken from the module itself, or from the nearest one above that states it, and is
+`false` where none does. A pattern's does not pass to its members. Every combination is
+valid, so a file can be held while its guidance and checks go on improving.
 
-A module takes its own setting, or that of the nearest directory above it. A pattern's
-does not pass to its members. A new pattern, a new constraint, a name no pattern
-admits, an exception and a looser setting still need approval in a locked place,
-because each lets something escape its rules. Adding a member does not.
+- **`rules`** covers what a rule module exports and imports. A new pattern, a new
+  constraint, a name no pattern admits and an exception need approval there too, because
+  each lets something escape its rules. Adding a member, with its first note, does not.
+- **`files`** covers one file, or everything in one directory or declared group, a new
+  file included.
+
+**Taking a `true` away always needs approval**, for each key and whatever the other says.
+`lint --base` compares what needed approval with what needs it now, so it also sees a
+module that was deleted or moved, a nearer one that says `false`, an exception or a
+narrower pattern that takes files from a group, a changed grouping, an ignore file that
+hides a file, a nested espalier that takes files over or goes away, and a change of
+`root`. It reports them as `approval_removed`, or with the finding the module has already.
 
 ## Checks against the last release
 
@@ -114,26 +132,28 @@ config` has a complete example under "A layer beside a project".
 
 ## Which rules may change
 
-`espalier build` writes a map of the locked and open rules into
+`espalier build` writes a map of the rules that need approval into
 `espalier/AGENTS.MD`, above the guide on writing rules, and `build --check` fails
 when it is out of date. In a copy of the guide you keep as your own, it writes
 only the map. Declaring a member leaves the map as it is. Under a base it says what
 the project may add and what belongs in a layer.
 
-The maps in the generated documents no longer mark locks, only freezes, ❄️ and
-☀️. A document with four or more declared members that say nothing but that they are
-frozen counts them in place of a row and a section for each.
+The maps in the generated documents mark files, and no longer rules: 🔒 where files need
+approval, and 🔓 where some beneath them do not. The rules map uses the same marks for
+rules, and each map says below it which of the two it is about. A document with four or
+more declared members that say nothing but that they need approval counts them in place
+of a row and a section for each.
 
 ## Smaller changes
 
 - `lint --base` in a project covers the project's own files and never reports an edit
   to a base, however `extends` reaches it.
-- In a locked project, the first module on a rule its base wrote needs approval, since
-  it changes that rule there. A member's first note does not.
+- Where a project asks approval for its rules, the first module on a rule its base wrote
+  needs approval, since it changes that rule there. A member's first note does not.
 - One change can upgrade a base and mend the project's rules: the revision before
   it is still read.
 - JSON output and `check()` mark every finding that a person may approve with
-  `approvable: true`: those of `protection` and those of a `beforeRelease`. A commit gate
+  `approvable: true`: those of `needsApproval` and those of a `beforeRelease`. A commit gate
   reads that field and needs no list of codes.
 - `createReleaseCheck`, `createAggregateReleaseCheck` and `createGroupReleaseCheck` type
   a `beforeRelease`, and `runRule`, `runAggregate` and `runGroup` test one with two sides
@@ -152,13 +172,12 @@ frozen counts them in place of a row and a section for each.
 ## Upgrading from 0.17.0
 
 **1. Install the new version everywhere at once.** That is every `package.json` of a
-workspace that names espalier, and every version pinned elsewhere: a commit hook,
-a CI step, an `npx espalier@...`. Releases before this one skip `protection`
-as an export they do not know, so one left behind reports no issues when a locked
-rule or a frozen file changes. `migrate` refuses to write while a project, or one
-nested in it, still installs or asks for an older version, but it cannot see a hook
-or a CI step. Install the packages your rules import too, since `migrate` compiles the
-espalier.
+workspace that names espalier, and every version pinned elsewhere: a commit hook, a CI
+step, an `npx espalier@...`. Releases before this one skip `needsApproval` as an export
+they do not know, so one left behind reports no issues when a rule or a file that needs
+approval changes. `migrate` refuses to write while a project, or one nested in it, still
+installs or asks for an older version, but it cannot see a hook or a CI step. Install
+the packages your rules import too, since `migrate` compiles the espalier.
 
 ```bash
 npm install --save-exact espalier@0.18.0
@@ -185,10 +204,18 @@ npx espalier migrate --dry-run
 npx espalier migrate
 ```
 
-Run it before `build`. It rewrites the exports in place, keeping comments: `frozen` on
-a pattern becomes a `beforeRelease`, elsewhere `"frozen"`. It writes `instanceOf = null`
-where a name was a rule of its own, and lists each. Its warnings end with what it
-leaves to you:
+Run it before `build`. It rewrites the exports in place, keeping comments:
+
+| 0.17.0 | 0.18.0 |
+|---|---|
+| `locked = true`, `locked = false` | `needsApproval = { rules: true }`, `{ rules: false }` |
+| `frozen = true`, `frozen = false` on a file, a directory or a group | `needsApproval = { files: true }`, `{ files: false }` |
+| both in one module | one object with both keys |
+| `frozen` or `sealed` on a pattern | a `beforeRelease` |
+
+So the rule of a frozen file is as free to change as it was. `migrate` also writes
+`instanceOf = null` where a name was a rule of its own, and lists each. Its warnings
+end with what it leaves to you:
 
 - **`lint.released`**, where a rule or a base has a `beforeRelease`. It suggests the
   form of the tags it finds and does not write it. Plain `lint` and `build` work without
@@ -202,14 +229,14 @@ leaves to you:
   base or on a recursive directory, it names the module and leaves it to you.
 - **`sealed` without `frozen`** has no translation, and `lint` refuses the module until
   you decide. On one directory or group it let no file join and let the files change.
-  Files that do not change either take `"frozen"`. A fixed set of files that do change
+  Files that do not change either take `files: true`. A fixed set of files that do change
   is written as one rule for each name, with no pattern.
-- **Stricter.** A frozen directory that was not sealed admits no new files now. If
-  they should still come, say `"locked"` there and give the pattern a `beforeRelease`,
-  or say `"frozen"` on each finished file. `frozen = false` on one member of a frozen
-  pattern is removed: the pattern's `beforeRelease` checks them all, and a change to one
-  can be approved.
-  `locked = false` under a freeze is removed.
+- **Stricter.** A frozen directory that was not sealed admits no new files without
+  approval now. If they should still come, leave `files` out there and give the pattern
+  a `beforeRelease`, or say `files: true` on each finished file. `frozen = false` on one
+  member of a frozen pattern is removed: the pattern's `beforeRelease` checks them all,
+  and a change to one can be approved. So is `frozen = false` on a pattern in a frozen
+  directory, since a pattern says nothing of files now.
 - **Looser.** Files that a pattern froze or sealed were compared with the revision
   `--base` names, and are compared with the last release now, so one may change until it
   is released.
@@ -221,14 +248,14 @@ leaves to you:
 
 - **Rules of your own outside the base.** Move them to a layer; the warning gives the
   steps.
-- **The base's lock. Without this step the project is not locked any more.** It asked
-  approval for changes to your notes on its rules. To keep that, add
-  `protection = "locked"` to your own `espalier/ESPALIER.mjs`. The warning also names
-  the folders the base left open, and the rules it locked inside them, each with the
-  module to write. It is the last warning `migrate` prints.
-- **Files the base froze.** Add `protection = "frozen"` to a module of your own for each
-  that should stay as it is. If you publish the base, a check that says what must hold
-  in the file serves every project better.
+- **The base's lock. Without this step the project's rules are free to change.** It
+  asked approval for changes to your notes on its rules. To keep that, add
+  `needsApproval = { rules: true }` to your own `espalier/ESPALIER.mjs`. The warning
+  also names the folders the base left open, and the rules it locked inside them, each
+  with the module to write. It is the last warning `migrate` prints.
+- **Files the base froze.** Add `needsApproval = { files: true }` to a module of your
+  own for each that should stay as it is. If you publish the base, a check that says
+  what must hold in the file serves every project better.
 - **Your thaws of the base's freezes and locks.** They do nothing now and can go.
 
 **5. Check, build and format.**
@@ -244,9 +271,9 @@ and nothing else of its style.
 **6. Change these by hand**, in the same commit:
 
 - `guidance` and `description` functions that read `locked` from their context.
-  `migrate` names them; `protection !== "open"` is what `locked` was. In a base they
-  now see the setting of the project that is built, so text that says "this espalier is
-  locked" says so only where the project has a lock of its own.
+  `migrate` names them; `needsApproval.rules` is what `locked` was. In a base they
+  now see the setting of the project that is built, so text about approval
+  appears only where the project itself asks for it.
 - Tests and other code that import rule modules and read `locked`, `frozen` or
   `sealed`.
 - Tests that run `lint --base` in a temporary repository of their own. Where a rule has a
@@ -256,17 +283,16 @@ and nothing else of its style.
   `--seal`, `--edit` or `--add` to `guard`, or lists the codes a person must approve.
   One that looks for `locked = true` or for a code that no longer exists finds nothing
   and lets everything through. An edit to a released migration has the code its rule
-  gives, and not `frozen_file_changed`, so a gate that picks out codes by `locked_`,
-  `frozen_` and `sealed_` misses it. Let it read `approvable` instead.
+  gives, so no list of codes can hold it. Let it read `approvable` instead.
 - A gate that ships with a base and asks whether the base is locked. The project's own
   `espalier/ESPALIER.mjs` is what counts.
-- A gate that protects all of `espalier/` by path. `build` now writes
+- A gate that asks approval for all of `espalier/` by path. `build` now writes
   `espalier/AGENTS.MD` there, so let that file through, or let the gate ask
   `build --check` instead.
 
-**The upgrade needs approval once.** In a locked espalier it changes locked
-modules, so `lint --base` against a revision before it reports each as
-`locked_module_changed`. A later change is checked as usual.
+**The upgrade needs approval once.** Where rules were locked it changes them, so
+`lint --base` against a revision before it reports each as `rule_changed`. A later
+change is checked as usual.
 
 ## Known limits
 

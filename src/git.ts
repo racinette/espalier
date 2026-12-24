@@ -1,5 +1,5 @@
 // Reading revisions from git, for `lint --base`: the one it names, and what was
-// released. docs/LOCKS.MD "Checking against a base revision", docs/RELEASES.MD.
+// released. docs/APPROVAL.MD "Checking against a base revision", docs/RELEASES.MD.
 //
 // Nothing else in espalier consults git: the repository walk is a pure
 // function of the working tree. A check that asks what changed needs a
@@ -185,4 +185,9 @@ export function hashFiles(root: string, paths: string[]): Map<string, string> {
 export function ignoredEntries(root: string): string[] {
   const output = git(root, ["ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z"]).toString("utf8");
   return [...new Set(output.split("\0").filter(Boolean).map((entry) => entry.replace(/\/$/, "")).filter((entry) => !entry.includes("/")))];
+}
+
+/** Every file of the working tree that git tracks or would, by path from `root`. */
+export function workingFiles(root: string): string[] {
+  return git(root, ["ls-files", "--cached", "--others", "--exclude-standard", "-z"]).toString("utf8").split("\0").filter(Boolean);
 }

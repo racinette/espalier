@@ -13,5 +13,5 @@ only place a child is chosen. It never backtracks to a broader sibling and
 raises no failures. Ambiguity was compile's to reject, and a path that does not
 resolve comes back as a \`Recognition\`, not an error. \`structuralChecks\` is
 the one list of the checks a file answers to, inherited ones included. Each
-check gets only the captures its own declaration names. Which freeze holds a
-file is answered here too, as it follows the same walk: \`docs/LOCKS.MD\`.`;
+check gets only the captures its own declaration names. Which setting covers a
+file is answered here too, as it follows the same walk: \`docs/APPROVAL.MD\`.`;

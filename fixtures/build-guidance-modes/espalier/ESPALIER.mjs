@@ -1,3 +1,3 @@
 export const fold = true;
-export const protection = "locked";
+export const needsApproval = { rules: true };
 export const guidance = "Preserve this authored project policy.";

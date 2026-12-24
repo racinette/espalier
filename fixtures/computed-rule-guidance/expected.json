@@ -4,17 +4,17 @@
     {
       "path": "flights/search.ts",
       "code": "shared",
-      "guidance": "Base [group]/[module].ts; path=null; captures={}; locked."
+      "guidance": "Base [group]/[module].ts; path=null; captures={}; asks."
     },
     {
       "path": "hotels/list.ts",
       "code": "shared",
-      "guidance": "Base [group]/[module].ts; path=null; captures={}; locked."
+      "guidance": "Base [group]/[module].ts; path=null; captures={}; asks."
     },
     {
       "path": "flights/search.ts",
       "code": "local",
-      "guidance": "Local flights/search.ts; path=flights/search.ts; captures={\"group\":\"flights\",\"module\":\"search\"}; locked."
+      "guidance": "Local flights/search.ts; path=flights/search.ts; captures={\"group\":\"flights\",\"module\":\"search\"}; asks."
     },
     {
       "path": "flights/flights.json",
@@ -23,36 +23,36 @@
     },
     {
       "code": "collection",
-      "guidance": "Collection [...files]/collection.{ts,json}; path=null; captures={}; locked."
+      "guidance": "Collection [...files]/collection.{ts,json}; path=null; captures={}; asks."
     },
     {
       "path": "flights/search.ts",
       "code": "policy",
-      "guidance": "Policy flights/[...files]/policy.ts; path=null; captures={\"group\":\"flights\"}; locked."
+      "guidance": "Policy flights/[...files]/policy.ts; path=null; captures={\"group\":\"flights\"}; asks."
     }
   ],
   "explain": {
     "flights/search.ts": {
       "exit": 0,
       "object": {
-        "guidance": "Local flights/search.ts; path=flights/search.ts; captures={\"group\":\"flights\",\"module\":\"search\"}; locked.",
+        "guidance": "Local flights/search.ts; path=flights/search.ts; captures={\"group\":\"flights\",\"module\":\"search\"}; asks.",
         "inherited": [
           {
             "rule": "[group]/[module].ts.mjs",
-            "guidance": "Base [group]/[module].ts; path=null; captures={}; locked."
+            "guidance": "Base [group]/[module].ts; path=null; captures={}; asks."
           }
         ],
         "constraints": [
           {
             "rule": "[...files]/collection.{ts,json}.mjs",
-            "guidance": "Collection [...files]/collection.{ts,json}; path=null; captures={}; locked."
+            "guidance": "Collection [...files]/collection.{ts,json}; path=null; captures={}; asks."
           },
           {
             "rule": "flights/[...files]/policy.ts.mjs",
-            "guidance": "Policy flights/[...files]/policy.ts; path=null; captures={\"group\":\"flights\"}; locked."
+            "guidance": "Policy flights/[...files]/policy.ts; path=null; captures={\"group\":\"flights\"}; asks."
           }
         ],
-        "description": "flight search (locked)"
+        "description": "flight search (asks)"
       }
     }
   },

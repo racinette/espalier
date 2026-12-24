@@ -41,8 +41,8 @@ export const fold = false;
 These exports are optional. `description` and `guidance` may instead be
 sync/async functions of the [compilation context](TYPES.MD#directory-modules).
 The full list, including `instanceOf` and `abstract`, is in
-[TYPES.MD](TYPES.MD#directory-modules); `protection` is in
-[LOCKS.MD](LOCKS.MD).
+[TYPES.MD](TYPES.MD#directory-modules); `needsApproval` is in
+[APPROVAL.MD](APPROVAL.MD).
 `fold = true` folds this directory and its entire subtree
 into the nearest enclosing generated document. It changes placement only.
 See [Named instances](#named-instances) for context and inheritance.
@@ -1241,7 +1241,7 @@ A way back:
 - is a directory holding a directory module and nothing else. Git does not
   keep an empty directory, so the module is what makes the way back exist. It
   may carry `description` and `guidance`, which generated guidance shows, and
-  `protection` of its rules, `"open"` or `"locked"`; any other export is
+  the `rules` of a `needsApproval`; any other export is
   `malformed_node_description`. A rule module or
   a directory inside a way back is `invalid_espalier_entry`.
 - does not count against the one recursive directory a path holds.

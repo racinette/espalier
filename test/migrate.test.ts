@@ -47,7 +47,7 @@ function scratch(body: (root: string) => void): void {
 }
 
 /** The guide as migrate leaves it: this release's text, with a line that says what writes the rules map. */
-const GUIDE = guideWith("## Which rules may change\n\nRun `espalier build` to write the map of locked rules here.", null, "");
+const GUIDE = guideWith("## Which rules may change\n\nRun `espalier build` to write the map of rules that need approval here.", null, "");
 
 test("rewrite drops version records, keeps comments, and inserts omitted keys", () => {
   const text = `# the project
@@ -225,7 +225,7 @@ test("migrate names each module whose code reads the removed guidance mode, and 
     const migrated = run(root, ["migrate"]);
     assert.equal(migrated.status, 0, migrated.stdout + migrated.stderr);
     const said = migrated.stdout + migrated.stderr;
-    assert.match(said, /espalier\/a\.ts\.mjs: reads `build\.guidanceMode`, which no longer exists; read the context's `protection` instead/);
+    assert.match(said, /espalier\/a\.ts\.mjs: reads `build\.guidanceMode`, which no longer exists; read the context's `needsApproval\.rules` instead/);
     assert.match(said, /espalier\/b\.ts\.mjs: reads `build\.guidanceMode`/, "a read inside a template literal counts");
     assert.doesNotMatch(said, /c\.ts\.mjs/, "prose and comments do not");
   });

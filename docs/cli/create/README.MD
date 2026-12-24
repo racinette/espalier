@@ -115,22 +115,22 @@ every member of the group it admits can be created. See
 whose declaration [narrows its rule](../../INSTANCES.MD#narrowing-a-group) and
 does not admit the file is refused too, naming the declaration to widen.
 
-## Frozen directories and groups
+## Files that need approval
 
-A file joining a [frozen](../../LOCKS.MD#frozen-files) directory or declared
-group is written, and `create` warns once for each module
-that refuses some, after the files are written and after a preview:
+A file joining a directory or declared group whose files [need
+approval](../../APPROVAL.MD#files) is written, and `create` warns once for each module
+that asks for it, after the files are written and after a preview:
 
 ```text
 written   vendor/patch.ts
 
 1 written
 
-`vendor/patch.ts` joins what `espalier/vendor/ESPALIER.mjs` freezes; `lint --base` reports it as `frozen_file_changed` against any base where that freeze is in force
+`vendor/patch.ts` joins files that need a person's approval by `espalier/vendor/ESPALIER.mjs`; `lint --base` reports it as `file_changed` against any base where that is in force
 ```
 
 It is a warning, and `create` exits `0`, because whether the file may join is a
-question about a revision, and `create` has none: a freeze the same change adds
+question about a revision, and `create` has none: a setting the same change adds
 admits the files created with it. Whether a new file breaks the last release is for a
 rule's [`beforeRelease`](../../RELEASES.MD) to say, in `lint --base`.
 

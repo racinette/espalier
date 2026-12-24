@@ -105,7 +105,7 @@ test("the repository conforms", async () => {
 | `paths` | every visible file | limit the run to a subtree |
 | `rule` | every rule | run one rule module only, by espalier-relative path |
 | `jobs` | each project's `lint.jobs`, otherwise `"auto"` | positive safe integer worker limit, or automatic sizing; an explicit value overrides nested projects too |
-| `base` | none | a git revision to check the change against, as `lint --base` does; see [LOCKS.MD](LOCKS.MD#checking-against-a-base-revision) and [RELEASES.MD](RELEASES.MD) |
+| `base` | none | a git revision to check the change against, as `lint --base` does; see [APPROVAL.MD](APPROVAL.MD#checking-against-a-base-revision) and [RELEASES.MD](RELEASES.MD) |
 
 The package exports `Jobs` and `PrepareContext` types for worker limits and
 addon preparation:
@@ -203,15 +203,14 @@ The first argument is the module — whatever `import` gave you. It is not looke
 Nothing is inferred from `path`. A rule reading a file it was not given gets `read_failed` rather than an empty string, because a test that silently linted nothing is the failure mode this exists to prevent.
 
 For a function-valued `guidance` or `description`, supply
-`guidance: { config, pattern, path, captures, protection }` with the declaration context you
-want to test. The helper evaluates each callback once before lint, using an
-isolated copy of that context. It does not discover
-configuration or infer declaration bindings from the lint match. Omitting
-`guidance` for a function-valued `guidance` or `description` fails with `module_invalid_export`.
-Callback failures and invalid results use the same errors as compilation.
-String prose and descriptions need no guidance context. A module with no
-`lint` is accepted and returns no issues; its prose is still rendered and
-validated, which is the case for `runAggregate` and `runGroup` too.
+`guidance: { config, pattern, path, captures, needsApproval }` with the declaration
+context you want to test. The helper evaluates each callback once before lint, using an
+isolated copy of that context. It does not discover configuration or infer declaration
+bindings from the lint match. Omitting `guidance` for a function-valued `guidance` or
+`description` fails with `module_invalid_export`. Callback failures and invalid results
+use the same errors as compilation. String prose and descriptions need no guidance
+context. A module with no `lint` is accepted and returns no issues; its prose is still
+rendered and validated, which is the case for `runAggregate` and `runGroup` too.
 
 ### What comes back
 
@@ -408,16 +407,16 @@ path, which it cannot see; compilation does.
 
 ## Computed guidance and inheritance
 
-`DirectoryGuidanceContext` types a directory module's `guidance` and
-`description` functions. It contains an isolated `config` snapshot, the authored directory `pattern`, a
-concrete `path` when known (otherwise null), known `captures`, and
-`protection`, the setting that applies to the directory. Both functions may
+`DirectoryGuidanceContext` types a directory module's `guidance` and `description`
+functions. It contains an isolated `config` snapshot, the authored directory `pattern`,
+a concrete `path` when known (otherwise null), known `captures`, and `needsApproval`,
+whose `rules` and `files` say what needs approval in the directory. Both functions may
 return a string or a promise of one. See the
-[directory module contract](TYPES.MD#directory-modules) for an executable
-example, evaluation timing, and path semantics.
+[directory module contract](TYPES.MD#directory-modules) for an executable example,
+evaluation timing, and path semantics.
 
 `RuleGuidanceContext` types a file rule or constraint's `guidance` and `description`
-functions. It has the same five fields, `protection` saying what applies to
+functions. It has the same five fields, `needsApproval` saying what applies to
 the declaring module, with declaration-specific semantics described in
 [guidance](TYPES.MD#guidance). Repository commands render each declaration once
 before distributing lint jobs; workers receive the rendered string. Standalone

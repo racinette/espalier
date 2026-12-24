@@ -4,7 +4,7 @@
 
 ## Which rules may change
 
-Every rule here is open: nothing is locked, and nothing comes from a base.
+No rule here needs approval, and nothing comes from a base.
 
 <!-- end of the rules map -->
 
@@ -22,36 +22,39 @@ another copy of this page.
 
 ## Agree on the architecture
 
-`protection` says what does not change in this repository without approval:
-`"open"`, nothing; `"locked"`, the rules; `"frozen"`, a rule and its file, or all
-that is in one directory or group. The map in this file shows which rules may
-change, and `espalier explain <path>` answers for one. In a locked place these are
-free, and you need not ask:
+`needsApproval` says what does not change in this repository without a person's
+approval: `rules: true`, the rules; `files: true`, a file, or all that is in one
+directory or group. Each is `false` until it is stated. The map in this file shows
+which rules need approval, and `espalier explain <path>` answers for one path. Where
+rules do, these are free, and you need not ask:
 
 - adding a member of a pattern, with its first note;
 - declaring a group, or describing a directory that has no module yet;
 - any work on the code that the rules already admit.
 
-These need explicit approval that names the change, however obvious it is:
+These need approval that names the change, however obvious it is:
 
-- changing or removing a rule that is there, its guidance and its `protection`
-  included;
+- changing or removing a rule that is there, its guidance and its
+  `needsApproval` included;
 - adding a pattern, a constraint, or a name no pattern admits;
-- adding an exception, `instanceOf = null`, or a looser `protection`.
+- adding an exception, `instanceOf = null`;
+- whatever takes a `true` of `needsApproval` away: editing it, removing it, or saying
+  `false` nearer to the rule or the file.
 
 Report the path and role the work needs and pause that part of the work. Do not
-hide the gap in a catch-all. A frozen file does not change, and a frozen directory
-or group takes no new one. `espalier help locks` has the details.
+hide the gap in a catch-all. A file that needs approval is not edited, renamed or
+deleted without it, and a directory or group whose files do takes no new one.
+`espalier help approval` has the details.
 
 A file that may not change once it is released, such as a migration, or that may
 only grow, such as an API, says so in its rule: `beforeRelease`, beside `lint`,
-compares it with the last release. `espalier help releases` has examples. `"frozen"`
+compares it with the last release. `espalier help releases` has examples. `files`
 on a pattern is refused.
 
 Where `extends` names a base, the base is the shape of the project, and nothing
 outside it can exist here. Its rules have no file here. You may declare members of
 their patterns, and add guidance and checks to them, which changes a rule here and
-needs approval where it is locked. A new pattern, constraint or path belongs in the
+needs approval where rules do. A new pattern, constraint or path belongs in the
 base or in a layer: an espalier that extends the base and that this project extends.
 Report what the work needs. `espalier help config` shows how to write a layer.
 
@@ -142,7 +145,7 @@ one `.mjs` file, called a rule file.
 and `guidance`; either may be a string or a sync/async function returning a
 string. Each function receives its own isolated context with the resolved
 config, authored pattern, concrete path when known, inherited captures, and
-the `protection` that applies to the directory.
+the `needsApproval` that applies to the directory, with `rules` and `files`.
 It runs once per declaration during compilation, before lint workers start.
 `fold = true` folds the subtree's documents into its ancestor; `abstract` is
 described below.
@@ -335,7 +338,7 @@ other placeholders may be left bare, `0001[ord]_users.sql.mjs`, or narrowed
 to a list of fewer names, which files of the group must then match. It
 exports `instanceOf` naming the rule, and may export `description`,
 `guidance` and `lint`, or only
-`protection = "frozen"` once that group is finished. A grouping with `abstract: true` requires every group to be
+`needsApproval = { files: true }` once that group is finished. A grouping with `abstract: true` requires every group to be
 declared. A named directory instance can declare a group in its own
 directory, holding only its files, and its restated rule can add to an
 inherited grouping by naming it without `by`. `espalier help instances` has
@@ -429,10 +432,10 @@ create or change the governed files.
 `guidance` may also be a synchronous or asynchronous function returning Markdown.
 `description` likewise accepts a function returning its short label, with the
 same context and timing. Each callback receives its own isolated
-`{ config, pattern, path, captures, protection }`: a resolved config snapshot,
+`{ config, pattern, path, captures, needsApproval }`: a resolved config snapshot,
 the authored declaration without `.mjs`, a concrete structural path when known
 (null for constraints or unbound dynamic paths), known named-instance
-captures, and the `protection` that applies to the module. Keep these callbacks deterministic and free of side effects. Espalier
+captures, and the `needsApproval` that applies to the module. Keep these callbacks deterministic and free of side effects. Espalier
 renders each once per authored declaration during compilation, then uses the
 same text for build, explain, and findings. Per-file lint and template callbacks
 instead receive the concrete target's context. Inherited base prose keeps its

@@ -11,7 +11,7 @@ the project with its last release. It is built, and specified in `docs/`:
 | What an approval covers, `key` and `approvable` | [RELEASES.MD, When it runs, and approval](../docs/RELEASES.MD#when-it-runs-and-approval) |
 | What the check does not see | [RELEASES.MD, Known limits](../docs/RELEASES.MD#known-limits) |
 | Testing one with plain data | [API.MD](../docs/API.MD#testing-a-beforerelease) |
-| Converting a pattern that was `frozen` or `sealed` | [cli/migrate](../docs/cli/migrate/README.MD#protection) |
+| Converting a pattern that was `frozen` or `sealed` | [cli/migrate](../docs/cli/migrate/README.MD#needsapproval) |
 
 This document keeps the reason for each choice, and what was left out.
 
@@ -76,8 +76,8 @@ check. A shallow clone is the common case of it.
 could name its own release would pass whatever it breaks. The first one has nothing to
 be read from, and the reviewer sees it arrive.
 
-**`protection` keeps its own revision.** Compared with the last release, an approved
-edit to a frozen file would be reported on every commit until the next one.
+**`needsApproval` keeps its own revision.** Compared with the last release, an approved
+edit to such a file would be reported on every commit until the next one.
 
 **Approval is a field, and not a list of codes.** A rule names its own codes, so a gate
 that lists them goes stale in silence. Whether a finding may be approved follows from

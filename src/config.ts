@@ -15,7 +15,7 @@ export const IGNORE_FILENAME = ".espalierignore";
 
 /**
  * The removed `build.guidanceMode`, read only by migrate: `fixed` becomes
- * `protection = "locked"` on the espalier root's ESPALIER.mjs. docs/LOCKS.MD.
+ * `needsApproval = { rules: true }` on the espalier root's ESPALIER.mjs. docs/APPROVAL.MD.
  */
 export function parseLegacyGuidanceMode(value: unknown): "evolving" | "fixed" {
   if (value !== "evolving" && value !== "fixed") {
@@ -191,7 +191,7 @@ export function parseLintConfig(value: unknown, ignoreRemoved = false): Config["
   for (const key of Object.keys(entries)) {
     if (key === "bases") {
       if (ignoreRemoved) continue;
-      fail("config_unknown_key", "lint.bases has been removed: locks and frozen files are compared with the revision --base names alone, and what may not break since a release is a rule's `beforeRelease`, compared with the one lint.released names. Delete the key; `espalier help releases` describes both");
+      fail("config_unknown_key", "lint.bases has been removed: rules and files that need approval are compared with the revision --base names alone, and what may not break since a release is a rule's `beforeRelease`, compared with the one lint.released names. Delete the key; `espalier help releases` describes both");
     }
     if (key !== "jobs" && key !== "released") fail("config_unknown_key", `unknown configuration key "lint.${key}"`);
   }
@@ -274,7 +274,7 @@ interface LoadOptions {
  * with `ignoreRemoved`: it predates the change being checked, so it may still
  * carry the removed `pin`, `version`, `build.guidanceMode`, `build.inline` or
  * `lint.bases`, which mean nothing now. A base that sets `build.guidanceMode` predates
- * locks, so none were in force there. docs/LOCKS.MD "Checking against a base
+ * them, so nothing needed approval there. docs/APPROVAL.MD "Checking against a base
  * revision".
  */
 export function loadConfig(explicit: string | undefined, cwd: string, options: LoadOptions = {}): Config {
@@ -390,7 +390,7 @@ function loadConfigChain(
       fail("config_unknown_key", "build.inline has been removed; run espalier migrate to use the ESPALIER.mjs fold export");
     }
     if ("guidanceMode" in entries && options.ignoreRemoved !== true) {
-      fail("config_unknown_key", "build.guidanceMode has been removed; run espalier migrate, which turns fixed into `protection = \"locked\"` on the espalier root's ESPALIER.mjs");
+      fail("config_unknown_key", "build.guidanceMode has been removed; run espalier migrate, which turns fixed into `needsApproval = { rules: true }` on the espalier root's ESPALIER.mjs");
     }
     for (const key of Object.keys(entries)) {
       if (!KNOWN_BUILD.has(key) && !(options.ignoreRemoved === true && (key === "inline" || key === "guidanceMode"))) {

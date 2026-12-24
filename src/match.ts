@@ -2,7 +2,7 @@
 // docs/MATCHING.MD "Ownership", "What must exist", "The deepest recognized node".
 
 import { declaredGroups, rootGrouping, NODE_DESCRIPTION, type Constraint, type Espalier, type GroupInstance, type Grouping, type StructuralRule, type TrieNode } from "./compile.js";
-import { directoryModule, directoryOf, isWildcard, statements, type Setting } from "./protection.js";
+import { directoryModule, directoryOf, firstStated, statements, type Setting } from "./approval.js";
 import { captureNames, isStrictSubset, matchSegment, quoteName, resolveSegment, specificity, type CaptureValue, type Segment } from "./pattern.js";
 
 // Defined beside the parser, because what a capture can hold is a fact about
@@ -1024,37 +1024,35 @@ export function structuralChecks(rule: StructuralRule, target: string, bindings:
   });
 }
 
-/** The declared groups a file is in, the nearest rule's first. Declared groups that share a file agree, as compilation checks. */
+/** The declared groups a file is in, the nearest rule's first. Declared groups that share a file agree on `files`, as compilation checks. */
 export function groupsHolding(filePath: string, { rule, captures }: Ownership): string[] {
   return structuralChecks(rule, filePath, captures).reverse().flatMap((check) =>
     check.rule.module.groups.flatMap((grouping) => declaredGroups(grouping, directoryOf(filePath), check.captures).map((group) => group.modulePath)));
 }
 
 /**
- * The setting that applies to a file: its own module's, else that of a
- * declared group it is in, else that of the nearest directory above it. Only
- * things speak: a statement on a pattern, or on a directory that exists once
- * for each member of one, is about its rule. docs/LOCKS.MD "Frozen files".
+ * Whether a file needs approval to change, and which module says so: its own,
+ * else a declared group it is in, else the nearest directory above it. Only a
+ * module of one thing states `files`, so no pattern speaks here.
+ * docs/APPROVAL.MD "Files".
  */
 export function fileSetting(espalier: Espalier, filePath: string, owner: Ownership | Recognition): Setting {
-  const stated = statements(espalier);
-  const own = isOwnership(owner) ? [
-    ...(isWildcard(owner.rule.modulePath) ? [] : [owner.rule.modulePath]),
-    ...groupsHolding(filePath, owner).filter((module) => !isWildcard(directoryOf(module))),
-  ] : [];
-  const by = own.find((module) => stated.has(module));
-  return by === undefined ? repositoryDirectorySetting(espalier, directoryOf(filePath)) : { protection: stated.get(by)!, by };
+  return firstStated(statements(espalier), [
+    ...(isOwnership(owner) ? [owner.rule.modulePath, ...groupsHolding(filePath, owner)] : []),
+    ...directoriesAlong(espalier, directoryOf(filePath)),
+  ], "files");
 }
 
 /**
- * The setting a repository directory gives the files beneath it: that of the
- * nearest directory on its path that has one, each read where the rule tree
- * names it.
+ * The same for what is directly in a repository directory: the nearest
+ * directory on its path that says, each read where the rule tree names it.
  */
 export function repositoryDirectorySetting(espalier: Espalier, directoryPath: string): Setting {
-  const stated = statements(espalier);
+  return firstStated(statements(espalier), directoriesAlong(espalier, directoryPath), "files");
+}
+
+/** The directory modules that speak for a repository directory, nearest first. */
+function directoriesAlong(espalier: Espalier, directoryPath: string): string[] {
   const { trail } = walk(espalier.root, directoryPath.split("/").filter(Boolean), {}, false);
-  const by = ["", ...trail.map((entry) => entry.authored)].reverse()
-    .filter((at) => !isWildcard(at)).map(directoryModule).find((module) => stated.has(module));
-  return by === undefined ? { protection: "open", by: null } : { protection: stated.get(by)!, by };
+  return ["", ...trail.map((entry) => entry.authored)].reverse().map(directoryModule);
 }

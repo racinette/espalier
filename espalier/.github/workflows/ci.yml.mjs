@@ -3,7 +3,7 @@ export const description = "the checks every push and pull request runs";
 export const guidance = `Runs on every supported Node version. It holds a push to what a release must
 pass, so a release never discovers a failure CI could have reported. A pull
 request is also checked against its target branch with \`lint --base\`, so a
-change to a locked module or a frozen file fails until
+change to a rule or a file that needs approval fails until
 someone authorized overrides it.`;
 
 export async function lint({ read, emit }) {

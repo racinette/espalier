@@ -47,7 +47,7 @@ export interface Issue {
   ignorable?: false;
   /**
    * Present only on what a person may approve, and then always `true`: a
-   * finding of a `beforeRelease`, and a change to something locked or frozen.
+   * finding of a `beforeRelease`, and a change to a rule or file that needs approval.
    * docs/RELEASES.MD "Approval".
    */
   approvable?: true;

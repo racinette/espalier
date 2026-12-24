@@ -6,11 +6,11 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { PACKAGE_ROOT } from "./version.js";
 
-/** The first release that reads `protection`; an older one skips it. */
-export const PROTECTION_RELEASE = "0.18.0";
+/** The first release that reads `needsApproval`; an older one skips it. */
+export const APPROVAL_RELEASE = "0.18.0";
 
 const before = (major: number, minor: number): boolean => {
-  const [first, second] = PROTECTION_RELEASE.split(".").map(Number) as [number, number];
+  const [first, second] = APPROVAL_RELEASE.split(".").map(Number) as [number, number];
   return major < first || (major === first && minor < second);
 };
 

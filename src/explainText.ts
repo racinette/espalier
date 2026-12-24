@@ -5,7 +5,7 @@
 // exactly what `--format jsonl` emits; nothing is computed for one format that
 // the other does not get.
 
-import type { Protection } from "./protection.js";
+import { APPROVAL_KEYS, type Approval } from "./approval.js";
 import type { CaptureValue, RecursiveStep } from "./match.js";
 import type { Segment } from "./pattern.js";
 import { drawMap, marksLegend, maskLegend, type MapEntry, type QuotedName, readInside } from "./render.js";
@@ -65,8 +65,8 @@ export interface RuleAnswer {
   groups?: GroupAnswer[];
   /** Every match must be a declared instance. docs/INSTANCES.MD. */
   abstract?: true;
-  /** The setting of the rule's module, when it is not open. */
-  protection?: Protection;
+  /** What needs approval of the rule, or of the files its path stands for; absent when neither does. */
+  needsApproval?: Approval;
   path: string;
   pattern: string;
   rule: string;
@@ -100,11 +100,10 @@ export interface PrefixAnswer {
   recursive?: RecursiveAnswer;
   /** The directory module's reference implementation, a directory its directory matches. docs/TYPES.MD. */
   referenceImplementation: string | null;
-  /** The setting of its rules, and which module decided it; absent for the open default. docs/LOCKS.MD. */
-  protection?: Protection;
-  protectedBy?: string;
-  /** The same for its files, which a declared group or a directory may decide apart from the rule. */
-  files?: { protection: Protection; protectedBy: string };
+  /** Whether its rules and its files need approval to change; absent where no module says. docs/APPROVAL.MD. */
+  needsApproval?: Approval;
+  /** The module that says so for each, where one does. */
+  decidedBy?: { rules?: string; files?: string };
   captures: Record<string, CaptureValue>;
   rules: RuleAnswer[];
   /** The same subtree `build` draws, as data. */
@@ -124,11 +123,10 @@ export interface OwnedAnswer {
   groups?: GroupAnswer[];
   /** The owner is abstract and this path is not declared. docs/INSTANCES.MD. */
   abstract?: true;
-  /** The setting of its rules, and which module decided it; absent for the open default. docs/LOCKS.MD. */
-  protection?: Protection;
-  protectedBy?: string;
-  /** The same for its files, which a declared group or a directory may decide apart from the rule. */
-  files?: { protection: Protection; protectedBy: string };
+  /** Whether its rules and its files need approval to change; absent where no module says. docs/APPROVAL.MD. */
+  needsApproval?: Approval;
+  /** The module that says so for each, where one does. */
+  decidedBy?: { rules?: string; files?: string };
   kind: "explanation";
   path: string;
   /** The espalier that answered, or null for the one the command loaded. */
@@ -228,7 +226,7 @@ function describeCaptures(captures: Record<string, CaptureValue>, indent: string
 }
 
 /**
- * Labelled rows, such as `Owned by` and `Locked by`, with their values in one
+ * Labelled rows, such as `Owned by` and `Layer`, with their values in one
  * column: the widest label present sets it. Returns the lines and the column,
  * so continuation lines can align with the values.
  */
@@ -238,12 +236,11 @@ function labelled(rows: ReadonlyArray<readonly [label: string, value: string] | 
   return { lines: present.map(([label, value]) => `  ${label.padEnd(width)}  ${value}`), column: width + 4 };
 }
 
-/** The lock and the freeze an answer reports, as labelled rows. docs/LOCKS.MD. */
-function protections(answer: Pick<OwnedAnswer, "protection" | "protectedBy" | "files">): Array<readonly [string, string] | null> {
-  return [
-    answer.protection !== undefined && answer.protection !== "open" ? ["Locked by", answer.protectedBy!] : null,
-    answer.files?.protection === "frozen" ? ["Frozen by", answer.files.protectedBy] : null,
-  ];
+/** What an answer reports as needing approval, and by which module, as one labelled row. docs/APPROVAL.MD. */
+function approvalRow({ needsApproval, decidedBy }: Pick<OwnedAnswer, "needsApproval" | "decidedBy">): readonly [string, string] | null {
+  const asking = APPROVAL_KEYS.filter((key) => needsApproval?.[key] === true);
+  if (asking.length === 0) return null;
+  return ["Needs approval", decidedBy!.rules === decidedBy!.files ? `rules and files, by ${decidedBy!.rules!}` : asking.map((key) => `${key}, by ${decidedBy![key]!}`).join("; ")];
 }
 
 /** The rule and reference-implementation blocks a rule and constraint share. */
@@ -386,11 +383,11 @@ export function renderExplanation(answer: Explanation, concise = false): string 
     if (answeredBy !== null) blocks.push(answeredBy);
     if (answer.recursive !== undefined) blocks.push(wrap(stepLine(answer.recursive, answer.prefix)));
     else if (answer.instanceOf !== undefined) blocks.push(`  An instance of ${answer.instanceOf}`);
-    const protectedBy = labelled([
+    const rows: Array<readonly [string, string] | null> = [
       answer.layers === undefined ? null : ["Layer", answer.layers.join(" + ")],
-      ...protections(answer),
-    ]).lines;
-    if (protectedBy.length > 0) blocks.push(protectedBy.join("\n"));
+      approvalRow(answer),
+    ];
+    if (rows.some((row) => row !== null)) blocks.push(labelled(rows).lines.join("\n"));
     if (!concise && answer.body !== "") blocks.push(answer.body);
     blocks.push(...body("", answer.referenceImplementation));
     if (concise && Object.keys(answer.captures).length > 0) {
@@ -400,8 +397,8 @@ export function renderExplanation(answer: Explanation, concise = false): string 
     // The map `build` draws, from the same code and to the same width less
     // this indent. docs/cli/explain/README.MD "A prefix".
     if (answer.map !== null && answer.map.length > 0) {
-      // The prefix's own freeze is stated above, so the map marks only where they change.
-      const root = answer.files?.protection === "frozen";
+      // The prefix's own setting is stated above, so the map marks only where it changes.
+      const root = answer.needsApproval?.files === true;
       blocks.push(
         [
           "  Declared here:",
@@ -492,7 +489,7 @@ export function renderExplanation(answer: Explanation, concise = false): string 
       ? ["Instance", `${answer.recursive.instance || "./"}${answer.recursive.declaredBy === null ? "" : `, ${declaredIn(answer.recursive.declaredBy)}`}`]
       : null,
     answer.abstract === true ? ["Undeclared", "the contract is abstract; declare this path, or see `espalier help instances`"] : null,
-    ...protections(answer),
+    approvalRow(answer),
   ]);
   blocks.push(
     [

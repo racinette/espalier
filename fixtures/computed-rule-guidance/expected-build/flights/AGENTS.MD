@@ -2,20 +2,20 @@
 
 An instance of `[group]/`, whose guidance in `../AGENTS.MD` applies here.
 
-Local directory guidance (locked).
+Local directory guidance (asks).
 
 ## Project layout
 
     flights/
-    ├─ search.ts       flight search (locked) (instance of [module].ts)
+    ├─ search.ts       flight search (asks) (instance of [module].ts)
     │
     ├─ flights.json    flight manifest
     │
-    └─ [module].ts 0+  shared operation (locked)
+    └─ [module].ts 0+  shared operation (asks)
 
 A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
 
-Before changing a rule, ask `espalier explain <path>` whether it is locked.
+Before changing a rule, ask `espalier explain <path>` whether it needs approval.
 
 ## `flights.json` — flight manifest
 
@@ -23,15 +23,15 @@ Inherits `[group]/{group}.json`, whose guidance in `../AGENTS.MD` applies here.
 
 Resolved flights/{group}.json; path=flights/flights.json; captures={"group":"flights"}.
 
-## `[module].ts` — shared operation (locked)
+## `[module].ts` — shared operation (asks)
 
 Inherited from `[group]/[module].ts`, whose guidance in `../AGENTS.MD` applies here.
 
 Concrete instances, each bound by this contract and by its own section:
 
-### `search.ts` — flight search (locked)
+### `search.ts` — flight search (asks)
 
-Local flights/search.ts; path=flights/search.ts; captures={"group":"flights","module":"search"}; locked.
+Local flights/search.ts; path=flights/search.ts; captures={"group":"flights","module":"search"}; asks.
 
 ### Adding new instances
 
@@ -44,7 +44,7 @@ A `[module].ts` needs no declaration. Declaring one gives it its own guidance; s
 Each file with exactly `.ts` as its extension under `flights/` must follow this
 rule.
 
-Policy flights/[...files]/policy.ts; path=null; captures={"group":"flights"}; locked.
+Policy flights/[...files]/policy.ts; path=null; captures={"group":"flights"}; asks.
 
 ## Other repository paths
 
@@ -52,7 +52,7 @@ These paths are part of the repository but serve specific purposes outside the p
 
 | Paths | Purpose |
 | --- | --- |
-| `AGENTS.MD` | Generated repository guidance; edits here will be overwritten. Modify [`ESPALIER.mjs`](../espalier/flights/ESPALIER.mjs) to change this document's persistent guidance; it is locked, so that needs approval. |
+| `AGENTS.MD` | Generated repository guidance; edits here will be overwritten. Modify [`ESPALIER.mjs`](../espalier/flights/ESPALIER.mjs) to change this document's persistent guidance, which needs a person's approval. |
 
 Every path under flights/ must fit the project layout or a documented
 repository-specific purpose.

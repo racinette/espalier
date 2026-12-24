@@ -7,11 +7,11 @@
     features/checkout/steps/
     └─ [step=0000]_[t=a+].sql 0+  a checkout step
 
-❄️ marks frozen files, and everything under it: they do not change without approval, and a frozen directory or declared group takes no new file (`espalier help locks`). A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
+🔒 marks files that need a person's approval to change, with everything under the mark; a directory or declared group with it takes no new file (`espalier help approval`). A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
 
 In `[step=0000]`, the text after `=` is a mask: each character matches one character of the name. `0` matches a digit and `a` a lowercase letter. `+` repeats the element before it one or more times. `espalier help matching` has the full grammar.
 
-Before changing a rule, ask `espalier explain <path>` whether it is locked.
+Before changing a rule, ask `espalier explain <path>` whether it needs approval.
 
 ## `[step=0000]_[t=a+].sql` — a checkout step
 
@@ -27,7 +27,7 @@ G15 checkout extension of step grouping guidance.
 
 Declared here, beside the inherited `step` grouping's groups, each bound by this grouping and by its own section:
 
-#### `0002_[t=a+].sql` ❄️ — checkout second step
+#### `0002_[t=a+].sql` 🔒 — checkout second step
 
 G16 checkout-scoped group guidance.
 

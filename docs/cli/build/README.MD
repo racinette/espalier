@@ -252,7 +252,7 @@ Branches are drawn with box-drawing characters: `├─ ` for an entry with sibl
     │     └─ {provider}.ts     the client ({provider} repeats what [provider]
     │                          matched)
     │
-    ├─ main.ts ❄️              the entry point
+    ├─ main.ts 🔒              the entry point
     │
     └─ notes.md                developer notes (optional)
 ```
@@ -288,7 +288,7 @@ document uses, its headings' included:
 
 | Mark | Means |
 |---|---|
-| ❄️ ☀️ | a freeze begins, or ends: a frozen file does not change without approval; see [LOCKS.MD](../../LOCKS.MD#frozen-files) |
+| 🔒 🔓 | files that need a person's approval to change, and files beneath a 🔒 that do not; see [APPROVAL.MD](../../APPROVAL.MD#files) |
 | 📋 | an abstract contract: every match must be declared in the espalier, and an undeclared one is reported |
 | 🔁 | a [recursive directory](../../MATCHING.MD#recursive-directories), which reaches any depth |
 | 🔙 | a [way back](../../MATCHING.MD#leading-back-to-the-contract), `{name}+` or `{name}(0..)`: the directory holding it leads back to the recursive directory it names |
@@ -344,20 +344,20 @@ Any other legend is one paragraph. The sentence about `(optional)` appears
 only in a document whose map tags something optional; without one, every
 named entry on the map is required.
 
-**A freeze is marked where it begins and where it ends**, never on what merely
-continues it. The first row states the document's own directory, so every
-document stands alone. Below it, ❄️ marks a node that is frozen where the node
-above it is not, and ☀️ one that is not where the node above it is, so every
-row's state is read off the nearest mark above it. A section heading is marked
-the same way against its directory, and a declared group against its rule, since
-groups have no row in the map.
+**Approval is marked where the answer changes**, never on what merely continues it, so a
+directory carries one 🔒 for all it holds. The first row states the document's own
+directory, so every document stands alone. Below it, 🔒 marks a node whose files need
+approval where those of the node above it do not, and 🔓 one whose files do not where
+those above it do, so every row's state is read off the nearest mark above it. A section
+heading is marked the same way against its directory, and a declared group against its
+rule, since groups have no row in the map.
 
-Locks have no mark. Beside code one reads as "do not touch", in the places where
-the work belongs. Where something is protected, or comes from a base, a line
-under the legends points to [the rules map](#the-rules-map) instead:
+The marks are about files alone. One for a rule would read as "do not touch" beside
+code, in the places where the work belongs. Where a rule needs approval, or comes from a
+base, a line under the legends points to [the rules map](#the-rules-map) instead:
 
 ```markdown
-Before changing a rule, read which rules may change in [`../../espalier/AGENTS.MD`](../../espalier/AGENTS.MD).
+Before changing a rule, read which rules need approval in [`../../espalier/AGENTS.MD`](../../espalier/AGENTS.MD).
 ```
 
 Where the project has [no place for the map](#the-rules-map), the line names
@@ -405,7 +405,7 @@ and the section's "Required when …" sentence say where they apply. Whenever th
 map tags something `optional`, the legend says once that a named file or
 directory must exist unless it is tagged `(optional)`.
 
-**`N frozen members declared`** on a file contract counts its [declared
+**`N members declared`** on a file contract counts its [declared
 members](#counted-members) that have no row of their own.
 
 ### The complete account
@@ -555,9 +555,9 @@ names its config, its espalier root, every `ignoreFiles` entry and
 
 The generated-file explanation always links to the placement point's
 `ESPALIER.mjs`. It says `Modify` when that file has guidance or a description, `Add`
-when it has neither, such as one that only says `protection`, and `Create` when it is
+when it has neither, such as one that only says `needsApproval`, and `Create` when it is
 not there, so a reader has one concrete place for persistent document guidance.
-Where the module is locked, it says that the change needs approval. Where a base
+Where the module's rule needs approval, it says so. Where a base
 writes the guidance, it names the base, and the project's own file only when that has
 guidance or a description too. Links are relative to the generated document and their path
 segments are percent-encoded.
@@ -736,17 +736,17 @@ files."
 
 #### Counted members
 
-A file member may be declared only to say that it is finished, as published
-release notes are frozen one by one. Four or more members of one contract that
-say nothing beyond `instanceOf` and `protection` are counted rather than listed,
+A file member may be declared only to say that it needs approval, as published
+release notes are, one by one. Four or more members of one contract that
+say nothing beyond `instanceOf` and `needsApproval` are counted rather than listed,
 so the document does not grow with each. The contract's row says how many, `(23
-frozen members declared)`, and its section says it in a sentence:
+members declared, all 🔒)`, and its section says it in a sentence:
 
 ```markdown
-23 members are declared only to freeze them: their files do not change once merged.
+23 members are declared only so that their files need approval to change.
 ```
 
-Where some are not frozen, the row and the sentence say how many are. A member
+Where only some need it, the row and the sentence say how many. A member
 that is `optional`, or has guidance, a description, a `referenceImplementation` or
 groups of its own, keeps its row and its section. Declared groups with nothing to
 say are counted in the same way. [`explain`](../explain/README.MD#a-prefix) lists
@@ -954,8 +954,8 @@ retain their globs instead of being described as a broader file kind.
 ### Operational guidance
 
 The repository root document ends with an operational introduction. Its
-architecture paragraphs describe changes to open rules, shown below, and add
-[what needs approval](#what-needs-approval) where something is protected.
+architecture paragraphs describe changes to rules that are free to change, shown
+below, and add [what needs approval](#what-needs-approval) where something does.
 The introduction names `espalier help` as this CLI version's manual: the
 working loop is not the whole reference.
 
@@ -1057,50 +1057,49 @@ sibling subtrees.
 ```
 
 The boundary is followed by an `Architecture changes` section with the same
-architecture paragraphs, stated for that child's own settings: a child starts
-open whatever its parent says.
+architecture paragraphs, stated for that child's own settings: in a child
+nothing needs approval until it says so itself.
 
 #### What needs approval
 
-Where something is protected, further paragraphs follow those on open rules, each
-only where it applies. When the espalier extends a base:
+Further paragraphs follow those, each only where it applies. When the espalier extends a base:
 
 ```markdown
 This project extends a base, which is its shape: nothing outside it can exist
 here. Declare members of the base's patterns, and add guidance or checks to its
-rules; where this project's rules are locked, adding to a base's rule needs
-approval too. A new pattern, a new constraint or a path the base has no place
+rules; where this project's rules need approval, adding to a base's rule needs
+it too. A new pattern, a new constraint or a path the base has no place
 for is refused, and belongs in the base or in a layer that extends it and that
 this project extends. When the work needs one, report the path and the role.
 Changing `extends` or `root` needs explicit approval.
 ```
 
-When a module of the project itself is locked or frozen:
+When a module of the project itself asks approval for rules:
 
 ```markdown
-Some rules here are finished: the map in [`espalier/AGENTS.MD`](espalier/AGENTS.MD)
+Some rules here need a person's approval to change: the map in [`espalier/AGENTS.MD`](espalier/AGENTS.MD)
 shows which.
 
 Work the rules already admit needs nothing more: editing, creating and deleting
 files, and adding a member of a pattern with its first note.
 
-Changing or removing a locked rule, its guidance and its `protection`
-included, needs explicit approval that names the change, however obvious it is.
+Changing or removing such a rule, its guidance and its `needsApproval`
+included, needs approval that names the change, however obvious it is.
 So does adding a pattern, a constraint, an exception (`instanceOf = null`) or a
-name no pattern admits where the rules are locked. Report the path and the role
+name no pattern admits where the rules need approval. Report the path and the role
 the work needs, pause that part, and continue with the rest. Do not place the
-work in a catch-all or widen an open pattern to avoid asking.
-`espalier help locks` has the details.
+work in a catch-all or widen a pattern that is free to change to avoid asking.
+`espalier help approval` has the details.
 ```
 
-When a module of the project itself freezes files:
+When one asks approval for files:
 
 ```markdown
-Files marked ❄️ in **Project layout** or in a heading are frozen, and so is
-everything under the mark until a ☀️, and the members it counts as frozen.
-Never edit, rename or delete one, even to fix it. A frozen directory or
-declared group takes no new file either. Report the path the work needs and
-wait for approval.
+Files marked 🔒 in **Project layout** or in a heading need a person's approval to
+change, and so does everything under the mark until a 🔓, and the members
+counted as needing it. Never edit, rename or delete one without it, even to fix
+it. A directory or declared group with the mark takes no new file either. Report
+the path the work needs and wait for approval.
 ```
 
 Set `build.espalierGuidance: false` to omit the canned operational and
@@ -1324,7 +1323,7 @@ unmarked target is reported as changed. It never deletes an unmarked orphan.
 
 ## The rules map
 
-`build` writes [the map of which rules may change](../../LOCKS.MD#the-rules-map)
+`build` writes [the map of which rules may change](../../APPROVAL.MD#the-rules-map)
 at the top of the guide in the espalier's root, `espalier/AGENTS.MD`, between two
 marker comments. `--check` reports the file as drift when either the map or the
 guide around it is out of date.
@@ -1345,8 +1344,8 @@ base, is not created. A copy with one marker and not the other is refused as
 ### Before a migration
 
 The guide also shows whether an older espalier was migrated. Before
-`protection`, a name beside a pattern was a rule of its own without saying so,
-and [`migrate`](../migrate/README.MD#protection) writes `instanceOf = null` there.
+`needsApproval`, a name beside a pattern was a rule of its own without saying so,
+and [`migrate`](../migrate/README.MD#needsapproval) writes `instanceOf = null` there.
 Where the guide is the shipped one of such a release and there are such names,
 `build` stops with `not_migrated`, names them, and writes nothing, since a new
 guide would remove what shows that they are still to be converted.
@@ -1406,7 +1405,7 @@ beneath its row, when its directory module carries `guidance`, a
 too when the rule tree holds any module beneath it other than those of the
 deeper instances and levels it holds, such as a restated file, an independent
 directory or a constraint, and when anything else gives it a section of its
-own, such as a contract inherited into it. A `description`, a `protection` or
+own, such as a contract inherited into it. A `description`, a `needsApproval` or
 `optional = true` alone does not count, because its row carries each. The
 directory holding a `(0..)` contract, declared an instance of it, is never
 compact. Compaction applies only when the instance and its contract share a

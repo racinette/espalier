@@ -11,7 +11,7 @@ description, before the constraint sections it scopes.
 - `a/[x]/` and `a/[x]/b/` both lie on the path of `no-network`. Each is
   rendered once in `a/AGENTS.MD`, the outermost first, and a static name
   beneath a placeholder is a placeholder directory too.
-- `quiet/[q]/` exports only `locked`, so it renders nothing, and
+- `quiet/[q]/` exports only `needsApproval`, so it renders nothing, and
   `quiet/AGENTS.MD` holds the constraint alone.
 - `notes/` folds into the root document, and the `[topic]/` section moves
   with the constraint it scopes, under `notes/`.

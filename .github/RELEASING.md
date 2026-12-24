@@ -129,12 +129,12 @@ it with `gh release edit vX.Y.Z --draft=false`. Publishing the release starts
 validation and npm publication. Ordinary branch pushes, tag pushes, pull
 requests, and draft releases do not publish to npm.
 
-Once the release is published, freeze its notes, since the GitHub release already
-carries them. Add their module, then rebuild and commit:
+Once the release is published, let its notes need approval to change, since the GitHub
+release already carries them. Add their module, then rebuild and commit:
 
 ```js
 // espalier/.github/RELEASE-X.Y.Z.md.mjs
-export const protection = "frozen";
+export const needsApproval = { files: true };
 ```
 
 ```bash

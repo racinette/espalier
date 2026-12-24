@@ -62,7 +62,7 @@ export interface Repository {
   ungoverned(filePath: string, asDirectory?: boolean): string | null;
   /**
    * The children that are layers of this espalier: bases it extends that extend
-   * another. Each is checked by its rules alone. docs/LOCKS.MD "With `extends`".
+   * another. Each is checked by its rules alone. docs/APPROVAL.MD "With `extends`".
    */
   layers: string[];
   /** Whether only the rules were asked about, so no file of the project was read. */
@@ -399,7 +399,7 @@ export async function compileConfig(config: Config, options: CompileOptions = {}
  * Opens a project. With `rulesOnly`, only the espalier itself is asked about,
  * and no file of the project is read: a base has rules, and the project its
  * ignore files describe is another one.
- * docs/LOCKS.MD "A change to a base".
+ * docs/APPROVAL.MD "A change to a base".
  */
 export async function openConfig(config: Config, options: CompileOptions = {}, rulesOnly = false): Promise<Repository> {
   const espalier = await compileConfig(config, options);

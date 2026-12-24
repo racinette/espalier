@@ -7,9 +7,9 @@ export const guidance = `Written for someone upgrading: what changed that they w
 must do about it, and what \`espalier migrate\` does for them. Opens with
 \`# Espalier <version>\`. The file is the release body \`gh release create
 --notes-file\` publishes, so it is written before the release is tagged.
-Published notes are frozen: the GitHub release already carries them, so a
+Published notes need approval to change: the GitHub release already carries them, so a
 correction is a new release's notes. Publishing a release adds its module,
-\`RELEASE-X.Y.Z.md.mjs\` with \`protection = "frozen"\`; the notes of the release
+\`RELEASE-X.Y.Z.md.mjs\` with \`needsApproval = { files: true }\`; the notes of the release
 being prepared stay editable until then.`;
 
 export async function lint({ captures, read, emit }) {

@@ -1,9 +1,9 @@
-// The rules map: which rules of an espalier may change, and the guide at the
-// espalier's root that carries it. docs/LOCKS.MD "The rules map",
+// The rules map: which rules of an espalier need approval, and the guide at the
+// espalier's root that carries it. docs/APPROVAL.MD "The rules map",
 // docs/AUTHORING.MD.
 //
 // A setting is usually stated once, high up, so a module says nothing about
-// the lock that covers it, and a base's modules are not in the project at all.
+// the setting that covers it, and a base's modules are not in the project at all.
 // The map says both where someone about to change a rule reads first.
 
 import { existsSync } from "node:fs";
@@ -11,23 +11,26 @@ import path from "node:path";
 import { NODE_DESCRIPTION, type Espalier } from "./compile.js";
 import { AUTHORING_FILENAME, AUTHORING_SENTINEL, shippedAuthoring, skipCoversAuthoring, type Config } from "./config.js";
 import { fail } from "./errors.js";
-import { directoryModule, directoryOf, ruleSetting, statements } from "./protection.js";
+import { directoryModule, directoryOf, settingOf, statements } from "./approval.js";
 
 const BEGIN = "<!-- espalier rules map: written by espalier build -->";
 const END = "<!-- end of the rules map -->";
 const HEADING = "## Which rules may change";
 
-/** The map of an espalier where nothing is protected and no base is extended. */
-export const OPEN_RULES = `${HEADING}\n\nEvery rule here is open: nothing is locked, and nothing comes from a base.`;
+/** The map of an espalier where no rule needs approval and no base is extended. */
+export const OPEN_RULES = `${HEADING}\n\nNo rule here needs approval, and nothing comes from a base.`;
 
 /** What stands in the map's place in a base that is not built, as the projects that extend it are. */
-export const BASE_RULES = `${HEADING}\n\nThis espalier is a base, and is not built here: a project that extends it has the\nmap in its own guide. \`espalier help locks\` says how to check a change to these\nrules.`;
+export const BASE_RULES = `${HEADING}\n\nThis espalier is a base, and is not built here: a project that extends it has the\nmap in its own guide. \`espalier help approval\` says how to check a change to these\nrules.`;
 
 /** What stands in the map's place until a build writes it. */
-const PENDING = `${HEADING}\n\nRun \`espalier build\` to write the map of locked rules here.`;
+const PENDING = `${HEADING}\n\nRun \`espalier build\` to write the map of rules that need approval here.`;
 
 /** Fewer members than this are listed one by one, in this map and in the generated documents. */
 export const MANY_MEMBERS = 4;
+
+/** What a rule's setting looks like in the map. */
+type Mark = "🔒" | "🔓";
 
 interface Row { name: string; label: string; children: Row[]; /** The pattern it is a member of, for grouping. */ pattern?: string }
 
@@ -37,10 +40,10 @@ const leafOf = (at: string): string => at.slice(at.lastIndexOf("/") + 1);
 export function rulesMap(espalier: Espalier, espalierRoot: string, nested: readonly string[] = []): string {
   const local = espalier.layers.at(-1)!;
   const bases = espalier.layers.slice(0, -1);
-  if (bases.length === 0 && [...statements(espalier).values()].every((value) => value === "open")) return [OPEN_RULES, ...ofNested(nested)].join("\n\n");
+  if (bases.length === 0 && [...statements(espalier).values()].every(({ rules }) => rules !== true)) return [OPEN_RULES, ...ofNested(nested)].join("\n\n");
 
-  const setting = (module: string): "open" | "locked" => ruleSetting(espalier, module).protection === "open" ? "open" : "locked";
-  const ownOf = (directory: string): "open" | "locked" => setting(directoryModule(directory));
+  const setting = (module: string): Mark => settingOf(espalier, module, "rules").needed ? "🔒" : "🔓";
+  const ownOf = (directory: string): Mark => setting(directoryModule(directory));
   /** The pattern a module declares a member of, by name. */
   const patternOf = (module: string, name: (contract: string) => string): { pattern?: string } => {
     const contract = espalier.modules.get(module)?.contract;
@@ -74,12 +77,13 @@ export function rulesMap(espalier: Espalier, espalierRoot: string, nested: reado
     return together(rows).sort((a, b) => a.name < b.name ? -1 : 1);
   };
 
-  const lines = draw({ name: `${espalierRoot}/`, label: ownOf(""), children: beneath("") });
-  const closed = lines.some((line) => line.endsWith("locked"));
+  const top = ownOf("");
+  const lines = draw({ name: `${espalierRoot}/`, label: top === "🔒" ? top : "", children: beneath("") });
+  const closed = lines.some((line) => line.endsWith("🔒"));
   const own = closed
-    ? [`\`\`\`text\n${lines.join("\n")}\n\`\`\``, wrap("Anything that is not listed follows the folder above it. Changing a locked rule needs approval. Adding a member, with its first note, is free.")]
-    : ["Every rule this project wrote is open."];
-  const shape = `This project's shape comes from \`${bases.at(-1)?.label}\`${bases.length > 1 ? " and what it extends" : ""}, whose rules have no file here. You may declare members of their patterns, and add guidance and checks to their rules${closed ? ", which changes a rule here and so needs approval where this map says locked" : ""}. A new pattern, constraint or path is refused here: it belongs in a layer, which \`espalier help config\` describes. \`espalier explain <path>\` says which rule decides a path.`;
+    ? [`\`\`\`text\n${lines.join("\n")}\n\`\`\``, wrap("🔒 marks rules that need a person's approval to change, and 🔓 rules beneath one that do not. Anything that is not listed follows the folder above it. Adding a member, with its first note, is free.")]
+    : ["No rule this project wrote needs approval."];
+  const shape = `This project's shape comes from \`${bases.at(-1)?.label}\`${bases.length > 1 ? " and what it extends" : ""}, whose rules have no file here. You may declare members of their patterns, and add guidance and checks to their rules${closed ? ", which changes a rule here and so needs approval where this map says 🔒" : ""}. A new pattern, constraint or path is refused here: it belongs in a layer, which \`espalier help config\` describes. \`espalier explain <path>\` says which rule decides a path.`;
   return [HEADING, ...own, ...(bases.length === 0 ? [] : [wrap(shape)]), ...ofNested(nested)].join("\n\n");
 }
 
@@ -90,7 +94,7 @@ const ofNested = (nested: readonly string[]): string[] => nested.length === 0 ? 
 /**
  * Members that answer otherwise than their folder say so in their own modules,
  * so many of one pattern are one row, which the next one leaves as it is:
- * freezing each finished file is ordinary work too.
+ * giving each finished file a setting is ordinary work too.
  */
 function together(rows: Row[]): Row[] {
   const members = new Map<string, Row[]>();

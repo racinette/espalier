@@ -12,6 +12,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { check } from "../src/api.js";
 import { markExports, restoreSource } from "../src/guardMarks.js";
+import type { ApprovalStatement } from "../src/approval.js";
 
 const cli = path.join(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".."), "dist", "src", "cli.js");
 
@@ -33,7 +34,7 @@ const PROJECT: Record<string, string> = {
   "espalier/routes/[route].ts.mjs": "",
   "espalier/migrations/[num=0000][ord=00]_[table=a+].sql.mjs":
     'export function beforeRelease({ change, emit }) { if (change !== "added") emit({ code: "migration_changed", message: change }); } export const groups = { set: { by: ["num", "table"] } };\n',
-  "espalier/plugins/ESPALIER.mjs": 'export const description = "plugins";\nexport const protection = (\n  "open"\n);\n',
+  "espalier/plugins/ESPALIER.mjs": 'export const description = "plugins";\nexport const needsApproval = (\n  { files: false }\n);\n',
   "espalier/plugins/[plugin].ts.mjs": "",
   "components/Button/index.tsx": "button\n",
   "routes/orders.ts": "orders\n",
@@ -86,17 +87,17 @@ test("a guard closes the repository, opens what it names, and is checked against
     const result = run(root, GUARD);
     assert.equal(result.status, 0, result.stdout + result.stderr);
     // The root is closed, and the reopenings beneath it are taken away, marked.
-    assert.match(readFileSync(path.join(root, "espalier/ESPALIER.mjs"), "utf8"), /^\/\/ espalier guard created [0-9a-f]+\nexport const protection = "frozen";\n$/);
+    assert.match(readFileSync(path.join(root, "espalier/ESPALIER.mjs"), "utf8"), /^\/\/ espalier guard created [0-9a-f]+\nexport const needsApproval = { rules: true, files: true };\n$/);
     const plugins = readFileSync(path.join(root, "espalier/plugins/ESPALIER.mjs"), "utf8");
-    assert.match(plugins, /^\/\/ espalier guard: export const protection = \($/m);
-    assert.match(plugins, /^\/\/ espalier guard: {3}"open"$/m);
+    assert.match(plugins, /^\/\/ espalier guard: export const needsApproval = \($/m);
+    assert.match(plugins, /^\/\/ espalier guard: {3}\{ files: false \}$/m);
     // What the pattern checks is left as it is written.
     assert.match(readFileSync(path.join(root, "espalier/migrations/[num=0000][ord=00]_[table=a+].sql.mjs"), "utf8"), /^export function beforeRelease\(.*export const groups/);
     // Openings are declarations of exactly what was named.
-    assert.match(readFileSync(path.join(root, "espalier/components/Checkout/ESPALIER.mjs"), "utf8"), /export const instanceOf = "\.\.\/\[component\]";\nexport const protection = "locked";/);
-    assert.match(readFileSync(path.join(root, "espalier/routes/orders.ts.mjs"), "utf8"), /export const instanceOf = "\[route\]\.ts\.mjs";\nexport const protection = "locked";/);
-    assert.match(readFileSync(path.join(root, "espalier/migrations/0001[ord=00]_users.sql.mjs"), "utf8"), /export const instanceOf = "\[num=0000\]\[ord=00\]_\[table=a\+\]\.sql\.mjs";\nexport const protection = "locked";/);
-    assert.match(readFileSync(path.join(root, "espalier/migrations/ESPALIER.mjs"), "utf8"), /export const protection = "locked";/);
+    assert.match(readFileSync(path.join(root, "espalier/components/Checkout/ESPALIER.mjs"), "utf8"), /export const instanceOf = "\.\.\/\[component\]";\nexport const needsApproval = { rules: true, files: false };/);
+    assert.match(readFileSync(path.join(root, "espalier/routes/orders.ts.mjs"), "utf8"), /export const instanceOf = "\[route\]\.ts\.mjs";\nexport const needsApproval = { rules: true, files: false };/);
+    assert.match(readFileSync(path.join(root, "espalier/migrations/0001[ord=00]_users.sql.mjs"), "utf8"), /export const instanceOf = "\[num=0000\]\[ord=00\]_\[table=a\+\]\.sql\.mjs";\nexport const needsApproval = { rules: true, files: false };/);
+    assert.match(readFileSync(path.join(root, "espalier/migrations/ESPALIER.mjs"), "utf8"), /export const needsApproval = { rules: true, files: false };/);
 
     const guarded = (await check({ cwd: root, jobs: 1 })).map((issue) => `${issue.code} ${issue.path}`);
     assert.ok(guarded.includes("guard_in_place espalier/ESPALIER.mjs"), guarded.join("\n"));
@@ -123,14 +124,14 @@ test("a guard closes the repository, opens what it names, and is checked against
       writeFileSync(path.join(root, name), contents);
     }
     const issues = (await check({ cwd: root, jobs: 1, base: "HEAD" }))
-      .filter((issue) => ["frozen_file_changed", "migration_changed"].includes(issue.code))
+      .filter((issue) => ["file_changed", "migration_changed"].includes(issue.code))
       .map((issue) => `${issue.code} ${issue.path}`).sort();
     // Opening migrations/, or one set in it, lets new ones come and leaves the old ones as they are.
     assert.deepEqual(issues, [
-      "frozen_file_changed components/Cart/index.tsx",
-      "frozen_file_changed plugins/slack.ts",
-      "frozen_file_changed routes/admin.ts",
-      "frozen_file_changed routes/refunds.ts",
+      "file_changed components/Cart/index.tsx",
+      "file_changed plugins/slack.ts",
+      "file_changed routes/admin.ts",
+      "file_changed routes/refunds.ts",
       "migration_changed migrations/000101_users.sql",
       "migration_changed migrations/000201_orders.sql",
     ]);
@@ -174,12 +175,12 @@ test("a guard declares the directories a contract admits on the way to its targe
     writeFileSync(path.join(root, "features/checkout/components/Cart/index.tsx"), "cart\n");
     writeFileSync(path.join(root, "features/checkout/routes/refund.ts"), "refund\n");
     const issues = (await check({ cwd: root, jobs: 1, base: "HEAD" }))
-      .filter((issue) => issue.code === "frozen_file_changed")
+      .filter((issue) => issue.code === "file_changed")
       .map((issue) => `${issue.code} ${issue.path}`).sort();
     assert.deepEqual(issues, [
-      "frozen_file_changed features/checkout/routes/refund.ts",
-      "frozen_file_changed features/orders/api.ts",
-      "frozen_file_changed features/orders/routes/list.ts",
+      "file_changed features/checkout/routes/refund.ts",
+      "file_changed features/orders/api.ts",
+      "file_changed features/orders/routes/list.ts",
     ]);
 
     git(root, "checkout", "-q", ".");
@@ -202,7 +203,7 @@ test("a group inside a directory a contract admits is declared there, and opens 
       writeFileSync(path.join(root, name), "edited\n");
     }
     const issues = (await check({ cwd: root, jobs: 1, base: "HEAD" }))
-      .filter((issue) => issue.code === "frozen_file_changed").map((issue) => issue.path);
+      .filter((issue) => issue.code === "file_changed").map((issue) => issue.path);
     assert.deepEqual(issues, ["features/orders/steps/0001_items.sql"]);
   }));
 
@@ -223,8 +224,8 @@ test("a guard names a bracketed repository path by the quoted name the rule tree
   scratch(BRACKETED, (root) => {
     const result = run(root, ["guard", "--no-build", "--close", "app/[slug]/", "--close", "app/[post]/", "--close", "pages/[id].tsx"]);
     assert.equal(result.status, 0, result.stdout + result.stderr);
-    assert.match(readFileSync(path.join(root, "espalier/app/'[slug]'/ESPALIER.mjs"), "utf8"), /export const protection = "frozen"/);
-    assert.match(readFileSync(path.join(root, "espalier/pages/'[id]'.tsx.mjs"), "utf8"), /export const protection = "frozen"/);
+    assert.match(readFileSync(path.join(root, "espalier/app/'[slug]'/ESPALIER.mjs"), "utf8"), /export const needsApproval = { rules: true, files: true }/);
+    assert.match(readFileSync(path.join(root, "espalier/pages/'[id]'.tsx.mjs"), "utf8"), /export const needsApproval = { rules: true, files: true }/);
     // A concrete directory the contract admits is declared at its quoted name.
     assert.match(readFileSync(path.join(root, "espalier/app/'[post]'/ESPALIER.mjs"), "utf8"), /instanceOf = "\.\.\/\[route\]"/);
     for (const unquoted of ["espalier/app/[slug]", "espalier/app/[post]", "espalier/pages/[id].tsx.mjs"]) {
@@ -280,35 +281,36 @@ test("unguard refuses a module the guard wrote and someone edited since, and wri
   }));
 
 test("a guard sets an export however the module wrote it, and restores it exactly", () => {
-  const FROZEN = { protection: "frozen" } as const;
-  const forms: [string, string, { protection: "locked" | "frozen" | null }][] = [
-    ["a literal", 'export const description = "x";\nexport const protection = "open";\n', FROZEN],
-    ["a computed value over lines", "const x = 1;\nexport const protection = (\n  x > 0 ? \"open\" : \"locked\"\n);\nexport const g = protection;\n", { protection: "locked" }],
-    ["several declarators", "export const protection = \"open\", fold = true, tag = `a\nb`;\n", { protection: null }],
-    ["a local export list", 'const protection = "open";\nexport { protection, protection as other };\n', FROZEN],
-    ["a re-export", 'export { fold, protection } from "./shared.mjs";\n', { protection: "locked" }],
-    ["a star export", 'export * from "./shared.mjs";\n', FROZEN],
-    ["statements sharing a line", 'export const a = 1; export const protection = "open"; export const b = 2;\n', FROZEN],
-    ["a local name it does not export", "const protection = 1;\nexport const g = protection;", FROZEN],
-    ["CRLF line endings", 'export const protection = "open";\r\nexport const x = 1;\r\n', FROZEN],
-    ["a mark-like line inside a string", "export const guidance = `\n// espalier guard begin\n`;\n", { protection: "locked" }],
+  const CLOSED = { needsApproval: { rules: true, files: true } };
+  const RULES = { needsApproval: { rules: true } };
+  const forms: [string, string, { needsApproval: ApprovalStatement | null }][] = [
+    ["a literal", 'export const description = "x";\nexport const needsApproval = { rules: false };\n', CLOSED],
+    ["a computed value over lines", "const x = 1;\nexport const needsApproval = (\n  { rules: x < 0 }\n);\nexport const g = needsApproval;\n", RULES],
+    ["several declarators", "export const needsApproval = { rules: false }, fold = true, tag = `a\nb`;\n", { needsApproval: null }],
+    ["a local export list", 'const needsApproval = { rules: false };\nexport { needsApproval, needsApproval as other };\n', CLOSED],
+    ["a re-export", 'export { fold, needsApproval } from "./shared.mjs";\n', RULES],
+    ["a star export", 'export * from "./shared.mjs";\n', CLOSED],
+    ["statements sharing a line", 'export const a = 1; export const needsApproval = { rules: false }; export const b = 2;\n', CLOSED],
+    ["a local name it does not export", "const needsApproval = 1;\nexport const g = needsApproval;", CLOSED],
+    ["CRLF line endings", 'export const needsApproval = { rules: false };\r\nexport const x = 1;\r\n', CLOSED],
+    ["a mark-like line inside a string", "export const guidance = `\n// espalier guard begin\n`;\n", RULES],
   ];
   for (const [what, source, settings] of forms) {
     const guarded = markExports(source, settings, what);
     assert.notEqual(guarded, source, what);
     assert.equal(restoreSource(guarded, what), source, what);
   }
-  assert.equal(markExports('export const protection = "frozen";\n', FROZEN, "equal"), 'export const protection = "frozen";\n');
-  assert.throws(() => markExports("export const { protection } = settings;\n", FROZEN, "destructured"), { code: "guard_unsupported_export" });
-  const fenced = markExports('export const protection = "open";\n', FROZEN, "fenced");
+  assert.equal(markExports('export const needsApproval = { rules: true, files: true };\n', CLOSED, "equal"), 'export const needsApproval = { rules: true, files: true };\n');
+  assert.throws(() => markExports("export const { needsApproval } = settings;\n", CLOSED, "destructured"), { code: "guard_unsupported_export" });
+  const fenced = markExports('export const needsApproval = { rules: false };\n', CLOSED, "fenced");
   assert.throws(() => restoreSource(fenced.replace("// espalier guard end", "// end"), "unfenced"), { code: "guard_tampered" });
 });
 
-test("--open admits one file that does not exist yet, and --lock closes rules and leaves files", () =>
+test("--open admits one file that does not exist yet, and --close-rules closes rules and leaves files", () =>
   scratch(PROJECT, async (root) => {
-    const result = run(root, ["guard", "--no-build", "--close", "routes/", "--lock", "components/", "--open", "routes/refunds.ts"]);
+    const result = run(root, ["guard", "--no-build", "--close", "routes/", "--close-rules", "components/", "--open", "routes/refunds.ts"]);
     assert.equal(result.status, 0, result.stdout + result.stderr);
-    assert.match(readFileSync(path.join(root, "espalier/components/ESPALIER.mjs"), "utf8"), /export const protection = "locked";/);
+    assert.match(readFileSync(path.join(root, "espalier/components/ESPALIER.mjs"), "utf8"), /export const needsApproval = { rules: true };/);
     git(root, "init", "-qb", "main");
     git(root, "add", "-A");
     git(root, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "guard");
@@ -317,35 +319,35 @@ test("--open admits one file that does not exist yet, and --lock closes rules an
     writeFileSync(path.join(root, "components/Button/index.tsx"), "edited\n");
     writeFileSync(path.join(root, "espalier/components/[component]/index.tsx.mjs"), 'export const description = "edited";\n');
     assert.deepEqual((await check({ cwd: root, jobs: 1, base: "HEAD" })).filter((issue) => issue.code !== "guard_in_place").map((issue) => `${issue.code} ${issue.path}`).sort(),
-      ["frozen_file_changed routes/other.ts", "locked_module_changed espalier/components/[component]/index.tsx.mjs"]);
+      ["file_changed routes/other.ts", "rule_changed espalier/components/[component]/index.tsx.mjs"]);
   }));
 
 test("a guard over a pattern with a beforeRelease, a closed folder with looser settings and free notes keeps to what each says", () =>
   scratch({
     ...PROJECT,
     "espalier/migrations/ESPALIER.mjs": 'export const description = "migrations";\n',
-    "espalier/docs/[page].md.mjs": 'export const protection = "locked";\n', "espalier/docs/draft.md.mjs": 'export const protection = "open"; // for now\n',
-    "espalier/seeds/ESPALIER.mjs": 'export const protection = "frozen";\n', "espalier/seeds/[name].sql.mjs": "", "espalier/seeds/wip/ESPALIER.mjs": 'export const protection = "open";\n', "espalier/seeds/wip/[name].sql.mjs": "",
+    "espalier/docs/[page].md.mjs": 'export const needsApproval = { rules: true };\n', "espalier/docs/draft.md.mjs": 'export const needsApproval = { rules: false }; // for now\n',
+    "espalier/seeds/ESPALIER.mjs": 'export const needsApproval = { rules: true, files: true };\n', "espalier/seeds/[name].sql.mjs": "", "espalier/seeds/wip/ESPALIER.mjs": 'export const needsApproval = { rules: false };\n', "espalier/seeds/wip/[name].sql.mjs": "",
     "docs/draft.md": "", "seeds/a.sql": "a\n",
   }, async (root) => {
     const before = espalierFiles(root);
-    const result = run(root, ["guard", "--no-build", "--close", ".", "--lock", "seeds/", "--open", "migrations/", "--open", "components/Card/", "--open", "routes/refunds.ts"]);
+    const result = run(root, ["guard", "--no-build", "--close", ".", "--close-rules", "seeds/", "--open", "migrations/", "--open", "components/Card/", "--open", "routes/refunds.ts"]);
     assert.equal(result.status, 0, result.stdout + result.stderr);
     const read = (module: string): string => readFileSync(path.join(root, "espalier", module), "utf8");
-    // The looser settings beneath are taken away, and the freeze a lock would loosen stays.
-    assert.doesNotMatch(read("docs/draft.md.mjs"), /^export const protection/m);
-    assert.doesNotMatch(read("seeds/wip/ESPALIER.mjs"), /^export const protection/m);
+    // The looser settings beneath are taken away, and what already asks for as much stays.
+    assert.doesNotMatch(read("docs/draft.md.mjs"), /^export const needsApproval/m);
+    assert.doesNotMatch(read("seeds/wip/ESPALIER.mjs"), /^export const needsApproval/m);
     assert.equal(read("seeds/ESPALIER.mjs"), before["espalier/seeds/ESPALIER.mjs"]);
-    assert.doesNotMatch(read("docs/[page].md.mjs"), /^export const protection/m);
+    assert.equal(read("docs/[page].md.mjs"), before["espalier/docs/[page].md.mjs"]);
     git(root, "init", "-qb", "main");
     git(root, "add", "-A");
     git(root, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "guard");
-    const report = async (): Promise<string[]> => (await check({ cwd: root, jobs: 1, base: "HEAD" })).filter((issue) => /changed$/.test(issue.code)).map((issue) => `${issue.code} ${issue.path}`).sort();
+    const report = async (): Promise<string[]> => (await check({ cwd: root, jobs: 1, base: "HEAD" })).filter((issue) => /(?:changed|added)$/.test(issue.code)).map((issue) => `${issue.code} ${issue.path}`).sort();
     const put = (name: string, contents: string): void => {
       mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
       writeFileSync(path.join(root, name), contents);
     };
-    // The opening admits a migration, the component and the one file; a note on a member is free inside the opening, and closed beside it.
+    // The opening admits a migration, the component and the one file; a member's first note is free inside the opening and beside it.
     put("migrations/000301_carts.sql", "c\n");
     put("components/Card/index.tsx", "card\n");
     put("routes/refunds.ts", "refunds\n");
@@ -358,9 +360,8 @@ test("a guard over a pattern with a beforeRelease, a closed folder with looser s
     put("components/Modal/index.tsx", "modal\n");
     put("espalier/components/[component]/extra.ts.mjs", 'export const optional = true;\n');
     assert.deepEqual(await report(), [
-      "frozen_file_changed components/Modal/index.tsx", "frozen_file_changed docs/draft.md", "frozen_file_changed seeds/a.sql",
-      "locked_directory_changed espalier/components/[component]/extra.ts.mjs", "locked_directory_changed espalier/routes/orders.ts.mjs",
-      "migration_changed migrations/000101_users.sql",
+      "file_changed components/Modal/index.tsx", "file_changed docs/draft.md", "file_changed seeds/a.sql",
+      "migration_changed migrations/000101_users.sql", "rule_added espalier/components/[component]/extra.ts.mjs",
     ]);
     assert.ok((await check({ cwd: root, jobs: 1 })).some((issue) => issue.code === "guard_in_place"));
     git(root, "clean", "-fdq");
@@ -375,7 +376,7 @@ test("a guard over a base closes and opens the project's own part, and the base'
     "node_modules/fw/package.json": JSON.stringify({ name: "fw", type: "module", exports: { "./espalier": "./espalier.config.yaml" } }),
     "node_modules/fw/espalier.config.yaml": "ignoreFiles: []\nskip: [AGENTS.MD]\n",
     "node_modules/fw/espalier/db/[n=00].sql.mjs": `export function beforeRelease({ change, emit }) { if (change !== "added") emit({ code: "migration_changed", message: change }); }\n`,
-    "node_modules/fw/espalier/src/[name].ts.mjs": 'export const protection = "locked";\n',
+    "node_modules/fw/espalier/src/[name].ts.mjs": 'export const needsApproval = { rules: true };\n',
     "espalier.config.yaml": "extends: fw/espalier\nignoreFiles: [.gitignore]\nskip: [AGENTS.MD]\nlint:\n  released: main\n",
     ".gitignore": "node_modules\n", ".espalierignore": ".git\n",
     "espalier/src/a.ts.mjs": 'export const description = "a";\n',
@@ -395,7 +396,7 @@ test("a guard over a base closes and opens the project's own part, and the base'
     writeFileSync(path.join(root, "db/01.sql"), "changed\n");
     writeFileSync(path.join(root, "src/a.ts"), "changed\n");
     writeFileSync(path.join(root, "src/c.ts"), "c\n");
-    assert.deepEqual(await report(), ["frozen_file_changed src/a.ts", "frozen_file_changed src/c.ts", "migration_changed db/01.sql"]);
+    assert.deepEqual(await report(), ["file_changed src/a.ts", "file_changed src/c.ts", "migration_changed db/01.sql"]);
     const lifted = run(root, ["unguard", "--no-build"]);
     assert.equal(lifted.status, 0, lifted.stdout + lifted.stderr);
     assert.deepEqual(espalierFiles(root), before);
@@ -413,10 +414,10 @@ test("a guard closes and opens things, and sends a pattern to the directory that
         assert.deepEqual(espalierFiles(root), before);
       }
     }
-    // A lock is about the rule, which a pattern has.
-    const locked = run(root, ["guard", "--no-build", "--lock", "routes/[route].ts"]);
-    assert.equal(locked.status, 0, locked.stdout + locked.stderr);
-    assert.match(readFileSync(path.join(root, "espalier/routes/[route].ts.mjs"), "utf8"), /export const protection = "locked";/);
+    // Rules can need approval, which a pattern has.
+    const asking = run(root, ["guard", "--no-build", "--close-rules", "routes/[route].ts"]);
+    assert.equal(asking.status, 0, asking.stdout + asking.stderr);
+    assert.match(readFileSync(path.join(root, "espalier/routes/[route].ts.mjs"), "utf8"), /export const needsApproval = { rules: true };/);
   }));
 
 test("a closed directory admits nothing, and opened again it answers to its beforeRelease alone", () =>
@@ -430,7 +431,7 @@ test("a closed directory admits nothing, and opened again it answers to its befo
     git(root, "init", "-qb", "main");
     commit();
     writeFileSync(path.join(root, "migrations/000301_items.sql"), "a\n");
-    assert.deepEqual(await report(), ["frozen_file_changed migrations/000301_items.sql"]);
+    assert.deepEqual(await report(), ["file_changed migrations/000301_items.sql"]);
     rmSync(path.join(root, "migrations/000301_items.sql"));
     assert.equal(run(root, ["unguard", "--no-build"]).status, 0);
     commit();

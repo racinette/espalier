@@ -18,7 +18,7 @@ section has exactly the contract's files.
 
 Saying something keeps the full rendering: `routes/orders/`, `features/cart/`
 and the nested `routes/health/deep/` carry guidance, `routes/users/` restates
-`route.ts`, and `routes/legacy/` is frozen, so each keeps its section and its
+`route.ts`, and the files of `routes/legacy/` need approval, so each keeps its section and its
 inherited entries in the map. `deep/` beneath the compact `health/`, and the
 quoted `[address]/` and `[sku]/` on the way to deeper instances, are still
 drawn. Beneath `[address]/`, a child named at its real path that is not an

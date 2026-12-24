@@ -13,7 +13,7 @@ and not only something a constraint checks. It is built, and specified in
 | `{name}+` and `{name}(0..)` in a child directory | [MATCHING.MD, Leading back to the contract](../docs/MATCHING.MD#leading-back-to-the-contract) |
 | Constraining the names of steps | [MATCHING.MD, Naming the steps](../docs/MATCHING.MD#naming-the-steps) |
 | Declared instances, directories on the way, abstract contracts, declaring the parent | [INSTANCES.MD, Declaring an instance at depth](../docs/INSTANCES.MD#declaring-an-instance-at-depth) |
-| Locks, and the order in which freezes and seals are decided | [LOCKS.MD, Beneath a recursive directory](../docs/LOCKS.MD#beneath-a-recursive-directory) |
+| Approval, and the order in which it is decided for files | [APPROVAL.MD, Beneath a recursive directory](../docs/APPROVAL.MD#beneath-a-recursive-directory) |
 
 It relies on [quoted text](../docs/MATCHING.MD#literal-names) for real
 directories named with brackets; see [QUOTING.MD](QUOTING.MD).
@@ -24,7 +24,7 @@ what is not built.
 ## Why it has this shape
 
 **Recursion is a structural node.** Instances, abstract contracts,
-requiredness, `create`, freezes, seals and generated guidance are all defined
+requiredness, `create`, approval and generated guidance are all defined
 in terms of ownership. A contract that takes part in ownership gets them at
 any depth with few rules of its own; a constraint, which owns nothing, could
 have got none.

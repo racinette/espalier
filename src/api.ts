@@ -73,7 +73,7 @@ export interface CheckOptions {
   rule?: string;
   /** Maximum lint workers; defaults to each project's lint.jobs setting. */
   jobs?: Jobs;
-  /** A git revision whose locks and frozen files the change is checked against, and what is new since it. docs/LOCKS.MD, docs/RELEASES.MD. */
+  /** A git revision the change is checked against, for what needed approval there and what is new since it. docs/APPROVAL.MD, docs/RELEASES.MD. */
   base?: string;
 }
 

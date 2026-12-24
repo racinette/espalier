@@ -75,9 +75,10 @@ const USAGE = `espalier <command> [options]
   --concise             show a human summary without authored prose
 
   guard only:
-  --close <target>      nothing there changes; repeat for more
-  --lock <target>       its rules do not change
-  --open <target>       inside what is closed: files may change, rules may not
+  --close <target>      its rules and files need approval; repeat for more
+  --close-rules <target>
+                        its rules need approval
+  --open <target>       inside what is closed: files change freely, rules do not
   --no-build            do not rebuild the generated documentation
   --dry-run             print what would be written, write nothing
 
@@ -171,7 +172,7 @@ async function main(): Promise<number> {
         "no-guidance": { type: "boolean" },
         ...(command === "lint" ? { jobs: { type: "string" as const }, base: { type: "string" as const, multiple: true as const } } : {}),
         ...(command === "explain" ? { concise: { type: "boolean" as const } } : {}),
-        ...(command === "guard" ? Object.fromEntries(["close", "lock", "open"]
+        ...(command === "guard" ? Object.fromEntries(["close", "close-rules", "open"]
           .map((flag) => [flag, { type: "string" as const, multiple: true as const }])) : {}),
         ...(command === "guard" || command === "unguard" ? { "no-build": { type: "boolean" as const } } : {}),
       },
@@ -278,7 +279,7 @@ async function main(): Promise<number> {
       const list = (flag: string): string[] => (values[flag] as string[] | undefined) ?? [];
       return await guard({
         ...common,
-        close: list("close"), lock: list("lock"), open: list("open"),
+        close: list("close"), closeRules: list("close-rules"), open: list("open"),
       }, reporter);
     }
 

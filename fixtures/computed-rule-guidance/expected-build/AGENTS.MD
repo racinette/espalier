@@ -3,22 +3,22 @@
 ## Project layout
 
     ./
-    ├─ flights/           flight operations (locked) (instance of [group]/)
+    ├─ flights/           flight operations (asks) (instance of [group]/)
     │
-    └─ [group]/ 0+        operation group (locked)
+    └─ [group]/ 0+        operation group (asks)
        │
        ├─ {group}.json    group manifest ({group} repeats what [group] matched)
        │
-       └─ [module].ts 0+  shared operation (locked)
+       └─ [module].ts 0+  shared operation (asks)
 
 A count after a pattern, such as `0+` or `1+`, is the fewest matching names that must exist.
 
-Before changing a rule, ask `espalier explain <path>` whether it is locked.
+Before changing a rule, ask `espalier explain <path>` whether it needs approval.
 
-## `[group]/` — operation group (locked)
+## `[group]/` — operation group (asks)
 
 Concrete instances:
-- `flights/` — flight operations (locked), in `flights/AGENTS.MD`
+- `flights/` — flight operations (asks), in `flights/AGENTS.MD`
 
 ### Adding new instances
 
@@ -28,18 +28,18 @@ A `[group]/` directory needs no declaration. Declaring one gives it its own guid
 
 Manifest [group]/{group}.json; path=null; captures={}.
 
-## `[group]/[module].ts` — shared operation (locked)
+## `[group]/[module].ts` — shared operation (asks)
 
-Base [group]/[module].ts; path=null; captures={}; locked.
+Base [group]/[module].ts; path=null; captures={}; asks.
 
 ## Constraints
 
-### collection — collection (locked)
+### collection — collection (asks)
 
 Together, files with exactly `.ts` or `.json` as their extension in this project
 must follow this rule.
 
-Collection [...files]/collection.{ts,json}; path=null; captures={}; locked.
+Collection [...files]/collection.{ts,json}; path=null; captures={}; asks.
 
 ## Other repository paths
 
@@ -48,7 +48,7 @@ These paths are part of the repository but serve specific purposes outside the p
 | Paths | Purpose |
 | --- | --- |
 | `.espalierignore`<br>`espalier`<br>`espalier.config.yaml` | Sources used to generate and check this repository guidance. |
-| `AGENTS.MD` | Generated repository guidance; edits here will be overwritten. Add persistent guidance to this document in [`ESPALIER.mjs`](espalier/ESPALIER.mjs); it is locked, so that needs approval. |
+| `AGENTS.MD` | Generated repository guidance; edits here will be overwritten. Add persistent guidance to this document in [`ESPALIER.mjs`](espalier/ESPALIER.mjs), which needs a person's approval. |
 
 Every path in this directory must fit the project layout or a documented
 repository-specific purpose.

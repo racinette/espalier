@@ -1,8 +1,8 @@
 // `espalier guard`: close parts of a repository for one piece of work, and
-// open what the work needs. docs/cli/guard/README.MD, docs/LOCKS.MD
+// open what the work needs. docs/cli/guard/README.MD, docs/APPROVAL.MD
 // "Guarding a piece of work".
 //
-// A guard is an ordinary change to the espalier: `protection` exports, and
+// A guard is an ordinary change to the espalier: `needsApproval` exports, and
 // the declarations an opening needs. Every change is
 // marked (src/guardMarks.ts) so `unguard` takes the whole guard back in one
 // pass. Everything is planned and checked before the first write, and the
@@ -23,21 +23,21 @@ import {
   type TrieNode,
 } from "./compile.js";
 import { fail, OperationalError } from "./errors.js";
-import { createdModule, guardedModules, markExports, type Setting } from "./guardMarks.js";
+import { createdModule, guardedModules, markExports } from "./guardMarks.js";
 import { groupsHolding, isDirectoryOwnership, isOwnership, leadsOn, resolve, resolveDirectory } from "./match.js";
 import type { Reporter } from "./output.js";
-import { describesDirectory, directoryModule, directoryOf as parent, isWildcard, ruleSetting, statements, stricter, type Protection } from "./protection.js";
+import { APPROVAL_KEYS, approvalSource, describesDirectory, directoryModule, directoryOf as parent, isWildcard, settingOf, statements, type Approval, type ApprovalKey, type ApprovalStatement } from "./approval.js";
 import { quoteMask, quoteName, unquote } from "./pattern.js";
 import { open, type Repository } from "./repository.js";
 
 export interface GuardOptions {
   cwd: string;
   config: string | undefined;
-  /** Nothing there changes. */
+  /** Its rules and its files need approval. */
   close: string[];
-  /** Its rules do not change. */
-  lock: string[];
-  /** Inside what is closed: its files may change, its rules may not. */
+  /** Its rules need approval. */
+  closeRules: string[];
+  /** Inside what is closed: its files change freely, its rules do not. */
   open: string[];
   dryRun: boolean;
   /** Rebuild the generated documents afterwards. */
@@ -63,7 +63,8 @@ interface Slot {
 }
 
 /** What each flag writes. */
-const WRITES = { close: "frozen", lock: "locked", open: "locked" } as const satisfies Record<string, Protection>;
+const CLOSED: Record<"close" | "close-rules", ApprovalStatement> = { close: { rules: true, files: true }, "close-rules": { rules: true } };
+const OPENED: Approval = { rules: true, files: false };
 
 /** Every structural rule in the trie, with its authored directory. */
 function rules(node: TrieNode, at = ""): { rule: StructuralRule; directory: string }[] {
@@ -122,7 +123,7 @@ function resolveTarget(repository: Repository, cwd: string, target: string): Slo
       if (!isDirectoryOwnership(found)) unknown(`no directory of the espalier admits ${concrete}/`);
       authored = (found as { path: string }).path;
       // A recursive contract's directories are named where they are, and the
-      // ones on the way need nothing. docs/LOCKS.MD "Beneath a recursive directory".
+      // ones on the way need nothing. docs/APPROVAL.MD "Beneath a recursive directory".
       if ((found as { instance?: string }).instance !== undefined) continue;
       // A contract's own static child needs no declaration: it comes with its instance.
       if ((found as { node: TrieNode }).node.name !== leaf(concrete) && !rulesDirectory(spell(concrete))) {
@@ -155,7 +156,7 @@ function resolveTarget(repository: Repository, cwd: string, target: string): Slo
   // Beneath a recursive directory a guard speaks through a directory module
   // at the directory's own path, which declares nothing: a step, or a
   // directory inside a declared instance. A file is guarded where a declared
-  // instance can restate it. docs/LOCKS.MD "Beneath a recursive directory".
+  // instance can restate it. docs/APPROVAL.MD "Beneath a recursive directory".
   const through = resolveDirectory(espalier, wantsDirectory ? relative : parent(relative));
   if (isDirectoryOwnership(through) && through.instance !== undefined) {
     // A declared instance of the contract, not of one of its children.
@@ -238,7 +239,7 @@ export async function guard(options: GuardOptions, reporter: Reporter): Promise<
   const repository = await open(options.config, options.cwd);
   const { config, espalier } = repository;
   const rulesRoot = path.join(config.root, config.espalierRoot);
-  /** The slot of a target whose files a flag closes or opens, which is one thing: a statement on a pattern is about its rule. */
+  /** The slot of a target whose files a flag closes or opens, which is one thing: a pattern says nothing of files. */
   const thing = (flag: string, target: string): Slot => {
     const slot = resolveTarget(repository, options.cwd, target);
     // A declared group is one thing, whatever placeholders its name keeps.
@@ -246,7 +247,7 @@ export async function guard(options: GuardOptions, reporter: Reporter): Promise<
     const at = group ? parent(slot.module) : slot.module;
     if (isWildcard(at)) {
       const within = at.split("/").slice(0, at.split("/").findIndex(isWildcard)).join("/");
-      fail("guard_invalid_target", `${target}: --${flag} takes a file, a directory or a declared group, and this is a pattern, which stands for every file or directory it matches; name the directory that holds it, --${flag} ${within === "" ? "." : `${within}/`}, or one member${flag === "close" ? ". --lock closes the rule alone" : ""}`, { target });
+      fail("guard_invalid_target", `${target}: --${flag} takes a file, a directory or a declared group, and this is a pattern, which stands for every file or directory it matches; name the directory that holds it, --${flag} ${within === "" ? "." : `${within}/`}, or one member${flag === "close" ? ". --close-rules closes the rule alone" : ""}`, { target });
     }
     return slot;
   };
@@ -256,18 +257,18 @@ export async function guard(options: GuardOptions, reporter: Reporter): Promise<
   if (already.length > 0) {
     fail("already_guarded", `a guard is already in place in ${already.map(shown).join(", ")}; run espalier unguard first`, { modules: already.map(shown) });
   }
-  const closing = (["close", "lock"] as const).flatMap((flag) => options[flag].map((target) => ({ flag, target })));
+  const closing = ([["close", options.close], ["close-rules", options.closeRules]] as const).flatMap(([flag, targets]) => targets.map((target) => ({ flag, target })));
   if (closing.length === 0 && options.open.length === 0) {
-    fail("missing_argument", "guard needs something to close or open: --close, --lock or --open");
+    fail("missing_argument", "guard needs something to close or open: --close, --close-rules or --open");
   }
 
-  // What each module's `protection` becomes: a value, or null to take a looser one away.
-  interface Planned { slot: Slot; setting?: Setting; closed: boolean }
+  // What each module's `needsApproval` gains, and what is taken from it.
+  interface Planned { slot: Slot; says: ApprovalStatement; drops: Set<ApprovalKey>; closed: boolean }
   const plan = new Map<string, Planned>();
   const entry = (slot: Slot): Planned => {
     const existing = plan.get(slot.module);
     if (existing !== undefined) return existing;
-    const created: Planned = { slot, closed: false };
+    const created: Planned = { slot, says: {}, drops: new Set(), closed: false };
     plan.set(slot.module, created);
     return created;
   };
@@ -291,19 +292,13 @@ export async function guard(options: GuardOptions, reporter: Reporter): Promise<
     declare(slot);
     const planned = entry(slot);
     planned.closed = true;
-    const setting = WRITES[flag];
-    // A freeze that already covers it holds more than a lock would, and
-    // saying "locked" there would open its files.
-    const held = stricter(ruleSetting(espalier, slot.module).protection, setting);
-    const own = statements(espalier);
-    const said = own.get(slot.module);
-    if (!held && (planned.setting !== undefined && planned.setting !== null ? stricter(setting, planned.setting) : said === undefined || stricter(setting, said))) planned.setting = setting;
-    // Closing covers everything beneath: a looser setting there would leave a
-    // hole.
-    for (const [module, value] of own) {
-      if (module === slot.module || !stricter(setting, value) || !beneath(slot.module, module)) continue;
-      const loose = entry({ target, module });
-      if (loose.setting === undefined) loose.setting = null;
+    const setting = CLOSED[flag];
+    const keys = APPROVAL_KEYS.filter((key) => setting[key] === true);
+    if (!keys.every((key) => settingOf(espalier, slot.module, key).needed)) planned.says = { ...planned.says, ...setting };
+    // Closing covers everything beneath: a `false` there would leave a hole.
+    for (const [module, stated] of statements(espalier)) {
+      if (module === slot.module || !beneath(slot.module, module)) continue;
+      for (const key of keys) if (stated[key] === false) entry({ target, module }).drops.add(key);
     }
   }
 
@@ -311,27 +306,30 @@ export async function guard(options: GuardOptions, reporter: Reporter): Promise<
     const slot = thing("open", target);
     declare(slot);
     const planned = entry(slot);
-    if (planned.closed) fail("guard_conflict", `${target} is both closed and opened; name it once`, { target, export: "protection" });
-    planned.setting = WRITES.open;
+    if (planned.closed) fail("guard_conflict", `${target} is both closed and opened; name it once`, { target, export: "needsApproval" });
+    planned.says = OPENED;
   }
 
   // Plan every write before making one.
   const writes: { module: string; contents: string; created: boolean }[] = [];
-  for (const [module, { slot, setting }] of [...plan].sort(([a], [b]) => a.localeCompare(b))) {
+  for (const [module, { slot, says, drops }] of [...plan].sort(([a], [b]) => a.localeCompare(b))) {
+    const stated = Object.entries({ ...statements(espalier).get(module) }).filter(([key]) => !drops.has(key as ApprovalKey));
+    const setting: ApprovalStatement = { ...Object.fromEntries(stated), ...says };
+    const empty = Object.keys(setting).length === 0;
     const absolute = path.join(rulesRoot, module);
     if (existsSync(absolute)) {
       const source = readFileSync(absolute, "utf8");
-      const guarded = markExports(source, setting === undefined ? {} : { protection: setting }, shown(module));
+      const guarded = markExports(source, Object.keys(says).length === 0 && drops.size === 0 ? {} : { needsApproval: empty ? null : setting }, shown(module));
       if (guarded !== source) writes.push({ module, contents: guarded, created: false });
       continue;
     }
-    if ((setting ?? null) === null && slot.declaresOnly !== true) continue;
+    if (empty && slot.declaresOnly !== true) continue;
     const instanceOf = slot.create?.instanceOf ?? null;
     writes.push({
       module, created: true,
       contents: createdModule([
         ...(instanceOf === null ? [] : [`export const instanceOf = ${JSON.stringify(instanceOf)};`]),
-        ...((setting ?? null) === null ? [] : [`export const protection = ${JSON.stringify(setting)};`]),
+        ...(empty ? [] : [`export const needsApproval = ${approvalSource(setting)};`]),
       ]),
     });
   }

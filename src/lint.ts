@@ -17,7 +17,7 @@ import { matchSegment } from "./pattern.js";
 import { openConfig, type Repository } from "./repository.js";
 import { excludedBy } from "./ignore.js";
 import { guardedModules } from "./guardMarks.js";
-import { configViolation, copyAt, frozenViolations, loadBase, lockViolations, type Base } from "./locks.js";
+import { boundaryChanges, configChange, copyAt, fileChanges, loadBase, ruleChanges, type Base } from "./changes.js";
 import { answersTo, checksReleases, governedAt, judgedBy, judgedFiles, lastRelease, newFindings, releaseInvocations, type Finding } from "./releases.js";
 import { hashFiles, resolveRevision } from "./git.js";
 
@@ -28,7 +28,7 @@ export interface LintOptions {
   rule: string | undefined;
   guidance: boolean;
   jobs?: Jobs;
-  /** A git revision whose locks and frozen files the change is checked against. docs/LOCKS.MD. */
+  /** A git revision against which the change is checked for what needs approval. docs/APPROVAL.MD. */
   base?: string;
   /** The espalier is a layer of the one that runs it, so a scope of its rules is all of it. */
   layer?: boolean;
@@ -59,7 +59,7 @@ const rulesOf = (config: Config): string[] => [path.join(config.root, config.esp
 /**
  * Whether only the espalier is asked about, its configuration named among its
  * rules: how a base is checked, which has no files of its own to check.
- * docs/LOCKS.MD "A change to a base".
+ * docs/APPROVAL.MD "A change to a base".
  */
 function ofTheRules({ cwd, paths }: LintOptions, config: Config): boolean {
   const rules = path.join(config.root, config.espalierRoot);
@@ -116,13 +116,13 @@ async function reportConfigChange(config: Config, options: LintOptions, rulesAlo
   let anchor: Base | null = null;
   try {
     anchor = await loadBase(config.root, options.base!, rulesAlone);
-    const found = anchor === null ? null : await configViolation(anchor.side, config);
+    const found = anchor === null ? null : await configChange(anchor.side, config);
     if (found === null) return;
-    const { configFile, code, message, lockedBy } = found;
+    const { configFile, code, message, decidedBy } = found;
     const named = path.join(config.root, configFile);
     const inScope = options.paths.map((entry) => path.resolve(options.cwd, entry))
       .some((entry) => entry === named || named.startsWith(entry === path.sep ? entry : `${entry}${path.sep}`));
-    if (options.paths.length === 0 || inScope) reporter.issue(changed(configFile, code, message, { lockedBy, base: options.base }));
+    if (options.paths.length === 0 || inScope) reporter.issue(changed(configFile, code, message, { decidedBy, base: options.base }));
   } catch (cause) {
     // The run already fails for the reason the caller reports.
     if (!(cause instanceof OperationalError)) throw cause;
@@ -137,9 +137,8 @@ const finding = (target: string, code: string, message: string, metadata: Record
 });
 
 /**
- * A change to something locked or frozen, which a person may approve. A
- * computed import in a locked module is no change: approving it would not
- * last, since every run reports it.
+ * A change that needs a person's approval. A computed import in a rule that
+ * needs it is no change: approving it would not last, since every run reports it.
  */
 const changed = (target: string, code: string, message: string, metadata: Record<string, unknown>): Issue => ({
   ...finding(target, code, message, metadata), ...(code === "untraceable_import" ? {} : { approvable: true as const }),
@@ -283,9 +282,9 @@ async function collectWith(
     builtin(target, "guard_in_place", "this module carries a guard; run espalier unguard before the work is merged", { module }, "warning");
   }
 
-  // A change is judged against its base revision, opt-in: the espalier by
-  // the locks in force there, and the files by what was frozen there.
-  // docs/LOCKS.MD "Checking against a base revision".
+  // A change is judged against its base revision, opt-in, by what needed
+  // approval there: rules, files, and what the change takes away of either.
+  // docs/APPROVAL.MD "Checking against a base revision".
   if (anchor !== null) {
     const rulesAlone = ofTheRules(options, config);
     const base = options.base!;
@@ -296,19 +295,20 @@ async function collectWith(
       reported.add(key);
       record(changed(target, code, message, { ...metadata, base }));
     };
-    for (const violation of await lockViolations(anchor.side, { config, espalier })) {
-      const { code, message, lockedBy } = violation;
-      if ("configFile" in violation) once(violation.configFile, code, message, { lockedBy });
+    const changes = await ruleChanges(anchor.side, { config, espalier });
+    for (const change of [...changes, ...await boundaryChanges(anchor, repository, changes)]) {
+      const { code, message, decidedBy } = change;
+      if ("configFile" in change) once(change.configFile, code, message, { decidedBy });
       // A layer is named by its rules, and a helper they import is part of them wherever it lies.
-      else if ("file" in violation) once(violation.file, code, message, { via: violation.file, modules: violation.modules, lockedBy },
-        inScope(violation.file) || (rulesAlone && violation.modules.some((module) => inScope(`${config.espalierRoot}/${module}`))));
-      else once(`${config.espalierRoot}/${violation.module}`, code, message, { module: violation.module, lockedBy });
+      else if ("file" in change) once(change.file, code, message, { via: change.file, modules: change.modules, decidedBy },
+        inScope(change.file) || (rulesAlone && change.modules.some((module) => inScope(`${config.espalierRoot}/${module}`))));
+      else once(`${config.espalierRoot}/${change.module}`, code, message, { module: change.module, decidedBy });
     }
-    for (const { path: file, frozenBy, deleted, added } of frozenViolations(anchor, repository, config.root)) {
-      once(file, "frozen_file_changed", added
-        ? `this file joins what ${frozenBy} froze, and is new since ${base}; adding to it needs explicit authorization`
-        : `this file is frozen by ${frozenBy} and ${deleted ? "was removed" : "changed"} since ${base}; changing it needs explicit authorization`,
-      { frozenBy, deleted, added });
+    for (const { path: file, decidedBy, deleted, added } of fileChanges(anchor, repository)) {
+      once(file, "file_changed", added
+        ? `this file is new since ${base} and joins files that need approval by ${decidedBy}`
+        : `this file ${deleted ? "was removed" : "changed"} since ${base}, and it needs approval by ${decidedBy}`,
+      { decidedBy, deleted, added });
     }
   }
 

@@ -43,8 +43,8 @@ lose a name to may match it, or compilation fails with `invalid_instance`. A
 directory named by a back-reference cannot be declared an instance.
 
 `description` and `guidance` are what a declaration usually carries, and like
-every rule export they are optional: a declaration may exist only to
-[freeze](LOCKS.MD#frozen-files) one member. `lint` is optional too, and adds to the
+every rule export they are optional: a declaration may exist only to ask
+[approval](APPROVAL.MD#files) for one member. `lint` is optional too, and adds to the
 inherited check rather than replacing it. The contract's `template` creates the file
 unless the instance supplies its own.
 
@@ -64,7 +64,7 @@ inherited file required. It cannot make a required file optional or remove a
 check. It may declare files of its own for paths the contract is silent on, such
 as `packages/api/src/[file].ts` where the contract fixes only
 `packages/[package]/package.json`. Such a module is a new rule, so it needs
-approval in a [locked](LOCKS.MD#what-locked-means) place, belongs in a
+approval where [rules do](APPROVAL.MD#rules), belongs in a
 [layer](CONFIG.MD#building-on-a-base) where the contract is a base's, and may
 not take a name from one of the contract's.
 
@@ -235,7 +235,7 @@ without declaring it an instance: it is a
 contract's files occupy it, and an undeclared instance after. It needs no
 module. It may have a directory module without `instanceOf`, which states
 things about that one repository directory: `description` and `guidance`, and
-`protection` and `fold`. Such a module declares no
+`needsApproval` and `fold`. Such a module declares no
 membership. The directory is not required, so nothing reports one that does not
 exist, and under an abstract contract an occupied one is still undeclared.
 `optional` or `abstract` on it is `malformed_node_description`. To require the
@@ -297,7 +297,7 @@ The child at its real path is one of two things:
 | It is | When | Meaning |
 |---|---|---|
 | a declared instance of the child | its directory module exports `instanceOf` naming the child by its own segment, such as `"@[slot]"` | required, as any declared directory is, with the child's required files; `optional = true` lets it be absent. It may restate the child's files, and under `{name}(0..)` the contract's leaves at its level, by the rules of a declared instance |
-| on the way | it has no `instanceOf` | transparent: what it names is the directories beneath it, and its directory module may carry `description`, `guidance`, `protection` and `fold` about that one directory |
+| on the way | it has no `instanceOf` | transparent: what it names is the directories beneath it, and its directory module may carry `description`, `guidance`, `needsApproval` and `fold` about that one directory |
 
 Each of these is `invalid_instance`:
 
@@ -393,9 +393,9 @@ declare it with `export const instanceOf = "[segment](0..)";` in `espalier/app/E
 `espalier create` refuses the parent, and a file the contract owns in it, as
 `invalid_create_target`, naming the same.
 
-The parent's `protection` covers the files the contract owns there and its own
-alike, as that of any directory does; see
-[LOCKS.MD](LOCKS.MD#beneath-a-recursive-directory).
+The `files` of the parent's `needsApproval` covers the files the contract owns there and
+its own alike, as that of any directory does; see
+[APPROVAL.MD](APPROVAL.MD#beneath-a-recursive-directory).
 
 In generated guidance the parent's document opens by naming it a declared
 instance of the contract at depth zero, the map above it shows the parent as
@@ -462,10 +462,10 @@ by the rule's `lint` and the grouping's `lint` as before. What it adds:
 - Requiredness. A declared group must have at least one file in every
   directory the rule reaches, or `lint` reports `missing_required_group` on
   that directory. `optional = true` relaxes that.
-- `protection = "frozen"`, which keeps a finished group as it is, such as a
-  released migration set: its files do not change, and none joins or leaves.
-  Declared groups that could share a file must agree. See
-  [LOCKS.MD](LOCKS.MD#frozen-files).
+- `needsApproval = { files: true }`, which keeps a finished group as it is, such as a
+  released migration set: its files do not change without approval, and none joins or
+  leaves. Declared groups that could share a file must agree. See
+  [APPROVAL.MD](APPROVAL.MD#files).
 
 `template` and `referenceImplementation` describe one file and stay on the
 rule. A capture from a directory segment cannot be written in, since a
@@ -531,20 +531,20 @@ export const description = "the checkout";
 ```js
 // espalier/features/checkout/steps/0001_[t=a+].sql.mjs
 export const instanceOf = "[num=0000]_[t=a+].sql.mjs";
-export const protection = "frozen";
+export const needsApproval = { files: true };
 export const guidance = "Checkout's first step has run in production.";
 ```
 
-Checkout's step `0001` is frozen; `orders`' step `0001` may still change. The declaration does everything one beside the rule does, for the
-instance's files only: it is required in that one directory, and generated
-guidance states it in the instance's own document. The directory must be a
-named instance, not a pattern.
+The files of checkout's step `0001` need approval; `orders`' step `0001` may still
+change. The declaration does everything one beside the rule does, for the instance's
+files only: it is required in that one directory, and generated guidance states it in
+the instance's own document. The directory must be a named instance, not a pattern.
 
 The contract and an instance may both declare one group, such as a step
 `0009` every feature reserves. The instance's declaration adds to the
 contract's, as a declared file adds to its contract: both checks run, each
 guidance is stated in its own document, and the group is required once when
-either requires it. The instance's decides `protection` for its files, since a
+either requires it. The instance's decides whether its files need approval, since a
 contract's declaration stands beneath a pattern and speaks for no one group's, and
 `explain` names it as the file's declared group.
 

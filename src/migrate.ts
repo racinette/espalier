@@ -26,9 +26,9 @@ import { fail, OperationalError } from "./errors.js";
 import { collectCandidates } from "./files.js";
 import { compileIgnore, ignores } from "./ignore.js";
 import { tagPattern } from "./git.js";
-import { olderEspaliers, PROTECTION_RELEASE } from "./installed.js";
+import { olderEspaliers, APPROVAL_RELEASE } from "./installed.js";
 import { eachChild } from "./nested.js";
-import { planProtection, quoteOf, type Change } from "./migrateProtection.js";
+import { planApproval, quoteOf, type Change } from "./migrateApproval.js";
 import type { Reporter } from "./output.js";
 import { missingIgnoreFiles, readIgnoreFile } from "./repository.js";
 import { BASE_RULES, guideHasMap, guidePath, guidePredatesMap, shippedGuide } from "./rulesMap.js";
@@ -121,17 +121,16 @@ function legacyGuidanceMode(values: Record<string, unknown>): "evolving" | "fixe
 }
 
 /**
- * A fixed guidance mode is a lock on the whole espalier: `protection = "locked"`
- * on its root directory module, created when there is none. docs/LOCKS.MD.
+ * A fixed guidance mode asks approval for every rule: `needsApproval = { rules:
+ * true }` on the root directory module, created when there is none. docs/APPROVAL.MD.
  */
 function lockRoot(root: string, espalierRoot: string, changes: Change[], others: readonly string[]): void {
   const destination = path.join(root, espalierRoot, "ESPALIER.mjs");
   const planned = changes.find((change) => change.path === destination);
-  const declares = (source: string): boolean => /\bexport\s+const\s+protection\b/.test(sourceCode(source));
+  const declares = (source: string): boolean => /\bexport\s+const\s+needsApproval\b/.test(sourceCode(source));
   // Set apart from what the module already says, by one blank line.
   const appended = (source: string): string => {
-    const quote = quoteOf([source], quoteOf(others));
-    return `${source}${source === "" || source.endsWith("\n\n") ? "" : source.endsWith("\n") ? "\n" : "\n\n"}export const protection = ${quote}locked${quote};\n`;
+    return `${source}${source === "" || source.endsWith("\n\n") ? "" : source.endsWith("\n") ? "\n" : "\n\n"}export const needsApproval = { rules: true };\n`;
   };
   if (planned !== undefined) {
     if (!declares(planned.contents)) planned.contents = appended(planned.contents);
@@ -311,12 +310,12 @@ async function planOne(options: MigrateOptions, into: Reporter): Promise<{ root:
   const guide = guideAt !== null && existsSync(path.join(root, guideAt)) ? readFileSync(path.join(root, guideAt), "utf8") : null;
   const within = path.relative(options.from ?? root, root).split(path.sep).join("/");
   const warn = (message: string): void => reporter.warning(within === "" ? message : `${within}/${message}`);
-  await planProtection({
+  await planApproval({
     root, espalierRoot, skip, configPath, configText: wanted, changes, warn, unreviewed, dryRun: options.dryRun,
     predates: dated || guidePredatesMap(guide), mapped: guideHasMap(guide), unbuilt: isUnbuiltBase(configPath, root),
   });
   if ((values["lint"] as Record<string, unknown> | undefined)?.["bases"] !== undefined) {
-    warn(`${path.relative(root, configPath).split(path.sep).join("/")}: decide: \`lint.bases\` is left as it is, and lint and build stop while it is there. Locks and frozen files answer to the revision --base names alone now. If its module compared with a release too, that is \`lint.released\`, which a rule's \`beforeRelease\` compares with; write this in its place, or else delete the key:\n  lint:\n    released: ${tagPattern(root) ?? "<tag pattern or branch>"}`);
+    warn(`${path.relative(root, configPath).split(path.sep).join("/")}: decide: \`lint.bases\` is left as it is, and lint and build stop while it is there. What needs approval answers to the revision --base names alone now. If its module compared with a release too, that is \`lint.released\`, which a rule's \`beforeRelease\` compares with; write this in its place, or else delete the key:\n  lint:\n    released: ${tagPattern(root) ?? "<tag pattern or branch>"}`);
   }
   reviewGuidanceMode(path.join(root, espalierRoot), espalierRoot, skip, reporter);
   for (const change of changes) {
@@ -489,8 +488,8 @@ export async function migrate(options: MigrateOptions, reporter: Reporter): Prom
   const failed = await collect(options, reporter);
   if (failed !== 0) return failed;
   // An older release skips an export it does not know, so it would pass every
-  // change to what the migrated rules protect. It says nothing, so this does.
-  const release = `Releases before ${PROTECTION_RELEASE} skip \`protection\` and report nothing when a locked rule or a frozen file changes. Install ${PROTECTION_RELEASE} or later in every place named here, all at once`;
+  // change to what the migrated rules ask approval for. It says nothing, so this does.
+  const release = `Releases before ${APPROVAL_RELEASE} skip \`needsApproval\` and report nothing when a rule or file it covers changes. Install ${APPROVAL_RELEASE} or later in every place named here, all at once`;
   if (older.length > 0 && !options.dryRun) {
     fail("older_espalier", `an older espalier would check what this run converts, so nothing was written:\n  ${older.join("\n  ")}\n${release}, then run espalier migrate again`, { found: older });
   }
@@ -643,7 +642,7 @@ function reviewGuidanceMode(directory: string, source: string, skip: string[], r
     let program: unknown;
     // A module that does not parse is lint's to report, not migration's.
     try { program = parse(readFileSync(path.join(directory, entry), "utf8"), { ecmaVersion: "latest", sourceType: "module" }); } catch { continue; }
-    if (reads(program)) reporter.warning(`${source}/${entry}: reads \`build.guidanceMode\`, which no longer exists; read the context's \`protection\` instead`);
+    if (reads(program)) reporter.warning(`${source}/${entry}: reads \`build.guidanceMode\`, which no longer exists; read the context's \`needsApproval.rules\` instead`);
   }
 }
 

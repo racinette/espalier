@@ -19,7 +19,7 @@ export const PAGES: HelpPage[] = [
   { name: "types", file: "docs/TYPES.MD", summary: "what a rule module exports and receives" },
   { name: "matching", file: "docs/MATCHING.MD", summary: "how a path claims a file" },
   { name: "instances", file: "docs/INSTANCES.MD", summary: "declaring a path as an instance of a shared contract" },
-  { name: "locks", file: "docs/LOCKS.MD", summary: "protected rules and files, and checking a change against a base revision" },
+  { name: "approval", file: "docs/APPROVAL.MD", summary: "rules and files that need a person's approval, and checking a change against a base revision" },
   { name: "releases", file: "docs/RELEASES.MD", summary: "what a change may not do to what was released: `beforeRelease` and `lint.released`" },
   { name: "api", file: "docs/API.MD", summary: "using espalier as a library" },
   { name: "config", file: "docs/CONFIG.MD", summary: "the configuration file and the ignore list" },

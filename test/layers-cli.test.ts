@@ -45,7 +45,7 @@ function setupFramework(appDir: string): void {
       exports: { "./espalier": "./espalier.config.yaml" },
     }),
     "node_modules/@scope/fw/espalier.config.yaml": "root: espalier\nignoreFiles:\n  - .gitignore\nskip: []\n",
-    "node_modules/@scope/fw/espalier/ESPALIER.mjs": `export const protection = "locked";\nexport const guidance = "Framework root guidance.";\n`,
+    "node_modules/@scope/fw/espalier/ESPALIER.mjs": `export const needsApproval = { rules: true };\nexport const guidance = "Framework root guidance.";\n`,
     "node_modules/@scope/fw/espalier/src/app/ESPALIER.mjs": `export const description = "app shell";\nexport const guidance = "Framework app guidance.";\n`,
     "node_modules/@scope/fw/espalier/src/app/main.ts.mjs": [
       `import { createTemplate } from ${JSON.stringify(apiUrl)};`,
@@ -53,9 +53,9 @@ function setupFramework(appDir: string): void {
       `export const guidance = "Base main rule.";`,
       `export const template = createTemplate(() => "// from base\\n");`,
     ].join("\n") + "\n",
-    "node_modules/@scope/fw/espalier/src/app/frozen.ts.mjs": `export const protection = "frozen";\nexport const optional = true;\nexport const description = "frozen base file";\n`,
-    "node_modules/@scope/fw/espalier/src/features/ESPALIER.mjs": `export const protection = "open";\nexport const description = "features";\n`,
-    "node_modules/@scope/fw/espalier/src/features/[feature]/ESPALIER.mjs": `export const protection = "locked";\nexport const abstract = true;\nexport const description = "a feature";\n`,
+    "node_modules/@scope/fw/espalier/src/app/held.ts.mjs": `export const needsApproval = { rules: true, files: true };\nexport const optional = true;\nexport const description = "held base file";\n`,
+    "node_modules/@scope/fw/espalier/src/features/ESPALIER.mjs": `export const needsApproval = { rules: false };\nexport const description = "features";\n`,
+    "node_modules/@scope/fw/espalier/src/features/[feature]/ESPALIER.mjs": `export const needsApproval = { rules: true };\nexport const abstract = true;\nexport const description = "a feature";\n`,
     "node_modules/@scope/fw/espalier/src/features/[feature]/index.ts.mjs": [
       `import { createTemplate } from ${JSON.stringify(apiUrl)};`,
       `export const description = "feature entry";`,
@@ -65,19 +65,19 @@ function setupFramework(appDir: string): void {
   });
 }
 
-test("a module that only protects is not named as the place of guidance", () => {
+test("a module that only asks approval is not named as the place of guidance", () => {
   for (const extended of [true, false]) withTemp((dir) => {
     setupFramework(dir);
-    writeFiles(dir, { "espalier.config.yaml": extended ? `extends: "@scope/fw/espalier"\n` : "ignoreFiles: [.gitignore]\nskip: []\n", "espalier/ESPALIER.mjs": `export const protection = "locked";\n` });
+    writeFiles(dir, { "espalier.config.yaml": extended ? `extends: "@scope/fw/espalier"\n` : "ignoreFiles: [.gitignore]\nskip: []\n", "espalier/ESPALIER.mjs": `export const needsApproval = { rules: true };\n` });
     const built = run(dir, ["build"]);
     assert.equal(built.status, 0, built.stdout + built.stderr);
     const document = readFileSync(path.join(dir, "AGENTS.MD"), "utf8");
     assert.match(document, extended ? /Guidance comes from read-only base architecture `@scope\/fw\/espalier`\. \|/
-      : /Add persistent guidance to this document in \[`ESPALIER\.mjs`\]\(espalier\/ESPALIER\.mjs\); it is locked, so that needs approval\./);
+      : /Add persistent guidance to this document in \[`ESPALIER\.mjs`\]\(espalier\/ESPALIER\.mjs\), which needs a person's approval\./);
     assert.doesNotMatch(document, /to change this/);
-    writeFiles(dir, { "espalier/ESPALIER.mjs": `export const protection = "locked";\nexport const guidance = "Ours.";\n` });
+    writeFiles(dir, { "espalier/ESPALIER.mjs": `export const needsApproval = { rules: true };\nexport const guidance = "Ours.";\n` });
     assert.equal(run(dir, ["build"]).status, 0);
-    assert.match(readFileSync(path.join(dir, "AGENTS.MD"), "utf8"), /odify \[`ESPALIER\.mjs`\]\(espalier\/ESPALIER\.mjs\) to change this \w+'s persistent guidance; it is locked, so that needs approval\./);
+    assert.match(readFileSync(path.join(dir, "AGENTS.MD"), "utf8"), /odify \[`ESPALIER\.mjs`\]\(espalier\/ESPALIER\.mjs\) to change this \w+'s persistent guidance, which needs a person's approval\./);
   });
 });
 
@@ -181,26 +181,26 @@ test("espalier create uses base and overridden templates and points undeclared h
   });
 });
 
-test("espalier guard writes into the project alone, a base's own freeze stops nothing, and unguard cleans up", () => {
+test("espalier guard writes into the project alone, a base's own setting stops nothing, and unguard cleans up", () => {
   withTemp((dir) => {
     setupFramework(dir);
     writeFiles(dir, {
       "espalier.config.yaml": `name: my-app\nextends: "@scope/fw/espalier"\n`,
       "espalier/src/features/Billing/ESPALIER.mjs": `export const instanceOf = "../[feature]";\n`,
       "src/app/main.ts": "",
-      "src/app/frozen.ts": "",
+      "src/app/held.ts": "",
       "src/features/Billing/index.ts": "",
     });
 
     const baseRootBefore = readFileSync(path.join(dir, "node_modules/@scope/fw/espalier/ESPALIER.mjs"), "utf8");
 
-    // The base freezes its own frozen.ts, which is nothing to the project's.
-    const guarded = run(dir, ["guard", "--close", ".", "--open", "src/features/Billing/", "--open", "src/app/frozen.ts", "--no-build"]);
+    // The base asks approval for its own held.ts, which is nothing to the project's.
+    const guarded = run(dir, ["guard", "--close", ".", "--open", "src/features/Billing/", "--open", "src/app/held.ts", "--no-build"]);
     assert.equal(guarded.status, 0, guarded.stdout + guarded.stderr);
     assert.equal(readFileSync(path.join(dir, "node_modules/@scope/fw/espalier/ESPALIER.mjs"), "utf8"), baseRootBefore);
     assert.equal(existsSync(path.join(dir, "espalier/ESPALIER.mjs")), true);
 
-    assert.equal(existsSync(path.join(dir, "espalier/src/app/frozen.ts.mjs")), true);
+    assert.equal(existsSync(path.join(dir, "espalier/src/app/held.ts.mjs")), true);
 
     // Unguard cleanly removes local guard overlay and restores Billing
     const unguarded = run(dir, ["unguard", "--no-build"]);

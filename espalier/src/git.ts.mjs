@@ -8,5 +8,5 @@ in common, are answers, and null. Every other git failure becomes \`base_unreada
 silent empty answer, because a check that quietly read nothing would pass.
 Working-tree content is hashed by git itself, with the repository's filters,
 so a line-ending conversion is never reported as an edit.
-\`docs/LOCKS.MD\` "Checking against a base revision" and \`docs/RELEASES.MD\` are
+\`docs/APPROVAL.MD\` "Checking against a base revision" and \`docs/RELEASES.MD\` are
 the specification.`;

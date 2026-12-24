@@ -11,7 +11,7 @@ G19 stripe instance guidance.
     clients/stripe/
     └─ client.ts  the Stripe client
 
-Before changing a rule, ask `espalier explain <path>` whether it is locked.
+Before changing a rule, ask `espalier explain <path>` whether it needs approval.
 
 ## `client.ts` — the Stripe client
 

@@ -16,9 +16,9 @@ it on a current repository changes nothing.
 
 Migration preserves an explicit `lint.jobs` setting and validates it before
 writing that project's migration files. It removes `build.guidanceMode`: a
-`fixed` mode becomes `export const protection = "locked";` on the espalier root's
-`ESPALIER.mjs`, created when there is none, and `evolving`, the unlocked
-default, needs nothing. See [LOCKS.MD](../../LOCKS.MD). Computed guidance that
+`fixed` mode becomes `export const needsApproval = { rules: true };` on the espalier root's
+`ESPALIER.mjs`, created when there is none, and `evolving`, the
+default, needs nothing. See [APPROVAL.MD](../../APPROVAL.MD). Computed guidance that
 read `config.build.guidanceMode` now reads nothing, without an error, so
 migration names each rule module whose code reads it in a warning. It parses
 the module without running it: a read inside a template literal counts, and
@@ -36,12 +36,12 @@ espalier migrate [--dry-run]
 ```
 
 A successful `--dry-run` simulates the normal file records and summary, including
-`written` and `skipped`, and adds one notice:
-“Dry run: no migration files will be changed.”
-A dry run also previews a project whose [base is not migrated
-yet](#protection). Human output places the notice after the summary; JSONL emits it as a `warning`
-record. The notice appears once per invocation, including when child espaliers
-are visited or no changes are needed. It follows `--out` like the other output.
+`written` and `skipped`, and adds one notice: “Dry run: no migration files will be
+changed.” A dry run also previews a project whose
+[base is not migrated yet](#needsapproval). Human output places the notice after the
+summary; JSONL emits it as a `warning` record. The notice appears once per invocation,
+including when child espaliers are visited or no changes are needed. It follows `--out`
+like the other output.
 
 ## What it rewrites
 
@@ -132,32 +132,32 @@ folding unchanged. Unsupported computed folding declarations require a manual
 update. `--dry-run` reports writes and removals without changing the files.
 Run `build` afterwards to update generated output.
 
-### `protection`
+### `needsApproval`
 
-`locked`, `frozen` and `sealed` became [`protection`](../../LOCKS.MD), and on a pattern a
-[`beforeRelease`](../../RELEASES.MD). A name beside a pattern that admits it now follows
-that pattern unless it says it is an exception.
+`locked`, `frozen` and `sealed` became [`needsApproval`](../../APPROVAL.MD), and on a
+pattern a [`beforeRelease`](../../RELEASES.MD). A name beside a pattern that admits it
+now follows that pattern unless it says it is an exception.
 
 | Module says | Becomes |
 |---|---|
-| `locked = true` | `protection = "locked"`, or `"frozen"` where a freeze covers it |
-| `locked = false` | `protection = "open"` |
-| `frozen = true` on a file, a directory or a declared group, with or without `sealed` or `locked` | `protection = "frozen"` |
-| `frozen = true` on a file pattern | a `beforeRelease` that reports every change but an added file, with `protection` beside it where `locked` is there |
+| `locked = true`, `locked = false` | `rules: true`, `rules: false` |
+| `frozen = true` on a file, a directory or a declared group, with or without `sealed` | `files: true` |
+| `frozen = false`, on or beneath one of those | `files: false` |
+| more than one of these | one `needsApproval` with both keys |
+| `frozen = true` on a file pattern | a `beforeRelease` that reports every change but an added file, with `rules` beside it where `locked` is there |
 | `sealed = true` on a file pattern | one that reports an added or a deleted file; with `frozen`, every change |
 | either on a pattern directory | the same function in a constraint of its own, `[...path]/released.mjs` in that directory, where a file may join a directory that is not released yet |
-| `frozen = false` on a member of a frozen pattern | nothing: the pattern's `beforeRelease` checks every member |
-| `frozen = false` | `"locked"` where a lock covers the module, otherwise `"open"` |
+| `frozen = false` on a member of a frozen pattern, or on a pattern in a frozen directory | nothing: the first is checked by the pattern's `beforeRelease`, and a pattern says nothing of files |
 | nothing, at a static name beside a pattern that admits it | the same, with `instanceOf = null`; a directory held only by its rules gets an `ESPALIER.mjs` that says so |
 
-Which names those are, and what a lock or a freeze covers, are questions about
-the whole espalier, so this part compiles it as it was written, which imports
-its modules. A project with none of these exports, no pattern beside a name
-and no base imports nothing. It compiles a temporary copy, so a dry run asks
-the same, and compiles the result as well: a warning says when that fails.
-Where the espalier cannot be read as it was written, such as one that imports a
-package that is not installed, `migrate` stops with `espalier_unreadable` and
-writes nothing.
+The rule of a frozen file was free to change unless a lock covered it, and so it is
+after this. Which names follow a pattern, and what a freeze on one covered, are
+questions about the whole espalier, so this part compiles it as it was written, which
+imports its modules. A project with none of these exports, no pattern beside a name and
+no base imports nothing. It compiles a temporary copy, so a dry run asks the same, and
+compiles the result as well: a warning says when that fails. Where the espalier cannot
+be read as it was written, such as one that imports a package that is not installed,
+`migrate` stops with `espalier_unreadable` and writes nothing.
 
 An export is rewritten where it stands, so its comments stay. A name the
 module uses elsewhere is kept as a constant, and a computed value is written as
@@ -173,11 +173,11 @@ looser, and last what a person has to do or decide. One thing said of four
 modules or more is one warning with a list. A warning says what to do when:
 
 - a frozen directory or declared group was not sealed. Files could join it, and
-  `"frozen"` admits none;
-- `locked = false` stood under a freeze, which now fixes the rule too. The
-  export is removed;
+  `files: true` asks approval for one that joins;
 - `frozen = false` stood on a member of a frozen pattern. The pattern's
   `beforeRelease` checks every member, so the export is removed;
+- `frozen = false` stood on a pattern in a frozen directory. A pattern says nothing of
+  files, so the export is removed and they follow the directory;
 - files were frozen or sealed by a pattern. They are compared with the last release
   now, and not with the revision `--base` names, so a file may change until it is
   released, and a change to a released one can be approved;
@@ -185,7 +185,7 @@ modules or more is one warning with a list. A warning says what to do when:
   extends a base and so adds no constraint, or the file exists. The old export is left
   until a person writes one;
 - a freeze stood on one file or group beneath a pattern directory, which exists once
-  for each member, so there is no one thing to freeze;
+  for each member, so there is no one thing to hold;
 - `sealed` stands without `frozen` on one directory or declared group, or in a
   grouping. On one thing it let no file join and let the files change, which nothing
   says now. A grouping needs a `beforeRelease` that compares its two sides. Either is
@@ -207,20 +207,22 @@ and in a project that extends a base:
 - rules of its own have no place in the base's [shape](../../CONFIG.MD#building-on-a-base),
   so lint and build refuse them. The warning lists them and says how to write the
   [layer](../../CONFIG.MD#a-layer-beside-a-project) that takes them;
-- a base's lock alone asked approval for the project's notes on the base's rules. A lock covers
-  the repository it is written in, so the project's own `espalier/ESPALIER.mjs` says
-  `protection = "locked"` to keep asking. The line is reported and not written, since
-  it is the project's decision, and the warning is the last one. Places that stood open
-  are named with it: `"open"` there keeps the rules and notes in them free to change,
-  and can be left out, since adding a member is free either way. So are the rules that
-  the base locked inside an open place, such as `[feature]/` in an open `features/`:
-  each needs `"locked"` of its own there;
-- a base froze files that are in the project. A freeze is the repository's own too, so
-  each place is named, with the module that says `"frozen"` to keep holding it;
-- a thaw of the project's opened something in a base. Nothing of the project's own is
-  closed there, so `"open"` does nothing.
+- a base's lock alone asked approval for the project's notes on the base's rules. A
+  setting covers the repository it is written in, so the project's own
+  `espalier/ESPALIER.mjs` says `needsApproval = { rules: true }` to keep asking. The
+  line is reported and not written, since it is the project's decision, and the warning
+  is the last one. Places that stood open are named with it: `{ rules: false }` there
+  keeps the rules and notes in them free to change, and can be left out, since adding a
+  member is free either way. So are the rules that the base locked inside an open place,
+  such as `[feature]/` in an open `features/`: each needs `{ rules: true }` of its own
+  there;
+- a base froze files that are in the project. That is the repository's own to say too, so
+  each place is named, with the module that says `needsApproval = { files: true }` to
+  keep holding it;
+- the project opened something that its base had closed. Nothing of the project's own
+  asks for approval there, so the `false` does nothing.
 
-The lock and the freezes a base gave are mentioned until a build writes the rules map.
+What a base asked for is mentioned until a build writes the rules map.
 A base whose ignore file only its projects have is told none of what concerns a
 project. One more warning is about code:
 
@@ -243,8 +245,8 @@ A second run changes nothing.
 
 #### An older espalier
 
-An espalier before 0.18.0 skips `protection` as an export it does not know, so it
-reports nothing when a locked rule or a frozen file changes. `migrate` refuses
+An espalier before 0.18.0 skips `needsApproval` as an export it does not know, so it
+reports nothing when a rule or a file that needs approval changes. `migrate` refuses
 with `older_espalier`, and writes nothing in any project, when for this project
 or a child:
 
@@ -263,10 +265,10 @@ shows it before it writes `instanceOf = null`:
 
 | It finds | A name beside a pattern that says nothing |
 |---|---|
-| the old exports and no `protection`; or neither, and a shipped guide without a [rules map](../../LOCKS.MD#the-rules-map), or a configuration key that this command removes | was a rule of its own, and now says so |
-| old exports, or such a guide, beside `protection` | is listed in a warning, one line each, with what to write if it is an exception and if it is a member |
+| the old exports and no `needsApproval`; or neither, and a shipped guide without a [rules map](../../APPROVAL.MD#the-rules-map), or a configuration key that this command removes | was a rule of its own, and now says so |
+| old exports, or such a guide, beside `needsApproval` | is listed in a warning, one line each, with what to write if it is an exception and if it is a member |
 | none of these | is listed in the same way |
-| `protection` or `instanceOf = null`, and nothing old | follows its pattern, and one line counts and names them |
+| `needsApproval` or `instanceOf = null`, and nothing old | follows its pattern, and one line counts and names them |
 
 So a name is never read differently without a word. A module that says
 `instanceOf`, whichever it is, is not listed again.
@@ -296,7 +298,7 @@ anything is written. When one cannot be migrated, each problem is reported, no
 file of any project changes, and the command exits `2`. A write that fails puts
 back what the run wrote.
 
-**Root `espalier/AGENTS.MD`.** When `skip` would skip `AGENTS.MD` — the shipped list, or a list that already names it — and the espalier root holds a guide that still starts with the shipped sentinel, `migrate` replaces it with this release's. An absent one is left to the first `build`, so the rules of a published base gain no file they did not have. It keeps the [rules map](../../LOCKS.MD#the-rules-map) that is in it, or writes a line saying that `espalier build` writes one. A base that names an [ignore file only its projects have](../../LOCKS.MD#a-change-to-a-base) is never built, and its guide says that instead. A customized copy (sentinel removed) is left alone. Nested `AGENTS.MD` files are the project's; migrate never creates or overwrites those. `skip: []` is an explicit decline, and no authoring file is written. See [AUTHORING.MD](../../AUTHORING.MD).
+**Root `espalier/AGENTS.MD`.** When `skip` would skip `AGENTS.MD` — the shipped list, or a list that already names it — and the espalier root holds a guide that still starts with the shipped sentinel, `migrate` replaces it with this release's. An absent one is left to the first `build`, so the rules of a published base gain no file they did not have. It keeps the [rules map](../../APPROVAL.MD#the-rules-map) that is in it, or writes a line saying that `espalier build` writes one. A base that names an [ignore file only its projects have](../../APPROVAL.MD#a-change-to-a-base) is never built, and its guide says that instead. A customized copy (sentinel removed) is left alone. Nested `AGENTS.MD` files are the project's; migrate never creates or overwrites those. `skip: []` is an explicit decline, and no authoring file is written. See [AUTHORING.MD](../../AUTHORING.MD).
 
 Nothing else is inserted. Optional keys with defaults — `root`, `build.filename` — stay omitted if they were omitted. Dumping those defaults into every file would fight the rule that they are optional.
 
@@ -304,9 +306,9 @@ A config that is already current is reported `skipped` and not written. The auth
 
 ## What it will not do
 
-**It will not check or build the project.** It compiles the espalier, from a temporary copy, only to answer the questions of [`protection`](#protection), and imports the rule modules to do so. It reads none of the files they govern, runs no check and generates no document; `lint` and `build` do that afterwards.
+**It will not check or build the project.** It compiles the espalier, from a temporary copy, only to answer the questions of [`needsApproval`](#needsapproval), and imports the rule modules to do so. It reads none of the files they govern, runs no check and generates no document; `lint` and `build` do that afterwards.
 
-**Rule changes are limited to those above:** the `rule` to `guidance` rename, the literal cardinality conversion, `locked = true` for a fixed guidance mode, the `A` and `X` mask renames, the `literalName` and apostrophe renames, and the `instanceOf` paths that name a renamed module. A new CLI version may change how rule
+**Rule changes are limited to those above:** the `rule` to `guidance` rename, the literal cardinality conversion, `needsApproval` for a fixed guidance mode, the `A` and `X` mask renames, the `literalName` and apostrophe renames, and the `instanceOf` paths that name a renamed module. A new CLI version may change how rule
 filenames or selectors are interpreted, and the config alone cannot reveal the
 author's intended match set. Review the rules against [MATCHING.MD](../../MATCHING.MD)
 and [TYPES.MD](../../TYPES.MD) before relying on the new version. `--dry-run`

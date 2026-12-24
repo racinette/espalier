@@ -1,1 +1,1 @@
-export const protection = "frozen";
+export const needsApproval = { files: true };

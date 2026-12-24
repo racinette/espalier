@@ -11,7 +11,7 @@ Preserve this authored project policy.
        │
        └─ main.ts  source
 
-Before changing a rule, ask `espalier explain <path>` whether it is locked.
+Before changing a rule, ask `espalier explain <path>` whether it needs approval.
 
 ## Governed elsewhere
 
@@ -34,7 +34,7 @@ These paths are part of the repository but serve specific purposes outside the p
 | Paths | Purpose |
 | --- | --- |
 | `.espalierignore`<br>`espalier`<br>`espalier.config.yaml` | Sources used to generate and check this repository guidance. |
-| `PROJECT.MD` | Generated repository guidance; edits here will be overwritten. Modify [`ESPALIER.mjs`](espalier/ESPALIER.mjs) to change this document's persistent guidance; it is locked, so that needs approval. |
+| `PROJECT.MD` | Generated repository guidance; edits here will be overwritten. Modify [`ESPALIER.mjs`](espalier/ESPALIER.mjs) to change this document's persistent guidance, which needs a person's approval. |
 
 Every path in this directory must fit the project layout or a documented
 repository-specific purpose.
@@ -113,18 +113,18 @@ A new node can also bypass existing restrictions; check which rules will
 apply. When the work conflicts with the intended architecture, report the
 design gap instead of hiding it in a catch-all or relaxing the rules.
 
-Some rules here are finished: `espalier explain <path>` says which.
+Some rules here need a person's approval to change: `espalier explain <path>` says which.
 
 Work the rules already admit needs nothing more: editing, creating and deleting
 files, and adding a member of a pattern with its first note.
 
-Changing or removing a locked rule, its guidance and its `protection`
-included, needs explicit approval that names the change, however obvious it is.
+Changing or removing such a rule, its guidance and its `needsApproval`
+included, needs approval that names the change, however obvious it is.
 So does adding a pattern, a constraint, an exception (`instanceOf = null`) or a
-name no pattern admits where the rules are locked. Report the path and the role
+name no pattern admits where the rules need approval. Report the path and the role
 the work needs, pause that part, and continue with the rest. Do not place the
-work in a catch-all or widen an open pattern to avoid asking.
-`espalier help locks` has the details.
+work in a catch-all or widen a pattern that is free to change to avoid asking.
+`espalier help approval` has the details.
 
 Use `espalier build --force` only to restore a generated file whose provenance
 marker was removed; it authorizes overwriting an unmarked document at a

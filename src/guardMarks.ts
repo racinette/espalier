@@ -12,13 +12,13 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { parse, type Comment } from "acorn";
 import { fail } from "./errors.js";
-import type { Protection } from "./protection.js";
+import { APPROVAL_KEYS, approvalSource, type ApprovalStatement } from "./approval.js";
 
-/** The one export a guard sets. docs/LOCKS.MD. */
-export type Guarded = "protection";
+/** The one export a guard sets. docs/APPROVAL.MD. */
+export type Guarded = "needsApproval";
 
-/** What a guard sets it to: a value, or null to take a looser one away. */
-export type Setting = Protection | null;
+/** What a guard sets it to: a statement, or null to take it away. */
+export type Setting = ApprovalStatement | null;
 
 const COMMENTED = "// espalier guard: ";
 const BEGIN = "// espalier guard begin";
@@ -97,22 +97,26 @@ interface Rewrite {
   aliased: boolean;
 }
 
-function literalValue(declarator: Record<string, unknown>): unknown {
-  const init = declarator["init"] as { type: string; value?: unknown } | null;
-  return init !== null && init.type === "Literal" ? init.value : undefined;
+/** Whether a declarator writes a statement out, so there is nothing to set. */
+function says(declarator: Record<string, unknown>, statement: ApprovalStatement): boolean {
+  interface Property { type: string; computed?: boolean; key: { type: string; name?: string; value?: unknown }; value: { type: string; value?: unknown } }
+  const init = declarator["init"] as { type: string; properties?: Property[] } | null;
+  if (init?.type !== "ObjectExpression" || init.properties!.some(({ type, computed, value }) => type !== "Property" || computed === true || value.type !== "Literal")) return false;
+  const written = new Map(init.properties!.map(({ key, value }) => [exportedName(key), value.value]));
+  return written.size === Object.keys(statement).length && APPROVAL_KEYS.every((key) => written.get(key) === statement[key]);
 }
 
 /** How the guard declares a name it set. */
-function declare(name: Guarded, value: Protection, aliased: boolean): string {
-  if (!aliased) return `export const ${name} = ${JSON.stringify(value)};`;
+function declare(name: Guarded, value: ApprovalStatement, aliased: boolean): string {
+  if (!aliased) return `export const ${name} = ${approvalSource(value)};`;
   const local = `espalierGuard${name[0]!.toUpperCase()}${name.slice(1)}`;
-  return `const ${local} = ${JSON.stringify(value)}; export { ${local} as ${name} };`;
+  return `const ${local} = ${approvalSource(value)}; export { ${local} as ${name} };`;
 }
 
 /**
  * Sets each named export of a module's source, marking every change so that
- * `restoreSource` gives the source back. A setting equal to a literal the
- * module already exports is left alone. `modulePath` names the module in a
+ * `restoreSource` gives the source back. A statement the module already
+ * writes out is left alone. `modulePath` names the module in a
  * refusal.
  */
 export function markExports(source: string, settings: Partial<Record<Guarded, Setting>>, modulePath: string): string {
@@ -138,7 +142,7 @@ export function markExports(source: string, settings: Partial<Record<Guarded, Se
           }
           const name = bound[0] as Guarded | undefined;
           const setting = name === undefined ? undefined : wanted.get(name);
-          if (name !== undefined && declarators.length === 1 && declaration["kind"] === "const" && setting !== null && literalValue(declarator) === setting) {
+          if (name !== undefined && declarators.length === 1 && declaration["kind"] === "const" && setting != null && says(declarator, setting)) {
             handled.add(name);
             continue;
           }
@@ -183,7 +187,7 @@ export function markExports(source: string, settings: Partial<Record<Guarded, Se
   // A name nothing exports, or only an `export *` does, is declared anew; a
   // module's own export takes precedence over a star export.
   const added = [...wanted].filter(([name, setting]) => !handled.has(name) && setting !== null)
-    .map(([name, setting]) => declare(name, setting as Protection, declared.has(name)));
+    .map(([name, setting]) => declare(name, setting as ApprovalStatement, declared.has(name)));
   if (rewrites.length === 0 && added.length === 0) return source;
 
   const crlf = source.includes("\r\n");
@@ -218,7 +222,7 @@ export function markExports(source: string, settings: Partial<Record<Guarded, Se
     }
     rewritten += source.slice(at, to);
     const declarations = region.rewrites.flatMap((rewrite) =>
-      rewrite.redeclare.map((name) => declare(name, wanted.get(name) as Protection, rewrite.aliased)));
+      rewrite.redeclare.map((name) => declare(name, wanted.get(name) as ApprovalStatement, rewrite.aliased)));
     output.push(...lines.slice(region.first - 1, region.last).map((line) => `${COMMENTED}${line}`));
     const fenced = [...(rewritten.trim() === "" ? [] : rewritten.split(/\r?\n/)), ...declarations];
     if (fenced.length > 0) output.push(`${BEGIN}${end}`, ...fenced.map((line) => `${line}${end}`), `${END}${end}`);

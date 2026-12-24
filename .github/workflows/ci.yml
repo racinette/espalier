@@ -40,7 +40,7 @@ jobs:
       - name: Lint repository architecture
         run: node dist/src/cli.js lint
 
-      - name: Check protected rules and files against the target branch
+      - name: Check what needs approval against the target branch
         if: github.event_name == 'pull_request'
         env:
           BASE_REF: ${{ github.base_ref }}

@@ -18,7 +18,7 @@ import {
   type GeneratedArtifact,
 } from "./artifacts.js";
 import { fail, OperationalError } from "./errors.js";
-import { directoryModule, ruleSetting } from "./protection.js";
+import { directoryModule, settingOf } from "./approval.js";
 import { IGNORE_FILENAME, type Config } from "./config.js";
 import { collectCandidates, PROVENANCE } from "./files.js";
 import { ignores, type IgnoreRule } from "./ignore.js";
@@ -216,11 +216,11 @@ function generatedReason(repository: Repository, point: Placement): string {
   const sources = point.doc?.sources ?? [];
   const baseSources = sources.filter((entry) => !entry.local);
   const local = sources.find((entry) => entry.local);
-  const approval = ruleSetting(repository.espalier, directoryModule(point.at)).protection === "open" ? "" : "; it is locked, so that needs approval";
+  const approval = settingOf(repository.espalier, directoryModule(point.at), "rules").needed ? ", which needs a person's approval" : "";
 
   if (baseSources.length > 0) {
     const baseLabel = baseSources.map((entry) => `\`${entry.layer}\``).join(", ");
-    // A module that only protects, say, has no guidance to change.
+    // A module that only asks for approval, say, has no guidance to change.
     if (local === undefined || local.silent === true) {
       return `${fixed} Guidance comes from read-only base architecture ${baseLabel}.`;
     }

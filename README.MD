@@ -444,26 +444,27 @@ espalier build --check
 
 ## Who changes the espalier
 
-A rule applies to everything it matches, and `protection` says what is finished:
+A rule applies to everything it matches, and `needsApproval` says what to ask about
+before it changes:
 
 ```js
-export const protection = "locked"; // "open", "locked" or "frozen"
+export const needsApproval = { rules: true }; // and, or instead, files
 ```
 
 Any module may say it, and a directory module says it for everything beneath.
-`"open"`, the default, takes the changes a task implies, and proposals for open
-designs. `"locked"` means the rules are settled: changing one, or adding a rule
-that escapes them, needs approval, while writing code and adding members of a
-pattern do not. `"frozen"` fixes the files of one directory, file or group as well.
+Where nothing says it, rules take the changes a task implies, and proposals for open
+designs. With `rules: true` they are settled: changing one, or adding a rule
+that escapes them, needs a person's approval, while writing code and adding members of
+a pattern do not. `files: true` asks the same for one file, directory or group.
 
-Protection stays in the repository that wrote it. What an extended base gives a
+It covers the repository that wrote it. What an extended base gives a
 project is its shape: every path it may hold. A project fills the shape in, and a
 [layer](docs/CONFIG.MD#a-layer-beside-a-project) adds to it.
 
 `espalier lint --base origin/main` reports every change that needs approval, so
 a project can require it. `espalier build` writes a map of which
 rules may change into `espalier/AGENTS.MD`, where an agent about to change one
-reads first. See [protection](docs/LOCKS.MD).
+reads first. See [approval](docs/APPROVAL.MD).
 
 What is released is a promise of another kind: a migration that ran does not change,
 and version 1 of an API may grow and not shrink. A rule says so in `beforeRelease`,
@@ -479,8 +480,8 @@ export function beforeRelease({ change, emit }) {
 The same `lint --base` runs it, and `lint.released: v*` says which tags are releases.
 See [checks against the last release](docs/RELEASES.MD).
 
-`protection` can fence one piece of work too. `espalier guard --close .
---open src/components/Checkout/` freezes everything but the checkout component
+`needsApproval` can fence one piece of work too. `espalier guard --close .
+--open src/components/Checkout/` asks approval for everything but the checkout component
 for an agent building it on a branch, and `espalier unguard` takes the fence
 back. See [`espalier guard`](docs/cli/guard/README.MD).
 

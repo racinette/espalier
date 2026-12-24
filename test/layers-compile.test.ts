@@ -8,6 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { OperationalError } from "../src/errors.js";
+import { settingOf } from "../src/approval.js";
 import { open } from "../src/repository.js";
 
 const apiUrl = pathToFileURL(
@@ -39,9 +40,9 @@ test("cross-layer instanceOf resolves against base contract in a reopened base d
   await withTemp(async (dir) => {
     writeFiles(dir, {
       "base/espalier.config.yaml": "root: espalier\nignoreFiles: []\nskip: []\n",
-      "base/espalier/ESPALIER.mjs": `export const protection = "locked";\nexport const guidance = "Base root guidance.";\n`,
-      "base/espalier/src/features/ESPALIER.mjs": `export const protection = "open";\nexport const description = "product features";\n`,
-      "base/espalier/src/features/[feature]/ESPALIER.mjs": `export const protection = "locked";\nexport const abstract = true;\nexport const description = "a feature";\n`,
+      "base/espalier/ESPALIER.mjs": `export const needsApproval = { rules: true };\nexport const guidance = "Base root guidance.";\n`,
+      "base/espalier/src/features/ESPALIER.mjs": `export const needsApproval = { rules: false };\nexport const description = "product features";\n`,
+      "base/espalier/src/features/[feature]/ESPALIER.mjs": `export const needsApproval = { rules: true };\nexport const abstract = true;\nexport const description = "a feature";\n`,
       "base/espalier/src/features/[feature]/index.ts.mjs": `export const description = "feature entry";\nexport const guidance = "Export public API.";\n`,
       "app/espalier.config.yaml": "name: my-app\nextends: ../base\n",
       "app/espalier/src/features/Billing/ESPALIER.mjs": `export const instanceOf = "../[feature]";\nexport const description = "billing feature";\nexport const guidance = "Handles invoices.";\n`,
@@ -67,7 +68,7 @@ test("a new module in a base directory is refused in a project, while prose-only
   await withTemp(async (dir) => {
     writeFiles(dir, {
       "base/espalier.config.yaml": "root: espalier\nignoreFiles: []\nskip: []\n",
-      "base/espalier/ESPALIER.mjs": `export const protection = "locked";\n`,
+      "base/espalier/ESPALIER.mjs": `export const needsApproval = { rules: true };\n`,
       "base/espalier/src/app/main.ts.mjs": `export const description = "entry";\n`,
       "app/espalier.config.yaml": "name: my-app\nextends: ../base\n",
       "app/espalier/src/app/extra.ts.mjs": `export const description = "sneaky";\n`,
@@ -84,9 +85,9 @@ test("a new module in a base directory is refused in a project, while prose-only
 
     const repo = await open(undefined, path.join(dir, "app"));
     assert.equal(repo.espalier.nodes.get("src/app")?.body, "App-specific shell notes.");
-    // The base's lock guards the base's own source.
-    assert.equal(repo.espalier.modules.get("src/app/ESPALIER.mjs")?.protection, "open");
-    assert.equal(repo.espalier.modules.get("src/app/main.ts.mjs")?.protection, "open");
+    // The base's setting is about the base's own source.
+    assert.equal(settingOf(repo.espalier, "src/app/ESPALIER.mjs", "rules").needed, false);
+    assert.equal(settingOf(repo.espalier, "src/app/main.ts.mjs", "rules").needed, false);
 
     // Adding a brand-new directory module for a directory the base does not have is refused
     writeFiles(dir, {
@@ -101,7 +102,7 @@ test("matching directory and rule modules merge guidance, inherit/override prese
     writeFiles(dir, {
       "base/espalier.config.yaml": "root: espalier\nignoreFiles: []\nskip: []\n",
       "base/espalier/ESPALIER.mjs": [
-        `export const protection = "locked";`,
+        `export const needsApproval = { rules: true };`,
         `export const fold = true;`,
         `export const description = "base root";`,
         `export const guidance = ({ config }) => \`Base for \${config.name}.\`;`,
@@ -130,7 +131,7 @@ test("matching directory and rule modules merge guidance, inherit/override prese
       "app/espalier/src/app.ts.mjs": [
         `export const optional = false;`,
         `export const description = "billing app";`,
-        `export const guidance = ({ protection }) => \`Local rule (\${protection}).\`;`,
+        `export const guidance = ({ needsApproval }) => \`Local rule (\${needsApproval.rules}).\`;`,
         `export function lint() {}`,
       ].join("\n") + "\n",
       "app/espalier/src/[name].ts.mjs": [
@@ -155,7 +156,7 @@ test("matching directory and rule modules merge guidance, inherit/override prese
     const appRule = appNode.rule!;
     assert.equal(appRule.module.optional, false); // tightened
     assert.equal(appRule.module.description, "billing app"); // overridden
-    assert.equal(appRule.module.guidance, "Base app rule.\n\nLocal rule (open).");
+    assert.equal(appRule.module.guidance, "Base app rule.\n\nLocal rule (false).");
     assert.ok(appRule.module.template !== null); // inherited base template
     assert.equal(appRule.module.checks?.length, 2);
     assert.equal(appRule.module.sources?.length, 2);
@@ -218,7 +219,7 @@ test("ESPALIER.MD merges onto base ESPALIER.mjs and canonical directory collisio
   await withTemp(async (dir) => {
     writeFiles(dir, {
       "base/espalier.config.yaml": "root: espalier\nignoreFiles: []\nskip: []\n",
-      "base/espalier/ESPALIER.mjs": 'export const protection = "locked";\nexport const guidance = "Base.";\n',
+      "base/espalier/ESPALIER.mjs": 'export const needsApproval = { rules: true };\nexport const guidance = "Base.";\n',
       "base/espalier/src/a.ts.mjs": "export const description = 'a';\n",
       "app/espalier.config.yaml": "name: app\nextends: ../base\n",
       "app/espalier/ESPALIER.MD": "Local markdown.\n",
@@ -226,7 +227,7 @@ test("ESPALIER.MD merges onto base ESPALIER.mjs and canonical directory collisio
     });
     const repo = await open(undefined, path.join(dir, "app"));
     assert.equal(repo.espalier.nodes.get("")?.body, "Base.\n\nLocal markdown.");
-    assert.equal(repo.espalier.modules.get("ESPALIER.MD")?.protection ?? repo.espalier.modules.get("ESPALIER.mjs")?.protection, "open");
+    assert.equal(settingOf(repo.espalier, "ESPALIER.mjs", "rules").needed, false);
   });
 
   await withTemp(async (dir) => {

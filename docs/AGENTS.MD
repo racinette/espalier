@@ -32,6 +32,9 @@ keep the first kind that was buried in it.
     │
     ├─ API.MD        using espalier as a library
     │
+    ├─ APPROVAL.MD   rules and files that need a person's approval, and checking
+    │                a change against a base revision
+    │
     ├─ AUTHORING.MD  how to write a rule module
     │
     ├─ CONFIG.MD     the configuration file and the ignore list
@@ -40,9 +43,6 @@ keep the first kind that was buried in it.
     │
     ├─ INSTANCES.MD  declaring a path as an instance of a shared contract
     │
-    ├─ LOCKS.MD      protected rules and files, and checking a change against a
-    │                base revision
-    │
     ├─ MATCHING.MD   how a rule module claims a file
     │
     ├─ RELEASES.MD   checks against the last release: beforeRelease, and what
@@ -50,13 +50,19 @@ keep the first kind that was buried in it.
     │
     └─ TYPES.MD      what a rule module exports and receives
 
-Before changing a rule, read which rules may change in [`../espalier/AGENTS.MD`](../espalier/AGENTS.MD).
-
 ## `API.MD` — using espalier as a library
 
 Covers the package: what it exports, what those functions return, and what a
 caller must build to test a rule. A rule module's own contract is TYPES.MD;
 this is the other side of that boundary.
+
+## `APPROVAL.MD` — rules and files that need a person's approval, and checking a change against a base revision
+
+The one statement of what `needsApproval` means, written once so that generated
+guidance and the rules map can point at `espalier help approval` instead of
+repeating it. It opens with the three sentences the model rests on and one small
+example, for a reader who has not met it. The exports themselves are listed in
+TYPES.MD; the issues the check reports are listed here and on the lint page.
 
 ## `AUTHORING.MD` — how to write a rule module
 
@@ -84,14 +90,6 @@ The how-to for declared instances and abstract contracts, written once so that
 generated guidance can point at `espalier help instances` instead of
 repeating the mechanism under every contract. The matching semantics of an
 instance stay in MATCHING.MD; what the module exports stays in TYPES.MD.
-
-## `LOCKS.MD` — protected rules and files, and checking a change against a base revision
-
-The one statement of what `protection` means, written once so that generated
-guidance and the rules map can point at `espalier help locks` instead of
-repeating it. It opens with the three sentences the model rests on and one small
-example, for a reader who has not met it. The exports themselves are listed in
-TYPES.MD; the issues the check reports are listed here and on the lint page.
 
 ## `MATCHING.MD` — how a rule module claims a file
 

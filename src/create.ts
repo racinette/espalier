@@ -373,21 +373,21 @@ function parseTemplateOptions(
 }
 
 /**
- * Warns about each new file that a freeze refuses, once per module that
- * refuses some. `create` has no base, so it cannot tell a freeze in force
- * there from one this change adds, and warns rather than refuses.
+ * Warns about each new file that needs approval to join, once per module that
+ * asks for it. `create` has no base, so it cannot tell a setting in force there
+ * from one this change adds, and warns rather than refuses.
  */
-function warnFrozen(repository: Repository, files: string[], reporter: Reporter): void {
+function warnApproval(repository: Repository, files: string[], reporter: Reporter): void {
   const joined = new Map<string, string[]>();
   for (const file of files) {
-    const { protection, by } = fileSetting(repository.espalier, file, resolve(repository.espalier, file));
-    if (protection === "frozen") joined.set(by!, [...joined.get(by!) ?? [], file]);
+    const { needed, by } = fileSetting(repository.espalier, file, resolve(repository.espalier, file));
+    if (needed) joined.set(by!, [...joined.get(by!) ?? [], file]);
   }
   for (const [by, members] of joined) {
-    const named = members.map((file) => `\`${file}\``).join(", ");
+    const one = members.length === 1;
     reporter.warning(
-      `${named} ${members.length === 1 ? "joins" : "join"} what \`${repository.config.espalierRoot}/${by}\` freezes; ` +
-        `\`lint --base\` reports ${members.length === 1 ? "it" : "them"} as \`frozen_file_changed\` against any base where that freeze is in force`,
+      `${members.map((file) => `\`${file}\``).join(", ")} ${one ? "joins" : "join"} files that need a person's approval by \`${repository.config.espalierRoot}/${by}\`; ` +
+        `\`lint --base\` reports ${one ? "it" : "them"} as \`file_changed\` against any base where that is in force`,
     );
   }
 }
@@ -444,7 +444,7 @@ async function createFile(
         });
   if (preview) {
     reporter.preview({ target, files: [{ path: target, contents }] });
-    warnFrozen(repository, [target], reporter);
+    warnApproval(repository, [target], reporter);
     return 0;
   }
   try {
@@ -462,7 +462,7 @@ async function createFile(
   }
 
   reporter.record({ kind: "written", path: target });
-  warnFrozen(repository, [target], reporter);
+  warnApproval(repository, [target], reporter);
   return 0;
 }
 
@@ -587,7 +587,7 @@ async function createDirectory(
       target: `${target}/`,
       files: rendered.map(({ file, contents }) => ({ path: file.path, contents })),
     });
-    warnFrozen(repository, files.map((file) => file.path), reporter);
+    warnApproval(repository, files.map((file) => file.path), reporter);
     return 0;
   }
 
@@ -621,7 +621,7 @@ async function createDirectory(
 
   if (files.length === 0) reporter.record({ kind: "written", path: `${target}/` });
   for (const file of files) reporter.record({ kind: "written", path: file.path });
-  warnFrozen(repository, files.map((file) => file.path), reporter);
+  warnApproval(repository, files.map((file) => file.path), reporter);
   return 0;
 }
 

@@ -2,7 +2,7 @@
 
 ## Which rules may change
 
-Every rule here is open: nothing is locked, and nothing comes from a base.
+No rule here needs approval, and nothing comes from a base.
 
 <!-- end of the rules map -->
 

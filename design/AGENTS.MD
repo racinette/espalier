@@ -13,34 +13,32 @@ the design keeps a link to it, so the two never say the same thing twice.
 ## Project layout
 
     design/
-    ├─ LAYERS.MD      layered rule trees: why they have this shape, and what is
-    │                 deferred
+    ├─ APPROVAL.MD   approval and shape: what a base passes on, and what stays
+    │                in one repository
     │
-    ├─ PROTECTION.MD  protection and shape: what a base passes on, and what
-    │                 stays in one repository
+    ├─ LAYERS.MD     layered rule trees: why they have this shape, and what is
+    │                deferred
     │
-    ├─ QUOTING.MD     quoted literals: what the migration to them leaves open
+    ├─ QUOTING.MD    quoted literals: what the migration to them leaves open
     │
-    ├─ RECURSION.MD   recursive directories: why they have this shape, and what
-    │                 is not built
+    ├─ RECURSION.MD  recursive directories: why they have this shape, and what
+    │                is not built
     │
-    └─ RELEASES.MD    checks against the last release: why they have this shape
+    └─ RELEASES.MD   checks against the last release: why they have this shape
 
-Before changing a rule, read which rules may change in [`../espalier/AGENTS.MD`](../espalier/AGENTS.MD).
+## `APPROVAL.MD` — approval and shape: what a base passes on, and what stays in one repository
+
+Rules travel with a base, and `needsApproval` stays in the repository that wrote
+it. A project follows its base's tree and holds nothing outside it. Both are built
+and specified in `docs/`, and only linked from here. This document keeps the
+reason for each choice, what can no longer be said, and what is left out under
+**Deferred**.
 
 ## `LAYERS.MD` — layered rule trees: why they have this shape, and what is deferred
 
 Layered rule trees (`extends`) are built and specified in `docs/`, and only
 linked from here. This document keeps the reason for each choice, what is left
 out under **Deferred**, and what is undecided under **Open**.
-
-## `PROTECTION.MD` — protection and shape: what a base passes on, and what stays in one repository
-
-Rules travel with a base, and `protection` stays in the repository that wrote
-it. A project follows its base's tree and holds nothing outside it. Both are built
-and specified in `docs/`, and only linked from here. This document keeps the
-reason for each choice, what can no longer be said, and what is left out under
-**Deferred**.
 
 ## `QUOTING.MD` — quoted literals: what the migration to them leaves open
 

@@ -321,17 +321,17 @@ const cases: Case[] = [
     espalier: { "src/[a=0+]_[b].ts.mjs": `${INERT}${GROUPED}`, "src/[a=0+]_users.ts.mjs": DECLARE_GROUP },
   },
   {
-    what: "protection on a grouping, which its groups' declarations state",
+    what: "needsApproval on a grouping, which its groups' declarations state",
     code: "module_invalid_export",
-    espalier: { "src/[a=0+]_[b].ts.mjs": `${INERT}${GROUPED.replace("abstract: true", 'protection: "frozen"')}` },
+    espalier: { "src/[a=0+]_[b].ts.mjs": `${INERT}${GROUPED.replace("abstract: true", 'needsApproval: { files: true }')}` },
   },
   {
-    what: "sealed on a grouping, which protection replaces",
+    what: "sealed on a grouping, which needsApproval replaces",
     code: "module_invalid_export",
     espalier: { "src/[a=0+]_[b].ts.mjs": `${INERT}${GROUPED.replace("abstract: true", "sealed: true")}` },
   },
   ...["locked", "frozen", "sealed"].map((name) => ({
-    what: `the export \`${name}\` on a rule, which protection replaces`,
+    what: `the export \`${name}\` on a rule, which needsApproval replaces`,
     code: "module_invalid_export",
     espalier: { "src/a.ts.mjs": `${INERT}export const ${name} = true;\n` },
   })),
@@ -341,14 +341,14 @@ const cases: Case[] = [
     espalier: { "src/ESPALIER.mjs": "export const sealed = true;\n", "src/a.ts.mjs": INERT },
   },
   {
-    what: "a protection that is none of the three values, on a directory module",
+    what: "a needsApproval that is no object, on a directory module",
     code: "malformed_node_description",
-    espalier: { "src/ESPALIER.mjs": "export const protection = true;\n", "src/a.ts.mjs": INERT },
+    espalier: { "src/ESPALIER.mjs": "export const needsApproval = true;\n", "src/a.ts.mjs": INERT },
   },
   {
-    what: "a frozen constraint, which owns no files",
+    what: "files of a constraint, which owns none",
     code: "module_invalid_export",
-    espalier: { "src/a.ts.mjs": INERT, "src/[...path]/check.mjs": 'export const protection = "frozen";\nexport function lint() {}\n' },
+    espalier: { "src/a.ts.mjs": INERT, "src/[...path]/check.mjs": 'export const needsApproval = { rules: true, files: true };\nexport function lint() {}\n' },
   },
   {
     what: "an exception at a file name no pattern admits",
@@ -361,12 +361,12 @@ const cases: Case[] = [
     espalier: { "src/lib/a.ts.mjs": INERT, "src/lib/ESPALIER.mjs": "export const instanceOf = null;\n" },
   },
   {
-    what: "two declared groups that could share a file, one frozen and one open",
-    code: "conflicting_protection",
+    what: "two declared groups that could share a file, one whose files need approval and one whose do not",
+    code: "conflicting_approval",
     espalier: {
       "src/[a=0+]_[b].ts.mjs": `${INERT}export const groups = { release: { by: ["a"], description: "r", guidance: "" }, name: { by: ["b"], description: "n", guidance: "" } };\n`,
-      "src/1_[b].ts.mjs": `${DECLARE_GROUP}export const protection = "frozen";\n`,
-      "src/[a=0+]_users.ts.mjs": `${DECLARE_GROUP}export const protection = "open";\n`,
+      "src/1_[b].ts.mjs": `${DECLARE_GROUP}export const needsApproval = { rules: true, files: true };\n`,
+      "src/[a=0+]_users.ts.mjs": `${DECLARE_GROUP}export const needsApproval = { files: false };\n`,
     },
   },
   {
