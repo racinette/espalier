@@ -29,11 +29,12 @@ The whole model of who may change what is three sentences:
   last warning of `migrate` has the lines to add.
 - **`locked`, `frozen` and `sealed` are refused.** A module that exports one
   fails to load, with a message naming `espalier migrate`.
-- **A pattern cannot be frozen.** `files` is for one file, directory or declared group,
-  and a directory or group with it admits no new file without approval. Files of a pattern
-  that must not change once they are released have a
-  [`beforeRelease`](#checks-against-the-last-release) instead, which needs
-  `lint.released` in the configuration.
+- **A pattern cannot be frozen.** `files: true` is for one file, directory or declared
+  group you can name. For files that a pattern matches, such as migrations, what matters is
+  usually whether they have been released: a new one may be added and edited, and a
+  released one may not change. Say that with
+  [`beforeRelease`](#checks-against-the-last-release) in the pattern's rule, and name your
+  releases with `lint.released`.
 - **`lint.bases` is removed.** The key is refused. What needs approval is compared
   with the one revision `--base` names, and what has to be compared with the last release
   says so in a rule. `lint.released` names the release, and may name a module too.
@@ -153,6 +154,10 @@ they touch a rule. It holds what is needed before a change and names the page of
 manual for the rest. The advice on writing rules well is in `espalier help authoring`.
 `build` and `migrate` replace a copy that still has its first line. A copy you keep as
 your own stays as it is.
+
+**"Working with Espalier" is short too**: about 25 lines in the root document in place of 90. It
+holds the working loop and what to do when no place fits, and names the guide for changes to
+rules.
 
 The maps in the generated documents mark files, and no longer rules: 🔒 where files need
 approval, and 🔓 where some beneath them do not. The rules map uses the same marks for

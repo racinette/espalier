@@ -411,7 +411,7 @@ test("root operational guidance names espalier help", () => {
     assert.equal(result.status, 0, result.stdout + result.stderr);
     const document = readFileSync(path.join(root, "AGENTS.MD"), "utf8");
     assert.match(document, /## Working with Espalier/);
-    assert.match(document, /`espalier help` prints this CLI version's manual/);
+    assert.match(document, /`espalier help` prints its manual/);
   });
 });
 

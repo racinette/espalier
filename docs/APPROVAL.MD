@@ -246,7 +246,7 @@ document of its own, and says which in a line below it. A mark stands where the 
 changes, and what is beneath it follows. The project map says nothing of rules, since
 beside code that would read as "do not touch" in the places where the work belongs.
 Where a rule needs approval, each document says in one line to read the rules map
-before changing a rule, and the root's instructions say what needs approval.
+before changing a rule, the root's in its working guidance.
 
 `espalier explain` answers for one path, with `needsApproval` for its rule and its
 file, and `decidedBy` with the module that decides each. Computed guidance receives

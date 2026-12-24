@@ -102,7 +102,7 @@ test("under a base the map shows what the project's own rules need, and says the
     assert.match(at.read(GUIDE), /No rule this project wrote needs approval\./);
     assert.doesNotMatch(at.read(GUIDE), approval);
     assert.match(at.read(GUIDE), shape);
-    assert.match(at.read("AGENTS.MD"), /read which rules need approval in \[`espalier\/AGENTS\.MD`\]\(espalier\/AGENTS\.MD\)/);
+    assert.match(at.read("AGENTS.MD"), /^Before changing a rule, read \[`espalier\/AGENTS\.MD`\]\(espalier\/AGENTS\.MD\)\.$/m);
   });
 });
 
@@ -206,7 +206,7 @@ test("where skip leaves the name to the rule tree, there is no map and the docum
   project({ "espalier.config.yaml": "ignoreFiles: []\nskip: []\n", "espalier/a.ts.mjs": ASKS }, (at) => {
     assert.equal(at.run("build").status, 0);
     assert.equal(at.has(GUIDE), false);
-    assert.match(at.read("AGENTS.MD"), /^Before changing a rule, ask `espalier explain <path>` whether it needs approval\.$/m);
+    assert.match(at.read("AGENTS.MD"), /^Before changing a rule, read `espalier help authoring`\.\nSome rules need a person's approval, and `espalier explain <path>` says which\.$/m);
   });
 });
 
@@ -214,7 +214,7 @@ test("an absent guide is written, and a project whose rules are free says nothin
   project({ "espalier/a.ts.mjs": NOTE }, (at) => {
     assert.equal(at.run("build").status, 0);
     assert.ok(at.read(GUIDE).startsWith(AUTHORING_SENTINEL));
-    assert.doesNotMatch(at.read("AGENTS.MD"), /Before changing a rule|🔒/);
+    assert.doesNotMatch(at.read("AGENTS.MD"), /need a person's approval|🔒/);
   });
 });
 

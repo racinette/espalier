@@ -45,7 +45,7 @@ test("a root whose rules need approval produces drift without writes, and permit
     const rule = readFileSync(path.join(root, "espalier/main.ts.mjs"), "utf8");
     assert.equal(run(root, ["build"]).status, 0);
     const free = readFileSync(doc, "utf8");
-    assert.doesNotMatch(free, /Before changing a rule/);
+    assert.doesNotMatch(free, /need a person's approval/);
     put("espalier/ESPALIER.mjs", 'export const guidance = "Authored policy stays here.";\nexport const needsApproval = { rules: false };\n');
     assert.equal(run(root, ["build", "--check"]).status, 0, "an explicit false equals the default");
     put("espalier/ESPALIER.mjs", 'export const guidance = "Authored policy stays here.";\nexport const needsApproval = { rules: true };\n');
@@ -55,8 +55,7 @@ test("a root whose rules need approval produces drift without writes, and permit
     assert.equal(readFileSync(doc, "utf8"), free);
     assert.equal(run(root, ["build"]).status, 0);
     const asking = readFileSync(doc, "utf8");
-    assert.match(asking, /needs approval that names the change/);
-    assert.match(asking, /^Before changing a rule, ask `espalier explain <path>` whether it needs approval\.$/m);
+    assert.match(asking, /^Some rules need a person's approval, and `espalier explain <path>` says which\.$/m);
     assert.match(asking, /^    \.\/$/m, "what the rules need has no mark beside code");
     assert.match(asking, /Authored policy stays here/);
     assert.equal(run(root, ["create", "main.ts"]).status, 0);
@@ -119,7 +118,7 @@ test("migration turns a fixed mode into a root that asks for approval through le
     assert.equal(run(root, ["migrate"]).status, 0);
     assert.equal(readFileSync(path.join(root, "espalier.config.yaml"), "utf8"), next);
     assert.equal(run(root, ["build"]).status, 0);
-    assert.match(readFileSync(path.join(root, "AGENTS.MD"), "utf8"), /^Some rules here need a person's approval to change: `espalier explain <path>` says which\.$/m);
+    assert.match(readFileSync(path.join(root, "AGENTS.MD"), "utf8"), /^Some rules need a person's approval, and `espalier explain <path>` says which\.$/m);
   });
 });
 

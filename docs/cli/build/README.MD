@@ -361,7 +361,8 @@ Before changing a rule, read which rules need approval in [`../../espalier/AGENT
 ```
 
 Where the project has [no place for the map](#the-rules-map), the line names
-`espalier explain <path>`.
+`espalier explain <path>`. The root's document says it in its
+[operational guidance](#operational-guidance) instead.
 
 ### Suffixes
 
@@ -953,91 +954,33 @@ retain their globs instead of being described as a broader file kind.
 
 ### Operational guidance
 
-The repository root document ends with an operational introduction. Its
-architecture paragraphs describe changes to rules that are free to change, shown
-below, and add [what needs approval](#what-needs-approval) where something does.
-The introduction names `espalier help` as this CLI version's manual: the
-working loop is not the whole reference.
+The repository root document ends with a short introduction to the working loop. It
+names `espalier help` for the rest, and the [guide in the espalier](../../APPROVAL.MD#the-rules-map)
+for changes to rules:
 
 ```markdown
 ## Working with Espalier
 
-Espalier is the architecture compiler for this repository. It turns structural
-rules and `ESPALIER.mjs` guidance into this generated document, then checks the
-working tree against them. Use it to place new code, discover the constraints on
-a path, and catch architectural drift while a change is still small.
+Espalier writes this document from the rules in the espalier, and checks the
+project against them. `espalier help` prints its manual.
 
-`espalier help` prints this CLI version's manual. With no page it lists every
-page.
+1. Find the place for your work in **Project layout**, by its purpose, and read
+   the generated guidance nearest to it. `espalier explain <path>` says which
+   rules apply to a path.
+2. Create files with `espalier create <path>`. `espalier create <path> help`
+   lists the options.
+3. Run `espalier lint` and fix what it reports.
+4. Run `espalier build` and commit what it changed. Never edit a generated
+   document by hand.
 
-Use this loop:
+When nothing in the layout fits the work, do not force it into a general folder
+or loosen a rule. Say what is missing, recommend a solution, and get agreement.
 
-1. Find the intended path in **Project layout** and read the generated guidance
-   in the nearest directory. Choose by documented purpose, not just by which
-   pattern accepts the path. If the work needs a role the layout does not
-   express, follow the architecture guidance below before placing it.
-2. Run `espalier explain <path>` when you need to understand how a path is
-   governed.
-3. Create a declared file or directory with `espalier create <path>`.
-   Use `espalier create <path> help` when you need to inspect template options
-   or the directory's required and optional files. A file without a custom template
-   starts empty; use --with or --with-optional to include optional files.
-4. Review the created source, complete any placeholders, and make the remaining
-   change within the structure established for the task.
-5. Run `espalier lint` and follow the guidance text attached to each finding.
-6. Run `espalier build`, review and include any generated guidance changes,
-   then run `espalier build --check` immediately before committing.
-
-Generated guidance files are outputs, not edit targets.
-
-A catch-all such as `modules/[module].ts` is appropriate for general-purpose
-code that fits its documented purpose. Passing lint alone does not establish
-that a concept belongs there. Repeated file structure, a shared contract, or a
-distinct dependency policy can indicate a role that needs explicit placement
-and guidance. Use an existing node that expresses that role, or add one when
-needed; every helper does not need its own node. Add checks for enforceable
-invariants and templates where they help create the files correctly.
-
-Prefer explicit static nodes for known architectural roles. Introduce a
-dynamic pattern when multiple instances share a defined responsibility and
-contract, rather than to accommodate hypothetical future variation or avoid
-naming distinct roles. Keep fixed parts of a repeated structure static. For
-example, `messages/languages/[language].ts` varies the language while keeping
-its architectural location explicit.
-
-A feature task can require changes to the espalier even when it does not
-mention rule files. When a change follows directly from the task, such as the
-declaration a new member needs or a rule for a file the task names, make it as
-part of the task and say so when reporting the work. When the design is open,
-because several places or roles are reasonable or an existing rule would
-require or permit something different, explain the gap, present the options
-and their tradeoffs, recommend one, and get agreement before changing rules,
-guidance, or configuration. A feature request authorizes implementing the
-feature; it does not by itself settle an open architectural design. Raise a
-missing architectural role before placing the work in a catch-all.
-
-Include changes to constraint selectors, exclusions, and requiredness in that
-discussion. Explain which files become permitted, required, checked, or
-excluded, and identify any guarantees the proposal removes. Moving a file
-outside a check's scope changes enforcement even if the check stays intact.
-
-Once an approach is agreed, update the corresponding `ESPALIER.mjs` for guidance
-and the structural rule modules for structure, then run `espalier build`.
-Implement the agreed design without repeatedly requesting approval. Reopen
-the discussion if implementation requires a materially different design.
-Ordinary code changes that follow the agreed architecture can proceed.
-
-Preserve existing architectural guarantees unless changing them is part of
-the task's agreed design. Loosening checks, widening patterns, or adding
-exemptions merely to make the implementation pass weakens those guarantees.
-A new node can also bypass existing restrictions; check which rules will
-apply. When the work conflicts with the intended architecture, report the
-design gap instead of hiding it in a catch-all or relaxing the rules.
-
-Use `espalier build --force` only to restore a generated file whose provenance
-marker was removed; it authorizes overwriting an unmarked document at a
-planned output path.
+Before changing a rule, read [`espalier/AGENTS.MD`](espalier/AGENTS.MD).
 ```
+
+Where `skip` leaves no place for the guide, or there is no espalier directory, the last
+line names `espalier help authoring`.
 
 A nested Espalier root does not repeat that introduction. After its node prose
 and before its project layout it states the governance boundary:
@@ -1056,50 +999,27 @@ govern only paths beneath this directory; it cannot redefine its parent or
 sibling subtrees.
 ```
 
-The boundary is followed by an `Architecture changes` section with the same
-architecture paragraphs, stated for that child's own settings: in a child
-nothing needs approval until it says so itself.
+The boundary is followed by an `Architecture changes` section with the last two
+paragraphs of the introduction, stated for that child's own guide and settings: in a
+child nothing needs approval until it says so itself.
 
 #### What needs approval
 
-Further paragraphs follow those, each only where it applies. When the espalier extends a base:
+When a module of the project itself asks approval for rules, the paragraph on
+changing one says so:
 
 ```markdown
-This project extends a base, which is its shape: nothing outside it can exist
-here. Declare members of the base's patterns, and add guidance or checks to its
-rules; where this project's rules need approval, adding to a base's rule needs
-it too. A new pattern, a new constraint or a path the base has no place
-for is refused, and belongs in the base or in a layer that extends it and that
-this project extends. When the work needs one, report the path and the role.
-Changing `extends` or `root` needs explicit approval.
+Before changing a rule, read [`espalier/AGENTS.MD`](espalier/AGENTS.MD).
+It shows which rules need a person's approval. Adding a member of a pattern,
+such as another file of a kind that is there, does not.
 ```
 
-When a module of the project itself asks approval for rules:
+When one asks approval for files, a paragraph follows:
 
 ```markdown
-Some rules here need a person's approval to change: the map in [`espalier/AGENTS.MD`](espalier/AGENTS.MD)
-shows which.
-
-Work the rules already admit needs nothing more: editing, creating and deleting
-files, and adding a member of a pattern with its first note.
-
-Changing or removing such a rule, its guidance and its `needsApproval`
-included, needs approval that names the change, however obvious it is.
-So does adding a pattern, a constraint, an exception (`instanceOf = null`) or a
-name no pattern admits where the rules need approval. Report the path and the role
-the work needs, pause that part, and continue with the rest. Do not place the
-work in a catch-all or widen a pattern that is free to change to avoid asking.
-`espalier help approval` has the details.
-```
-
-When one asks approval for files:
-
-```markdown
-Files marked 🔒 in **Project layout** or in a heading need a person's approval to
-change, and so does everything under the mark until a 🔓, and the members
-counted as needing it. Never edit, rename or delete one without it, even to fix
-it. A directory or declared group with the mark takes no new file either. Report
-the path the work needs and wait for approval.
+Files marked 🔒 in **Project layout** or in a heading need a person's approval.
+Do not edit, rename or delete one, or add a file to a directory or group with
+the mark, without it. Say what the work needs and wait.
 ```
 
 Set `build.espalierGuidance: false` to omit the canned operational and

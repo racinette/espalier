@@ -40,7 +40,8 @@ These need approval that names the change, however obvious it is:
   `needsApproval` included;
 - adding a pattern, a constraint, or a name no pattern admits;
 - adding an exception, `instanceOf = null`;
-- whatever takes a `true` of `needsApproval` away.
+- whatever takes a `true` of `needsApproval` away;
+- in a project on a base, changing `extends` or `root`, whatever the settings say.
 
 Report what the work needs and pause that part of it. A file that needs approval
 is not edited, renamed or deleted without it, and a directory or group whose

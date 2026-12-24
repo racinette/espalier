@@ -511,8 +511,7 @@ const cliIn = (app: string) => (...args: string[]): { status: number | null; out
 };
 
 test("generated guidance says whose rules need approval, and whose cannot be changed", async () => {
-  const BASE_RULES = /This project extends a base, which is its shape/;
-  const APPROVAL = /So does adding a pattern, a constraint, an exception \(`instanceOf = null`\) or a name no pattern admits/;
+  const APPROVAL = /Some rules need a person's approval, and `espalier explain <path>` says which\. Adding a member of a pattern, such as another file of a kind that is there, does not\./;
   const POINTER = /Before changing a rule, ask `espalier explain <path>` whether it needs approval\./;
   const root = async (layers: Files[], expected: [RegExp, boolean][], vault = MAIN): Promise<void> => {
     await lints(RAN, layers, vault, (_, app) => {
@@ -525,12 +524,12 @@ test("generated guidance says whose rules need approval, and whose cannot be cha
   };
   const vault = { "src/Vault/ESPALIER.mjs": INERT };
   const asking = { "src/Vault/ESPALIER.mjs": ASKS };
-  await root([base(), vault], [[BASE_RULES, true], [APPROVAL, false], [POINTER, true]]);
-  await root([base(), asking], [[BASE_RULES, true], [APPROVAL, true], [POINTER, true]]);
-  await root([free(), { "src/Vault/ESPALIER.mjs": VAULT + ASKS }], [[BASE_RULES, true], [APPROVAL, true], [POINTER, true]]);
-  await root([free(), { "src/Vault/ESPALIER.mjs": VAULT }], [[BASE_RULES, true], [APPROVAL, false], [POINTER, true]]);
+  await root([base(), vault], [[APPROVAL, false], [POINTER, true]]);
+  await root([base(), asking], [[APPROVAL, true], [POINTER, true]]);
+  await root([free(), { "src/Vault/ESPALIER.mjs": VAULT + ASKS }], [[APPROVAL, true], [POINTER, true]]);
+  await root([free(), { "src/Vault/ESPALIER.mjs": VAULT }], [[APPROVAL, false], [POINTER, true]]);
   // One espalier alone says what it always has.
-  await root([{ ...base() }], [[BASE_RULES, false], [APPROVAL, true], [POINTER, true]]);
+  await root([{ ...base() }], [[APPROVAL, true], [POINTER, true]]);
 });
 
 test("a document without a module suggests one wherever creating it is the project's to do, and it then compiles", async () => {
