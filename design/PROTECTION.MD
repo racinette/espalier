@@ -14,6 +14,9 @@ stays in the repository that wrote it. It is built, and specified in `docs/`:
 | What `lint --base` reports, a change to `extends` or `root` included | [LOCKS.MD, In a project with a base](../docs/LOCKS.MD#in-a-project-with-a-base) |
 | Converting an espalier written with `locked`, `frozen` and `sealed` | [cli/migrate](../docs/cli/migrate/README.MD#protection) |
 
+[RELEASES.MD](RELEASES.MD) designs what takes the place of `appendOnly`; the rest
+stands.
+
 This document keeps the reason for each choice, what can no longer be said, and
 what is left out under **Deferred**.
 
