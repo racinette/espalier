@@ -4,7 +4,8 @@
 //
 // A setting is usually stated once, high up, so a module says nothing about
 // the setting that covers it, and a base's modules are not in the project at all.
-// The map says both where someone about to change a rule reads first.
+// The map says both where someone about to change a rule reads first, with what
+// each layer represents and, under a base, where its shape is open.
 
 import { existsSync } from "node:fs";
 import path from "node:path";
@@ -12,10 +13,12 @@ import { NODE_DESCRIPTION, type Espalier } from "./compile.js";
 import { AUTHORING_FILENAME, AUTHORING_SENTINEL, shippedAuthoring, skipCoversAuthoring, type Config } from "./config.js";
 import { fail } from "./errors.js";
 import { directoryModule, directoryOf, settingOf, statements } from "./approval.js";
+import { openPlaces, placeStem, type Places } from "./places.js";
 
 const BEGIN = "<!-- espalier rules map: written by espalier build -->";
 const END = "<!-- end of the rules map -->";
 const HEADING = "## Which rules may change";
+const SHAPE_HEADING = "## What may be added here, and which rules may change";
 
 /** The map of an espalier where no rule needs approval and no base is extended. */
 export const OPEN_RULES = `${HEADING}\n\nNo rule here needs approval, and nothing comes from a base.`;
@@ -32,16 +35,91 @@ export const MANY_MEMBERS = 4;
 /** What a rule's setting looks like in the map. */
 type Mark = "🔒" | "🔓";
 
-interface Row { name: string; label: string; children: Row[]; /** The pattern it is a member of, for grouping. */ pattern?: string }
+interface Row {
+  name: string;
+  label: string;
+  children: Row[];
+  /** The pattern it is a member of, for grouping. */
+  pattern?: string;
+  /** A file pattern, whose row its companions join. */
+  open?: true;
+  /** Many members in one row, which is a phrase and no path. */
+  many?: true;
+}
 
 const leafOf = (at: string): string => at.slice(at.lastIndexOf("/") + 1);
 
 /** The rules map of an espalier, as the Markdown between its markers. */
-export function rulesMap(espalier: Espalier, espalierRoot: string, nested: readonly string[] = []): string {
-  const local = espalier.layers.at(-1)!;
-  const bases = espalier.layers.slice(0, -1);
-  if (bases.length === 0 && [...statements(espalier).values()].every(({ rules }) => rules !== true)) return [OPEN_RULES, ...ofNested(nested)].join("\n\n");
+export function rulesMap(espalier: Espalier, config: Pick<Config, "espalierRoot" | "layers">, nested: readonly string[] = []): string {
+  return [...represented(config.layers), ...(espalier.layers.length > 1 ? shapeMap(espalier, config.espalierRoot) : ownMap(espalier, config.espalierRoot)), ...ofNested(nested)].join("\n\n");
+}
 
+/** What each layer that says so represents, base first, quoted so that it is clear where its words end. */
+function represented(layers: Config["layers"]): string[] {
+  if (layers.every(({ description }) => description === null)) return [];
+  const quoted = (text: string): string => text.split("\n").map((line) => line.trim() === "" ? ">" : `> ${line}`).join("\n");
+  const by = ({ name, label, local }: Config["layers"][number], index: number): string => {
+    if (layers.length === 1) return "";
+    if (local) return name === null ? "This project:" : `This project, \`${name}\`:`;
+    return `${index === 0 ? "The base," : "Added by"} \`${name ?? label}\`:`;
+  };
+  return ["## What this espalier represents", ...layers.flatMap((layer, index) => {
+    if (layer.description === null) return [];
+    const intro = by(layer, index);
+    return [...(intro === "" ? [] : [intro]), quoted(layer.description)];
+  })];
+}
+
+const MARKS = "🔒 marks rules that need a person's approval to change, and 🔓 rules beneath one that do not.";
+
+/** The map of an espalier whose rules are all its own: only the marks. */
+function ownMap(espalier: Espalier, espalierRoot: string): string[] {
+  if ([...statements(espalier).values()].every(({ rules }) => rules !== true)) return [OPEN_RULES];
+  const lines = draw(tree(espalier, espalierRoot, null));
+  return [HEADING, ...(lines.some((line) => line.endsWith("🔒"))
+    ? [fenced(lines), wrap(`${MARKS} Anything that is not listed follows the folder above it. Adding a member, with its first note, is free.`)]
+    : ["No rule this project wrote needs approval."])];
+}
+
+/** The map of a project on a base, whose rules have no file in it: where the shape is open, and the marks. */
+function shapeMap(espalier: Espalier, espalierRoot: string): string[] {
+  const bases = espalier.layers.slice(0, -1);
+  const places = openPlaces(espalier);
+  const lines = draw(tree(espalier, espalierRoot, places));
+  const closed = lines.some((line) => line.endsWith("🔒"));
+  const from = `This project's shape comes from \`${bases.at(-1)!.label}\`${bases.length > 1 ? " and what it extends" : ""}, whose rules have no file here.`;
+  const open = places.all.size > 0;
+  return [
+    SHAPE_HEADING,
+    wrap(open ? `${from} This is their tree and this project's as one, where it is open. A name in brackets is one you choose: for a file or directory you create, and for a member you declare here.` : `${from} They name every path, so there is no place to add a member.`),
+    ...(open || closed ? [fenced(lines)] : []),
+    ...(places.mirrors.size > 0 ? [wrap("Where a directory mirrors another, its places have the names they have there, and are not listed again.")] : []),
+    wrap(closed ? `${MARKS} Anything without a mark, listed or not, follows the folder above it. Adding a member, with its first note, is free everywhere${open ? " in the tree" : ""}.` : "No rule this project wrote needs approval."),
+    ...held(espalier, places),
+    wrap(`Paths with a fixed name, members and constraints are not listed. \`espalier explain .\` prints the full layout with every rule, \`espalier explain <directory>/\` that of one folder, and \`--concise\` leaves the guidance out.`),
+    wrap(`You may also add guidance and checks to a rule of the base${closed ? ", which changes a rule here and so needs approval where this map says 🔒" : ""}. A new pattern, constraint or path is refused here: it belongs in a layer, which \`espalier help config\` describes.`),
+  ];
+}
+
+/** That a new file needs approval in some of the places, which is a matter of \`files\` and so of no mark here. */
+function held(espalier: Espalier, { all }: Places): string[] {
+  const by = new Set<string>();
+  for (const at of all) {
+    const setting = settingOf(espalier, at.endsWith(".mjs") ? at : directoryModule(at), "files");
+    if (setting.needed) by.add(directoryOf(setting.by!));
+  }
+  if (by.size === 0) return [];
+  return [wrap(by.has("") ? "Files here need approval too, so a new one does. `espalier explain <path>` answers for one path."
+    : `A new file under ${[...by].sort().map((at) => `\`${at}/\``).join(", ")} needs approval, since the files there do.`)];
+}
+
+/**
+ * The tree the map draws: where the answer changes and what leads there and,
+ * with `places`, where the shape is open. Declaring a member is ordinary work,
+ * and leaves it as it is.
+ */
+function tree(espalier: Espalier, espalierRoot: string, places: Places | null): Row {
+  const local = espalier.layers.at(-1)!;
   const setting = (module: string): Mark => settingOf(espalier, module, "rules").needed ? "🔒" : "🔓";
   const ownOf = (directory: string): Mark => setting(directoryModule(directory));
   /** The pattern a module declares a member of, by name. */
@@ -54,38 +132,41 @@ export function rulesMap(espalier: Espalier, espalierRoot: string, nested: reado
   const inside = new Map<string, string[]>();
   for (const at of directories) inside.set(directoryOf(at), [...(inside.get(directoryOf(at)) ?? []), at]);
   const modules = new Map<string, string[]>();
-  for (const at of local.modules) {
-    if (leafOf(at) !== NODE_DESCRIPTION) modules.set(directoryOf(at), [...(modules.get(directoryOf(at)) ?? []), at]);
+  for (const at of new Set([...local.modules, ...(places?.all ?? [])])) {
+    if (at.endsWith(".mjs") && leafOf(at) !== NODE_DESCRIPTION) modules.set(directoryOf(at), [...(modules.get(directoryOf(at)) ?? []), at]);
   }
 
-  /**
-   * The rows beneath a directory: where the answer changes, and what leads
-   * there. Declaring a member is ordinary work, and leaves the map as it is.
-   */
-  const beneath = (directory: string): Row[] => {
+  /** The rows beneath a directory; `listed` is false beneath one that mirrors another. */
+  const beneath = (directory: string, listed: boolean): Row[] => {
     const rows: Row[] = [];
+    const isOpen = (at: string): boolean => listed && places?.all.has(at) === true;
     for (const at of inside.get(directory) ?? []) {
       const own = ownOf(at);
-      const children = beneath(at);
-      if (own === ownOf(directory) && children.length === 0) continue;
-      rows.push({ name: `${leafOf(at)}/`, label: own === ownOf(directory) ? "" : own, children, ...patternOf(directoryModule(at), (contract) => `${leafOf(directoryOf(contract))}/`) });
+      const mirrored = listed ? places?.mirrors.get(at) : undefined;
+      const children = beneath(at, listed && mirrored === undefined);
+      const label = own === ownOf(directory) ? "" : own;
+      if (label === "" && children.length === 0 && mirrored === undefined && !isOpen(at)) continue;
+      const [only] = children;
+      // A directory that only leads to one row, and says nothing itself, shares it.
+      if (places !== null && label === "" && mirrored === undefined && children.length === 1 && only!.many !== true) {
+        rows.push({ name: `${leafOf(at)}/${only!.name}`, label: only!.label, children: only!.children });
+        continue;
+      }
+      rows.push({ name: `${leafOf(at)}/${mirrored === undefined ? "" : ` (mirrors ${mirrored}/)`}`, label, children, ...patternOf(directoryModule(at), (contract) => `${leafOf(directoryOf(contract))}/`) });
     }
     for (const at of modules.get(directory) ?? []) {
       const own = setting(at);
-      if (own !== ownOf(directory)) rows.push({ name: leafOf(at), label: own, children: [], ...patternOf(at, leafOf) });
+      const label = own === ownOf(directory) ? "" : own;
+      if (label !== "" || isOpen(at)) rows.push({ name: leafOf(at), label, children: [], ...(isOpen(at) ? { open: true } : {}), ...patternOf(at, leafOf) });
     }
-    return together(rows).sort((a, b) => a.name < b.name ? -1 : 1);
+    return companions(together(rows)).sort((a, b) => a.name < b.name ? -1 : 1);
   };
 
   const top = ownOf("");
-  const lines = draw({ name: `${espalierRoot}/`, label: top === "🔒" ? top : "", children: beneath("") });
-  const closed = lines.some((line) => line.endsWith("🔒"));
-  const own = closed
-    ? [`\`\`\`text\n${lines.join("\n")}\n\`\`\``, wrap("🔒 marks rules that need a person's approval to change, and 🔓 rules beneath one that do not. Anything that is not listed follows the folder above it. Adding a member, with its first note, is free.")]
-    : ["No rule this project wrote needs approval."];
-  const shape = `This project's shape comes from \`${bases.at(-1)?.label}\`${bases.length > 1 ? " and what it extends" : ""}, whose rules have no file here. You may declare members of their patterns, and add guidance and checks to their rules${closed ? ", which changes a rule here and so needs approval where this map says 🔒" : ""}. A new pattern, constraint or path is refused here: it belongs in a layer, which \`espalier help config\` describes. \`espalier explain <path>\` says which rule decides a path.`;
-  return [HEADING, ...own, ...(bases.length === 0 ? [] : [wrap(shape)]), ...ofNested(nested)].join("\n\n");
+  return { name: `${espalierRoot}/`, label: top === "🔒" ? top : "", children: beneath("", true) };
 }
+
+const fenced = (lines: readonly string[]): string => `\`\`\`text\n${lines.join("\n")}\n\`\`\``;
 
 /** That the espaliers beneath this one answer for themselves; one is added or removed far less often than a rule. */
 const ofNested = (nested: readonly string[]): string[] => nested.length === 0 ? []
@@ -105,7 +186,33 @@ function together(rows: Row[]): Row[] {
   }
   const many = [...members.values()].filter((group) => group.length >= MANY_MEMBERS);
   const dropped = new Set(many.flat());
-  return [...rows.filter((row) => !dropped.has(row)), ...many.map(([first]) => ({ name: `members of ${first!.pattern!} that say so`, label: first!.label, children: [] }))];
+  return [...rows.filter((row) => !dropped.has(row)), ...many.map(([first]) => ({ name: `members of ${first!.pattern!} that say so`, label: first!.label, children: [], many: true as const }))];
+}
+
+/**
+ * File patterns that take the same name in one directory, such as
+ * `[component].tsx` and `[component].anchors.ts`, are one row with a list of
+ * their extensions, since whoever adds a member names it once.
+ */
+function companions(rows: Row[]): Row[] {
+  const joined = new Map<string, { row: Row; extensions: string[] }>();
+  const kept: Row[] = [];
+  for (const row of [...rows].sort((a, b) => a.name < b.name ? -1 : 1)) {
+    const stem = placeStem(row.name);
+    const extensions = row.open !== true ? null : /^\.(?:\{([^[\]{}]*)\}|([^[\]{}]+))\.mjs$/.exec(row.name.slice(stem.length));
+    if (extensions === null) { kept.push(row); continue; }
+    const key = `${stem}\n${row.label}`;
+    const first = joined.get(key);
+    if (first === undefined) {
+      const entry = { row, extensions: [extensions[1] ?? extensions[2]!] };
+      joined.set(key, entry);
+      kept.push(row);
+      continue;
+    }
+    first.extensions.push(extensions[1] ?? extensions[2]!);
+    first.row.name = `${stem}.{${first.extensions.join(",")}}.mjs`;
+  }
+  return kept;
 }
 
 function draw(root: Row): string[] {

@@ -16,7 +16,7 @@ export interface HelpPage {
  * Each `file` is relative to the package root and packed with this version.
  */
 export const PAGES: HelpPage[] = [
-  { name: "authoring", file: "docs/AUTHORING.MD", summary: "how to write a rule module" },
+  { name: "authoring", file: "docs/AUTHORING.MD", summary: "how to write rules well: placement, kinds, guidance, testing" },
   { name: "types", file: "docs/TYPES.MD", summary: "what a rule module exports and receives" },
   { name: "matching", file: "docs/MATCHING.MD", summary: "how a path claims a file" },
   { name: "instances", file: "docs/INSTANCES.MD", summary: "declaring a path as an instance of a shared contract" },

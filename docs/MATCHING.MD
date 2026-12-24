@@ -908,6 +908,9 @@ espalier/routes/
     route.ts.mjs
 ```
 
+It fits nesting that is itself the architecture, such as a tree of routes. Where files
+at any depth share only a check, a `[...name]` constraint says that.
+
 ### The segment
 
 `[name]+` matches one or more nested directories, each of them a directory of

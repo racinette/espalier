@@ -5,6 +5,8 @@
 ```yaml
 name: acme-web
 
+description: The web shop, as a set of features over a shared design system.
+
 root: espalier
 
 ignoreFiles:
@@ -149,6 +151,31 @@ Optional, and a project that has not named itself gets no heading rather than a 
 
 In a monorepo each espalier names itself, and each names something different: the package, not the workspace. A document is read in the directory it was written into, and the name is what tells a reader which project that directory belongs to.
 
+## `description`
+
+What this espalier represents, in general terms, for somebody who is about to work on
+its rules:
+
+```yaml
+name: service-base
+description: |
+  An HTTP service in layers. Routes translate requests, features decide, and
+  clients talk to the outside.
+
+  Everything that varies between services is a feature.
+```
+
+Markdown, on one line or several. Say what the architecture is for and how its parts
+relate, and leave the rules to the rules. Optional, and anything but a nonempty string
+fails with `config_invalid_value`.
+
+`espalier build` shows it at the top of the [guide in the espalier's
+root](APPROVAL.MD#the-rules-map). A project that extends a base has no file there for the
+base's rules, so its guide shows the description of every layer that has one, the base
+first and the project's own last, each under the `name` of its configuration or, where
+that has none, the `extends` that leads to it. A base's description reaches its projects
+in this way alone: it does not become the description of a project that has none.
+
 ## `root`
 
 The directory containing the espalier tree. Defaults to `espalier`.
@@ -175,7 +202,7 @@ extends: "@scope/react-framework/espalier"
 
 ### Config inheritance
 
-- `name` and `.espalierignore` are local-only and never inherited.
+- `name`, [`description`](#description) and `.espalierignore` are local-only and never inherited.
 - `root` and `skip` apply per layer when walking each layer's rule tree; omitting `skip` locally inherits the base's `skip`.
 - `ignoreFiles`, `build.*` and `lint.*` inherit from the base when omitted locally and are overridable locally, except [`lint.released`](#lintreleased), which each project names itself. `ignoreFiles` always resolve against the consuming repository's root.
 - `addons` compose in order (`base0 → … → local`), each path resolved relative to its own layer's config directory. Duplicate keys returned by `setup` across layers fail with `addons_key_conflict`, and initialized addons dispose in reverse order.

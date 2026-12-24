@@ -1,5 +1,10 @@
 name: espalier
 
+description: |
+  A command-line tool specified by its documents: each page under `docs/` says how
+  something behaves, and a module of `src/` makes it so. The rules mostly hold the
+  two together, so that neither moves without the other.
+
 root: espalier
 
 ignoreFiles:

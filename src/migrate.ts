@@ -37,6 +37,7 @@ import { compileVisibility } from "./visibility.js";
 const CURRENT_KEYS = new Set([
   "pin",
   "name",
+  "description",
   "extends",
   "root",
   "ignoreFiles",

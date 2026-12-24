@@ -1272,6 +1272,8 @@ function addAncestorDirs(dirs: Set<string>, modulePath: string): void {
 export async function compile(root: string, espalierRoot: string, skip: string[], config: Config, options: CompileOptions = {}): Promise<Espalier> {
   const layers: Layer[] = config.layers ?? [{
     label: espalierRoot,
+    name: config.name,
+    description: config.description,
     configPath: config.configPath,
     root,
     espalierRoot,

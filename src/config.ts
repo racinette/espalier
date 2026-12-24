@@ -27,6 +27,10 @@ export function parseLegacyGuidanceMode(value: unknown): "evolving" | "fixed" {
 export interface Layer {
   /** Display label: the `extends` specifier for base layers, or `espalierRoot` for local. */
   label: string;
+  /** What this layer's own configuration calls it, or null. */
+  name: string | null;
+  /** What this layer says it represents, as Markdown, or null. docs/CONFIG.MD "`description`". */
+  description: string | null;
   /** Absolute path to this layer's configuration file. */
   configPath: string;
   /** Absolute path of the directory containing this layer's configuration file. */
@@ -50,6 +54,8 @@ export interface Config {
   configPath: string;
   /** What the project is called, and what heads every generated document. */
   name: string | null;
+  /** What this espalier represents, in general terms, as Markdown; never a base's. */
+  description: string | null;
   /** The `extends` specifier written in this config, or null. */
   extends: string | null;
   /** Ordered layers from base to local; always contains at least the local layer. */
@@ -80,7 +86,7 @@ export interface Config {
   build: { filename: string; espalierGuidance: boolean };
 }
 
-const KNOWN = new Set(["name", "extends", "root", "ignoreFiles", "skip", "addons", "build", "lint"]);
+const KNOWN = new Set(["name", "description", "extends", "root", "ignoreFiles", "skip", "addons", "build", "lint"]);
 const KNOWN_BUILD = new Set(["filename", "espalierGuidance"]);
 
 /** Instruction files `init` and `migrate` write into `skip`. docs/CONFIG.MD "`skip`". */
@@ -334,6 +340,14 @@ function loadConfigChain(
     }
   }
 
+  // Several lines are fine here, since it is shown as text and not as a
+  // heading. docs/CONFIG.MD "`description`". Never inherited.
+  let description: string | null = null;
+  if ("description" in values) {
+    description = asString(values["description"], "description").trim();
+    if (description === "") fail("config_invalid_value", "description must be a non-empty string");
+  }
+
   const written = "root" in values ? asString(values["root"], "root") : "espalier";
   if (path.isAbsolute(written) || written.split(/[\\/]/).includes("..")) {
     fail("config_invalid_value", "root must be a relative path inside the repository");
@@ -416,6 +430,8 @@ function loadConfigChain(
 
   const currentLayer: Layer = {
     label: label ?? espalierRoot,
+    name,
+    description,
     configPath,
     root,
     espalierRoot,
@@ -432,6 +448,7 @@ function loadConfigChain(
     root,
     configPath,
     name,
+    description,
     extends: extendsSpecifier,
     layers: [...baseLayers, currentLayer],
     espalierRoot,

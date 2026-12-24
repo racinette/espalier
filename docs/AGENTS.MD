@@ -35,7 +35,8 @@ keep the first kind that was buried in it.
     ├─ APPROVAL.MD   rules and files that need a person's approval, and checking
     │                a change against a base revision
     │
-    ├─ AUTHORING.MD  how to write a rule module
+    ├─ AUTHORING.MD  how to write rules well: placement, kinds, guidance,
+    │                testing
     │
     ├─ CONFIG.MD     the configuration file and the ignore list
     │
@@ -64,13 +65,14 @@ repeating it. It opens with the three sentences the model rests on and one small
 example, for a reader who has not met it. The exports themselves are listed in
 TYPES.MD; the issues the check reports are listed here and on the lint page.
 
-## `AUTHORING.MD` — how to write a rule module
+## `AUTHORING.MD` — how to write rules well: placement, kinds, guidance, testing
 
-Routes an author to the compact contract `init` vendors
-into `espalier/AGENTS.MD`, and to `espalier help` and `espalier examples`
-for this CLI version's reference and worked tree. The four questions, the
-policy/helper split, and shared analysis live in that contract, not as a
-second copy here.
+Holds the advice on writing rules: agreeing on a design, choosing a
+place and a kind, the four questions, guidance and templates, the policy/helper
+split, shared analysis, and testing. What a module exports, how its name matches
+and how a member is declared belong to TYPES.MD, MATCHING.MD and INSTANCES.MD,
+so link there rather than restating them. The short guide `init` writes to
+`espalier/AGENTS.MD` points here for all of it.
 
 ## `CONFIG.MD` — the configuration file and the ignore list
 

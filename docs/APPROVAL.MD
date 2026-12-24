@@ -263,16 +263,48 @@ espalier/            🔒
    └─ legacy.ts.mjs  🔓
 ```
 
-It lists the places where the answer changes and the directories on the way to
+It lists the rules where the answer changes and the directories on the way to
 them. Anything that is not listed follows the folder above it, so declaring a member
 leaves the map as it is. Four or more members of one pattern that differ in the same
 way are one row, `members of [n=00].md.mjs that say so`, which does not count them:
 one more leaves the map alone too. What `files` says is not in it. An espalier where no
 rule needs approval, and without a base, has one sentence instead.
 
-Under a base the map shows what the project itself asks approval for. It then names the
-base that gives the project its shape, and says what may be added to it, what of that
-needs approval, and that anything else belongs in a layer.
+Above the map stands what the espalier and each layer beneath it
+[represent](CONFIG.MD#description), where they say so.
+
+**Under a base the map shows where the shape is open too.** The base's rules have no file
+in the project, so the map draws the tree of all layers as one:
+
+```text
+espalier/                                    🔒
+├─ src/
+│  ├─ features/                              🔓
+│  │  └─ [feature]/
+│  │     ├─ logic/[module].ts.mjs
+│  │     └─ ui/[component].{anchors.ts,tsx}.mjs
+│  └─ shared/modules/[module].ts.mjs
+└─ tests/
+   ├─ browser/[name].spec.ts.mjs
+   └─ unit/ (mirrors src/)
+```
+
+It lists each pattern of the layers beneath the project, a file's or a directory's, and
+the directories on the way to it. Those are the places where a person picks a name. A
+path with a fixed name, a member and a constraint are not places, so adding a file or
+declaring a member leaves the tree as it is. It stays short in three ways:
+
+- A directory that leads to one row, and has no mark, shares that row.
+- File patterns of one directory that take the same name share a row.
+- A directory whose places are all, by name, places of another directory as well
+  mirrors it, and its places are not listed again. It takes at least two to mirror. The
+  directory with more places is the one listed, or the first by name.
+
+The marks in the tree are the project's own, as above. They are about changing a rule:
+adding a member with its first note is free under 🔒 too. Where a place lies in files
+that need approval, a line below the tree says that a new file there does. The rest of
+the section names the base, says what else a project may add and what belongs in a
+layer, and names the command that prints the full layout, `espalier explain .`.
 
 [Nested espaliers](CONFIG.MD#nested-espaliers) are named below the map. Each has a
 map of its own, and this one says nothing of their rules.

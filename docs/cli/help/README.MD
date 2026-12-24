@@ -26,11 +26,11 @@ With no page, stdout is the catalog: every page this version can print, with a o
 
 Spec first, then one page per command. The catalog is the list; adding a page is adding a file this package ships and a name this command knows.
 
-Choosing a rule's kind, keeping policy in the owning module, and testing it is `espalier help authoring`. The compact contract `init` vendors into `espalier/AGENTS.MD` names the same commands so an agent editing rules has an invocation, not a checkout path.
+Choosing a rule's kind, keeping policy in the owning module, and testing it is `espalier help authoring`. The short guide `init` writes to `espalier/AGENTS.MD` names the page for each task, so an agent editing rules has an invocation, not a checkout path.
 
 With operational guidance enabled, the generated outer-root document names
 `espalier help` in **Working with Espalier**. Nested Espalier roots refer to
 that shared workflow. The working loop is the cycle; this command is the rest
 of the manual.
 
-If the contract's example obligations are not enough, [`espalier examples`](../examples/README.MD) prints a worked tree packed with this version.
+Where a page's examples are not enough, [`espalier examples`](../examples/README.MD) prints a worked tree packed with this version.

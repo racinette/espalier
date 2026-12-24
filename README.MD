@@ -358,10 +358,10 @@ The `lint` context for structural rules and per-file constraints describes one f
 An aggregate receives the selected files together, with no singular `path`,
 `pattern`, or `captures`; its `read` calls must name a path. See
 [docs/TYPES.MD](docs/TYPES.MD) (`espalier help types`) for the full shapes.
-Choosing a rule's kind, keeping policy in the rule file, and testing it is
+Choosing a place and a rule's kind, keeping policy in the rule file, and testing it is
 [docs/AUTHORING.MD](docs/AUTHORING.MD) (`espalier help authoring`). `espalier init`
-writes the compact contract to `espalier/AGENTS.MD`, where an agent editing
-rules can read it.
+writes a short guide to `espalier/AGENTS.MD`, where an agent editing rules reads
+it first.
 
 To import helpers such as `createLinter` or the testing API from `"espalier"`,
 install Espalier as a local development dependency. A global CLI installation

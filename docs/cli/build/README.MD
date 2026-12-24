@@ -1258,7 +1258,7 @@ No record of past runs is kept. Finding orphans is a scan of the candidate files
 For domain-local notes in an ordinary dynamic instance, declare an optional
 static leaf such as `src/features/[feature]/AGENTS.md.mjs`. Give it a description,
 guidance, an optional lint function, and a template for its initial heading. The
-[authoring recipe](../../../authoring/AGENTS.MD#handwritten-guidance-in-dynamic-instances)
+[authoring recipe](../../AUTHORING.MD#handwritten-guidance-in-dynamic-instances)
 contains a complete module and creation commands.
 
 The shared generated document lists this optional leaf and renders its rule.
@@ -1323,10 +1323,11 @@ unmarked target is reported as changed. It never deletes an unmarked orphan.
 
 ## The rules map
 
-`build` writes [the map of which rules may change](../../APPROVAL.MD#the-rules-map)
-at the top of the guide in the espalier's root, `espalier/AGENTS.MD`, between two
-marker comments. `--check` reports the file as drift when either the map or the
-guide around it is out of date.
+`build` writes [the rules map](../../APPROVAL.MD#the-rules-map) at the top of the
+guide in the espalier's root, `espalier/AGENTS.MD`, between two marker comments. The
+section holds what each layer [represents](../../CONFIG.MD#description), which rules may
+change and, under a base, where its shape is open. `--check` reports the file as drift
+when either the section or the guide around it is out of date.
 
 | The file | What `build` writes |
 |---|---|

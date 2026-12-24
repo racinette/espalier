@@ -111,6 +111,9 @@ place is a list that stops matching the modules.
     ├─ pattern.ts          path segments and what they match (instance of
     │                      [module].ts)
     │
+    ├─ places.ts           where the shape a base gives a project is open
+    │                      (instance of [module].ts)
+    │
     ├─ releases.ts         checking a change against the last release (instance
     │                      of [module].ts)
     │
@@ -610,6 +613,15 @@ relies on compilation having proven that every segment splits one way
 a placeholder keys with a NUL, so a literal bracketed name never shares a node
 with a capture.
 
+### `places.ts` — where the shape a base gives a project is open
+
+Finds the patterns of the layers beneath a project and which directory
+mirrors another. `rulesMap.ts` draws them. It reads contracts only: a member, a
+declared group, a rule restated for one member, and anything the project itself
+wrote are left out, so declaring a member never changes a guide. Which rows a
+place gets, and what needs approval, are not decided here. Specified in
+`docs/APPROVAL.MD` "The rules map".
+
 ### `releases.ts` — checking a change against the last release
 
 Finds the last release from `lint.released`, lists what a `beforeRelease` is asked, and
@@ -662,8 +674,9 @@ think about twice.
 
 ### `rulesMap.ts` — the map of which rules need approval, and the guide that carries it
 
-Two things: the map, drawn from the project's own `needsApproval`
-and from which layers hold a place, and the text of the guide at the espalier's
+Two things: the section, which holds what each layer represents and the
+map, drawn from the project's own `needsApproval` and from the places
+`places.ts` finds, and the text of the guide at the espalier's
 root with that map in it. `init`, `migrate` and `build` all take the guide's text
 from here, so none of them undoes what another wrote. Nothing here writes a file.
 Specified in `docs/APPROVAL.MD` "The rules map" and `docs/cli/build/README.MD`.

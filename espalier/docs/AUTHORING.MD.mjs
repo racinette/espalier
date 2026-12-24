@@ -1,9 +1,10 @@
-export const description = "how to write a rule module";
+export const description = "how to write rules well: placement, kinds, guidance, testing";
 
-export const guidance = `Routes an author to the compact contract \`init\` vendors
-into \`espalier/AGENTS.MD\`, and to \`espalier help\` and \`espalier examples\`
-for this CLI version's reference and worked tree. The four questions, the
-policy/helper split, and shared analysis live in that contract, not as a
-second copy here.`;
+export const guidance = `Holds the advice on writing rules: agreeing on a design, choosing a
+place and a kind, the four questions, guidance and templates, the policy/helper
+split, shared analysis, and testing. What a module exports, how its name matches
+and how a member is declared belong to TYPES.MD, MATCHING.MD and INSTANCES.MD,
+so link there rather than restating them. The short guide \`init\` writes to
+\`espalier/AGENTS.MD\` points here for all of it.`;
 
 export async function lint() {}

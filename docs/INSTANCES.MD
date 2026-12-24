@@ -130,7 +130,8 @@ something else: a [group](#declaring-a-group), whose module is a pattern; a
 
 ## Abstract contracts
 
-A contract can refuse anonymous members:
+A contract can refuse anonymous members. That suits one whose set of members is
+itself part of the architecture, such as the providers a system integrates with:
 
 ```js
 // espalier/app/[route]/ESPALIER.mjs

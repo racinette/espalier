@@ -99,7 +99,7 @@ gitfiles. Remove that entry to govern metadata.
 
 The `.gitkeep` is there because git does not track empty directories. Without it the espalier root vanishes on the first commit and the next person to clone gets `espalier_root_missing` before they have written a line. The shipped `skip` list excludes `.gitkeep` explicitly — see [MATCHING.MD](../../MATCHING.MD#node-kinds).
 
-`AGENTS.MD` is the compact authoring contract. Skip lists that file, so the compiler does not treat it as a module. It opens with [the map of which rules may change](../../APPROVAL.MD#the-rules-map), which `build` keeps up to date; in a new espalier no rule needs approval, so the first `build` leaves the file as it is. In a directory that holds rules already, `init` writes a line that says to run `build` in its place. Delete the sentinel line at the top to keep a customized copy; `build` then writes only the map in it. Read it with the directory convention; the matching reference is `espalier help authoring`.
+`AGENTS.MD` is the compact authoring contract. Skip lists that file, so the compiler does not treat it as a module. It opens with [the rules map](../../APPROVAL.MD#the-rules-map), which `build` keeps up to date; in a new espalier no rule needs approval, so the first `build` leaves the file as it is. In a directory that holds rules already, `init` writes a line that says to run `build` in its place. Delete the sentinel line at the top to keep a customized copy; `build` then writes only the map in it. It holds what an author needs before any change and names the manual page for each task; how to write rules well is `espalier help authoring`.
 
 ## `--ignore-file` and `--no-ignore-file`
 

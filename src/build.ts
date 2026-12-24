@@ -309,7 +309,7 @@ async function planGuide({ config, espalier, children, layers }: Repository): Pr
       fail("not_migrated", `${at} is from a release in which a name beside a pattern was a rule of its own, and ${silent.join(", ")} ${silent.length === 1 ? "is one that does" : "are ones that do"} not say so; run espalier migrate first, which writes instanceOf = null there`, { modules: silent });
     }
   }
-  return { path: at, contents: guideWith(rulesMap(espalier, config.espalierRoot, children.filter((child) => !layers.includes(child))), found, at), found };
+  return { path: at, contents: guideWith(rulesMap(espalier, config, children.filter((child) => !layers.includes(child))), found, at), found };
 }
 
 /** The project's own names that were rules of their own beside a pattern, read as an older release read them. */

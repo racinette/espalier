@@ -90,15 +90,15 @@ test("under a base the map shows what the project's own rules need, and says the
     "espalier/own/a.ts.mjs": NOTE,
   }, (at) => {
     const map = at.map();
-    assert.equal(map, "espalier/\n└─ db/     🔒");
-    const shape = /This project's shape comes from `\.\.\/base`.*\n?.*You\s+may\s+declare\s+members.*it belongs in a\s+layer/s;
+    assert.equal(map, "espalier/\n├─ db/                🔒\n│  └─ [n=00].sql.mjs\n├─ lib/[name].ts.mjs\n└─ own/[name].ts.mjs");
+    const shape = /This\s+project's\s+shape\s+comes\s+from\s+`\.\.\/base`.*You\s+may\s+also\s+add\s+guidance\s+and\s+checks.*it\s+belongs\s+in\s+a\s+layer/s;
     assert.match(at.read(GUIDE), shape);
     const approval = /which\s+changes\s+a\s+rule\s+here\s+and\s+so\s+needs\s+approval\s+where\s+this\s+map\s+says\s+🔒/;
     assert.match(at.read(GUIDE), approval);
-    // What a base asks approval for is not the project's, so with none of its own there is nothing to draw.
+    // What a base asks approval for is not the project's, so with none of its own there is no mark.
     at.write({ "espalier/db/ESPALIER.mjs": NOTE });
     at.map();
-    assert.doesNotMatch(at.read(GUIDE).split("<!-- end of the rules map")[0]!, /```/);
+    assert.doesNotMatch(at.read(GUIDE).split("<!-- end of the rules map")[0]!, /🔒|🔓/);
     assert.match(at.read(GUIDE), /No rule this project wrote needs approval\./);
     assert.doesNotMatch(at.read(GUIDE), approval);
     assert.match(at.read(GUIDE), shape);
@@ -126,7 +126,7 @@ test("declaring an ordinary member leaves the guide as it is, and one that answe
     project({ ...files, ...members("a") }, (made) => {
       made.map();
       const guide = made.read(GUIDE);
-      if (files !== base) assert.match(guide, /Anything that is not listed follows the folder above it\./);
+      if (files !== base) assert.match(guide, /follows\s+the\s+folder\s+above\s+it\./);
       for (const name of ["b", "c", "d", "e"]) {
         made.write(members(name));
         made.map();

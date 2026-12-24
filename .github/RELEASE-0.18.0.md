@@ -136,8 +136,23 @@ config` has a complete example under "A layer beside a project".
 `espalier build` writes a map of the rules that need approval into
 `espalier/AGENTS.MD`, above the guide on writing rules, and `build --check` fails
 when it is out of date. In a copy of the guide you keep as your own, it writes
-only the map. Declaring a member leaves the map as it is. Under a base it says what
-the project may add and what belongs in a layer.
+only the map. Declaring a member leaves the map as it is.
+
+**Under a base the map is a tree of the places that are open.** The base's rules have no
+file in the project, so the tree shows the patterns a project may add members to, from
+every layer, with the marks for approval in it. It says what else a project may add, what
+belongs in a layer, and that `espalier explain .` prints the full layout.
+
+**`description` in `espalier.config.yaml` says what an espalier represents**, in general
+terms and in as many lines as it needs. It is optional. The guide shows it above the map,
+and in a project on a base it shows that of every layer, the base first. If you publish a
+base, write one: it is what tells people working on the rules of a project what they build on.
+
+**The guide itself is short now**, about 110 lines in place of 670, since agents load it whenever
+they touch a rule. It holds what is needed before a change and names the page of the
+manual for the rest. The advice on writing rules well is in `espalier help authoring`.
+`build` and `migrate` replace a copy that still has its first line. A copy you keep as
+your own stays as it is.
 
 The maps in the generated documents mark files, and no longer rules: 🔒 where files need
 approval, and 🔓 where some beneath them do not. The rules map uses the same marks for
@@ -163,6 +178,10 @@ of a row and a section for each.
   espalier.config.yaml`, with `--base main` for what changed.
 - `lint --base` in a commit hook works in a linked worktree. For a project in a folder of
   the repository it found nothing to compare with there, and reported nothing.
+- A project that sets only `lint.released` keeps the `lint.jobs` of its base. Any `lint` of
+  its own replaced the base's whole.
+- `espalier help` prints a long page whole into a pipe. The pages on matching and on
+  `build` were cut off at 64 KB.
 - `guard --open` takes a file that does not exist yet, and a guard with nothing to
   write says so.
 - An ignored directory that holds nothing git would keep adds no row to the generated
@@ -178,10 +197,6 @@ of a row and a section for each.
 workspace that names espalier, and every version pinned elsewhere: a commit hook, a CI
 step, an `npx espalier@...`. Releases before this one skip `needsApproval` as an export
 they do not know, so one left behind reports no issues when a rule or a file that needs
-- A project that sets only `lint.released` keeps the `lint.jobs` of its base. Any `lint` of
-  its own replaced the base's whole.
-- `espalier help` prints a long page whole into a pipe. The pages on matching and on
-  `build` were cut off at 64 KB.
 approval changes. `migrate` refuses to write while a project, or one nested in it, still
 installs or asks for an older version, but it cannot see a hook or a CI step. Install
 the packages your rules import too, since `migrate` compiles the espalier.
