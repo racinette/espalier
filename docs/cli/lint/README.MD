@@ -71,6 +71,10 @@ group; calculating an average over only the CLI selection would make the same
 repository pass or fail depending on how lint was invoked. An empty group uses
 the constraint's static prefix to decide whether it intersects the scope.
 
+Only files a rule owns are members. A file reported as `unexpected_path` is
+not in the group, so what the constraint would say of it is first reported once
+the espalier declares a place for it.
+
 An aggregate beneath a recursive directory runs once per instance, and its
 group is that instance's own selected files; an instance with none uses its
 directory to decide whether it intersects the scope. See
