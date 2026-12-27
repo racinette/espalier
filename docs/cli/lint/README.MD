@@ -242,7 +242,7 @@ records include descriptions.
 
 `rule` is the module's path in the espalier — `clients/[provider]/client.ts.mjs` — because that is the thing you open to change the behaviour. Identity never derives from description prose, which collides and changes.
 
-**`guidance` is included by default,** in both formats. Delivering the rule at the moment it was violated is the mechanism by which agents learn what the repository expects; a violation that says only "this is wrong" wastes the one moment the agent is guaranteed to be paying attention. `--no-guidance` drops it for machine consumers that do not need it.
+**`guidance` is included by default,** in both formats, in `human` output [once for each rule](#human). Delivering the rule at the moment it was violated is the mechanism by which agents learn what the repository expects; a violation that says only "this is wrong" wastes the one moment the agent is guaranteed to be paying attention. `--no-guidance` drops it for machine consumers that do not need it.
 
 ### Attaching an issue elsewhere
 
@@ -478,7 +478,9 @@ it and still receives the whole report.
 
 The default. Issues are grouped by path, then by the Espalier and rule module
 that emitted them. Each group's guidance text and reference implementation appear
-once, before its findings. Groups follow first occurrence; findings retain
+before its findings. A guidance text is printed in full once in a report, at
+the first path its rule reports on; a later group of the rule names that path instead:
+`Guidance (the provider's HTTP client): printed above, under clients/stripe/client.ts`. Groups follow first occurrence; findings retain
 their arrival order within each group. Distinct modules remain separate even
 when their prose is identical. Every finding is printed, including findings
 sharing a location, code, or message. The summary counts findings, not groups.

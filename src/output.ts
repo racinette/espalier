@@ -414,6 +414,10 @@ class HumanReporter implements Reporter {
       else bucket.push(issue);
     }
 
+    // A rule's guidance is printed where the rule first reports, and named after
+    // that. Keyed by the text too, since a rule and its groupings each have one.
+    const printed = new Map<string, string>();
+
     for (const [target, issues] of [...grouped.entries()].sort(([a], [b]) => (a < b ? -1 : 1))) {
       this.destination.write(`\n${target}\n`);
 
@@ -429,7 +433,10 @@ class HumanReporter implements Reporter {
         const first = group[0]!;
         if (first.guidance !== null) {
           const heading = first.description == null ? "Guidance:" : `Guidance (${first.description}):`;
-          this.destination.write(`\n    ${heading}\n${indent(first.guidance, "      ")}\n`);
+          const key = JSON.stringify([first.espalier ?? null, first.rule, first.group, first.description, first.guidance]);
+          const above = printed.get(key);
+          if (above === undefined) printed.set(key, target);
+          this.destination.write(`\n    ${heading}${above === undefined ? `\n${indent(first.guidance, "      ")}` : ` printed above, under ${above}`}\n`);
         }
         if (first.referenceImplementation != null) {
           this.destination.write(`\n    Reference implementation: ${first.referenceImplementation}\n`);

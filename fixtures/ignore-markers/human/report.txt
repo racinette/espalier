@@ -40,10 +40,7 @@ quiet.md
 
 reported.ts
 
-    Guidance (a module):
-      Reports what each line asks it to: `REPORT(code,severity)` on that line, and
-      `FILEREPORT(code,severity)` on the file, without a line. A third argument,
-      `fixed`, forbids ignoring the finding.
+    Guidance (a module): printed above, under forbidden.ts
 
   2  error  hard   error hard on this line
   5:4  warning  malformed_ignore   this espalier-ignore marker names no code, so it ignores nothing
@@ -60,10 +57,7 @@ stray.txt
 
 suppressed.ts
 
-    Guidance (a module):
-      Reports what each line asks it to: `REPORT(code,severity)` on that line, and
-      `FILEREPORT(code,severity)` on the file, without a line. A third argument,
-      `fixed`, forbids ignoring the finding.
+    Guidance (a module): printed above, under forbidden.ts
 
   6  warning  whole   warning whole on this line
   8:4  warning  unused_ignore   no warning or info `third` is reported on line 8; remove it from this espalier-ignore marker

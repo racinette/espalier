@@ -221,6 +221,9 @@ export async function lint(context) {
       /a\.ts\n[\s\S]*? {2}warning {2}one {3}first\n {2}warning {2}two {3}second\n\nb\.ts\n/,
     );
     assert.equal(shown.stdout.match(/Guidance \(a file\):/g)?.length, 2);
+    // The text is printed under the first path, which the second names.
+    assert.equal(shown.stdout.match(/^ {6}R$/gm)?.length, 1);
+    assert.match(shown.stdout, /\nb\.ts\n\n {4}Guidance \(a file\): printed above, under a\.ts\n/);
     assert.equal(shown.stdout.match(/Reference implementation: a\.ts/g)?.length, 2);
 
     const terse = run(root, ["lint", "--no-guidance"]);
