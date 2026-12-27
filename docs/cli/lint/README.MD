@@ -231,7 +231,8 @@ call, plus what the runner knows:
 | `metadata` | arbitrary structured data from the rule |
 | `guidance` | the module's `guidance` body, or the grouping's |
 | `ignored` | `{ "reason": string, "line": number }`: the reason and line of the marker that ignored it; present only on an ignored issue. See [Ignoring a warning](#ignoring-a-warning) |
-| `ignorable` | `false`: the rule forbids a marker to ignore this warning or info; present only then. See [Ignoring a warning](#ignoring-a-warning) |
+| `debt` | `{ "reason": string, "line": number }`: the reason and line of the marker that records this error as debt; present only then. The severity stays `error`. See [Recording debt](#recording-debt) |
+| `ignorable` | `false`: the rule forbids a marker to ignore this warning or info, or to record this error as debt; present only then. See [Ignoring a warning](#ignoring-a-warning) |
 | `approvable` | `true`: a person may approve this, as a change to something that needs approval or a break of the last release; present only then. See [Approval in a commit gate](../../RELEASES.MD#approval-in-a-commit-gate) |
 | `key` | what a finding of a `beforeRelease` says breaks; present only where the rule names it. See [What an approval covers](../../RELEASES.MD#what-an-approval-covers) |
 
@@ -266,7 +267,7 @@ when the conclusion belongs to the group.
 
 ### Built-in issues
 
-These codes come from espalier rather than from a rule module. Their `rule` is `null` and their severity is fixed by espalier; the "severity is decided by the rule" principle does not apply where no rule exists to decide. The ones from matching, below, are errors. `guard_in_place`, [`malformed_ignore` and `unused_ignore`](#ignoring-a-warning) are warnings, and [`forbidden_ignore`](#ignoring-a-warning), a marker aimed at what cannot be ignored, is an error.
+These codes come from espalier rather than from a rule module. Their `rule` is `null` and their severity is fixed by espalier; the "severity is decided by the rule" principle does not apply where no rule exists to decide. The ones from matching, below, are errors. `guard_in_place`, [`malformed_ignore` and `unused_ignore`](#ignoring-a-warning) are warnings, and [`forbidden_ignore`](#ignoring-a-warning), a marker aimed at what cannot be ignored, is an error. Of the [markers of debt](#recording-debt), `malformed_debt` is a warning, and `unused_debt` and `forbidden_debt` are errors.
 
 `unexpected_path` — no structural rule owns this file.
 
@@ -369,12 +370,12 @@ emit({ code: "legacy_client", message: "…", severity: "warning", ignorable: fa
 ```
 
 The default is `true`. A reusable check exposes the choice as an argument,
-as it does severity. On an error it changes nothing, since an error is never
-ignored. A value other than `true` or `false` fails the run with
+as it does severity. On an error it forbids [recording it as debt](#recording-debt),
+since an error is never ignored. A value other than `true` or `false` fails the run with
 `invalid_issue`. Such a finding carries `"ignorable": false` in `jsonl` and
 the API, and `human` output ends its line with `(not ignorable)`, so a reader
-sees it before writing a marker for it. An ignorable finding, and an error,
-carry no `ignorable` field.
+sees it before writing a marker for it. An ignorable finding, and an error
+that can be recorded as debt, carry no `ignorable` field.
 
 **What is ignored still counts as reported.** An ignored issue does not
 appear in `human` output and does not count as a warning or an info, but the
@@ -449,13 +450,14 @@ only files with issues.
 
 **Opting a file out.** Detection is textual, so a file that only mentions a
 marker, such as this page or a test writing one into a string, is reported
-for it. Such a file names the two built-in warnings in a file marker:
+for it. Such a file names the built-in codes in a file marker:
 
 ```md
-<!-- espalier-ignore-file: unused_ignore, malformed_ignore (this page documents the markers) -->
+<!-- espalier-ignore-file: unused_ignore, malformed_ignore, unused_debt (this page documents the markers) -->
 ```
 
-For these two codes only, the file marker covers every such report in the
+`unused_debt` and `malformed_debt` are named the same way where a file mentions
+the [markers of debt](#recording-debt). For these four codes only, the file marker covers every such report in the
 file, whatever its line; when several file markers name a code, each of them
 counts as used. It is checked like any other marker: a code it names
 that silenced nothing is reported as `unused_ignore`, and that report cannot
@@ -466,6 +468,65 @@ always has a line, so nothing is reported at the file marker's site. A line
 or next-line marker naming any of the three codes is judged like any other:
 if that report is made at its site, as when a stale code beside it makes one,
 the marker is forbidden for it, and otherwise it is stale.
+
+## Recording debt
+
+A new rule often finds breaches that are real and cannot all be fixed at once.
+An error a rule reported can be recorded as debt where it is reported: a
+marker names its code and says why it stands. The error is still reported, as
+debt, and does not fail the run. Every breach without a marker fails it as before.
+
+```ts
+import { operators } from "../query/operators.js"; // espalier-debt: import_against_direction (moves below the catalog in the split)
+```
+
+An ignore marker says that a warning does not apply here. A debt marker says
+that the error is right and a fix is owed. The forms, the grammar and the places a marker
+works are those of [an ignore marker](#ignoring-a-warning):
+
+| Marker | Records an error with that code |
+|---|---|
+| `espalier-debt: code (reason)` | reported on the marker's line |
+| `espalier-debt-next-line: code (reason)` | reported on the line below the marker |
+| `espalier-debt-file: code (reason)` | reported on the file without a line (`line` is `null`) |
+
+A line marker covers its line alone, so the next breach in the same file is an
+error. A file marker covers every error with its code that has no line,
+later ones included, so a rule that reports the line keeps debt precise. A
+file that cannot hold a comment, or that a program writes again, cannot record debt.
+
+**What can be debt.** Only an error a rule's `lint` emitted. A warning or info has
+an ignore marker instead, a built-in issue such as `unexpected_path` has none, and a
+finding of a [`beforeRelease`](../../RELEASES.MD) has approval. A rule whose
+error nobody may leave standing emits it with `ignorable: false`:
+
+```js
+emit({ code: "secret_in_source", message: "…", ignorable: false });
+```
+
+**It stays in sight.** `human` output prints each debt on one line with its reason, without
+the rule's guidance, and the summary counts it apart: `2 errors, 14 debts`.
+In `jsonl` and the API the issue keeps the severity `error` and carries a `debt` field
+holding the marker's reason and line, so a consumer that counts errors leaves
+out those with the field.
+
+**It leaves when it is paid.** Three built-in issues report on debt markers, with the
+same `metadata` as those on ignore markers:
+
+- `unused_debt`, an error: no error with that code is reported at the site.
+  The debt was paid, so remove the marker. Only a complete run reports it, as it does
+  `unused_ignore`.
+- `forbidden_debt`, an error: what is reported there with that code cannot be
+  debt. `metadata.aimedAt` is `built-in`, `approvable` for a finding of a
+  `beforeRelease`, `not-error` for a warning or info, or `unignorable`.
+- `malformed_debt`, a warning: the marker names no code or gives no reason. It
+  records nothing, so the error it was meant for still fails the run.
+
+**Adding it needs approval.** `lint --base <rev>` reports each debt that is new
+since the revision as `debt_added`, whatever needs approval otherwise, and removing
+one is free: see [Debt](../../APPROVAL.MD#debt). A run without
+`--base` cannot tell new debt from old. In a project that never uses `--base`, anyone,
+an agent included, can record an error as debt and pass, and only the count shows it.
 
 ## Output
 
@@ -517,6 +578,13 @@ warning or info its rule forbids ignoring ends its line with
 
 See [Ignoring a warning](#ignoring-a-warning).
 
+Debt prints `debt` for its severity and its reason in parentheses. A rule that found nothing
+else in a file prints no guidance there:
+
+```text
+  3  debt  import_against_direction   the catalog imports src/query/operators.ts  (moves below the catalog in the split)
+```
+
 Built-in issues have no rule behind them, so they show the deepest recognized
 node beside each finding. `--no-guidance` omits prose while retaining every
 finding and the reference implementation, when present.
@@ -563,8 +631,8 @@ each issue retains its own guidance text unless `--no-guidance` is selected.
 
 | | |
 |---|---|
-| `0` | no error-severity issues |
-| `1` | one or more error-severity issues |
+| `0` | no error-severity issues, other than [debt](#recording-debt) |
+| `1` | one or more error-severity issues that are not debt |
 | `2` | operational failure |
 
 In a repository with child espaliers the code is the worst of every run: `2` if any espalier failed, otherwise `1` if any reported an error-severity issue, otherwise `0`.

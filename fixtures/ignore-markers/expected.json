@@ -320,7 +320,8 @@
       "code": "stop",
       "severity": "error",
       "rule": "[name].ts.mjs",
-      "line": 10
+      "line": 10,
+      "ignorable": false
     },
     {
       "path": "forbidden.ts",

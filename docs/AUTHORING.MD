@@ -134,8 +134,10 @@ source into `guidance`.
 
 An issue is an error unless the rule says otherwise. A
 [warning or info can be ignored](cli/lint/README.MD#ignoring-a-warning) at the site,
-with a reason. Where no exception is acceptable, report an error, or say
-`ignorable: false`.
+with a reason, and an error can be [recorded as debt](cli/lint/README.MD#recording-debt).
+So a new rule needs no list of the breaches it found: report each as an error, with its
+line, and mark those that must wait. An exception that is meant to stay is no debt, and
+belongs in the rule. Where neither is acceptable, say `ignorable: false`.
 
 ## Writing templates
 

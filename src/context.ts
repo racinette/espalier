@@ -109,8 +109,9 @@ export function createEmit(options: EmitOptions): { emit: (raw: unknown) => void
       description: options.description,
       referenceImplementation: options.referenceImplementation,
       ...(options.group === undefined ? {} : { group: options.group }),
-      // An error is never ignorable, so the field would say nothing there.
-      ...((ignorable && options.approvable === undefined) || severity === "error" ? {} : { ignorable: false as const }),
+      // An error can be recorded as debt unless the rule says otherwise; a
+      // beforeRelease's never can, which `approvable` says already.
+      ...(ignorable && (options.approvable === undefined || severity === "error") ? {} : { ignorable: false as const }),
       ...(options.approvable === undefined ? {} : { approvable: true as const }),
       ...(name === undefined ? {} : { key: name }),
     };

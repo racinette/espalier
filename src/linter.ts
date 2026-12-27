@@ -8,7 +8,7 @@ export interface LintIssue {
   code: string;
   message: string;
   severity?: Severity;
-  /** `false` forbids a marker to ignore this warning or info. docs/TYPES.MD. */
+  /** `false` forbids a marker to ignore this warning or info, or to record this error as debt. docs/TYPES.MD. */
   ignorable?: boolean;
   path?: string;
   line?: number;

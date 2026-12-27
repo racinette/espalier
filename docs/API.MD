@@ -134,9 +134,11 @@ invocations remain separate. See [lint](cli/lint/README.MD#ordering-and-duplicat
 An issue a marker in the repository ignored is returned like any other, with
 an `ignored` field, `{ reason: string; line: number }`, holding the marker's
 reason and line; an issue no marker ignored has no such field. A caller
-counting warnings filters on it, as the human summary does. A warning or info
-that its rule emitted with `ignorable: false`, or that comes from a
-`beforeRelease`, carries `ignorable: false`, and no other issue has the field. See
+counting warnings filters on it, as the human summary does. An error that a marker
+[records as debt](cli/lint/README.MD#recording-debt) keeps its severity and carries
+a `debt` field of the same shape. It does not fail `lint`, so a caller deciding whether
+a repository conforms counts the errors without the field. A finding that its rule emitted with
+`ignorable: false`, or a warning or info of a `beforeRelease`, carries `ignorable: false`, and no other issue has the field. See
 [Ignoring a warning](cli/lint/README.MD#ignoring-a-warning).
 
 An issue that a person may approve carries

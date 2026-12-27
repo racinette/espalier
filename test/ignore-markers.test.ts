@@ -70,9 +70,9 @@ test("a marker is found on a CRLF line, beside another marker, and on a last lin
   const { markers, malformed } = scan(text);
   assert.deepEqual(malformed, []);
   assert.deepEqual(markers, [
-    { form: "line", line: 2, column: 4, codes: ["a"], reason: "one" },
-    { form: "next-line", line: 2, column: 4 + `${IGNORE}: a (one) `.length, codes: ["b", "c"], reason: "two (nested)" },
-    { form: "file", line: 3, column: 4, codes: ["d"], reason: "three" },
+    { kind: "ignore", form: "line", line: 2, column: 4, codes: ["a"], reason: "one" },
+    { kind: "ignore", form: "next-line", line: 2, column: 4 + `${IGNORE}: a (one) `.length, codes: ["b", "c"], reason: "two (nested)" },
+    { kind: "ignore", form: "file", line: 3, column: 4, codes: ["d"], reason: "three" },
   ]);
 });
 
@@ -189,7 +189,7 @@ export async function lint({ emit }) { emit({ path: "a.ts", code: "far", severit
   });
 });
 
-test("jsonl and the API carry ignorable: false on a warning or info that sets it, and on nothing else", async () => {
+test("jsonl and the API carry ignorable: false on what sets it, an error included, and on nothing else", async () => {
   await scratch({
     "a.ts": [
       "REPORT(pinned,warning,fixed) REPORT(small,info,fixed)",
@@ -200,7 +200,7 @@ test("jsonl and the API carry ignorable: false on a warning or info that sets it
     assert.equal(shown.status, 1);
     const carried = (issues: Record<string, unknown>[]) =>
       issues.map((issue) => [issue["code"], "ignorable" in issue ? issue["ignorable"] : "absent"]);
-    const expected = [["pinned", false], ["small", false], ["plain", "absent"], ["hard", "absent"]];
+    const expected = [["pinned", false], ["small", false], ["plain", "absent"], ["hard", false]];
     assert.deepEqual(carried(lines(shown.stdout)), expected);
     const issues = await check({ cwd: root, jobs: 1 });
     assert.deepEqual(carried(issues as unknown as Record<string, unknown>[]), expected);

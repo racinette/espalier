@@ -215,17 +215,18 @@ What was repaired and comes back is new, and asks again.
 ### Approval in a commit gate
 
 A finding that a person may approve carries `approvable: true` in JSON output and in
-what [`check()`](API.MD) returns: every one of a `beforeRelease`, and those of
-`needsApproval`. A gate reads that field and needs no list of
+what [`check()`](API.MD) returns: every one of a `beforeRelease`, those of
+`needsApproval`, and [`debt_added`](APPROVAL.MD#debt). A gate reads that field and needs no list of
 codes, which goes stale in silence when a code is added:
 
 ```bash
 espalier lint --base HEAD --format jsonl > /tmp/findings.jsonl
-jq -e -s 'all(.[]; .kind != "failure" and (.severity != "error" or .approvable))' /tmp/findings.jsonl
+jq -e -s 'all(.[]; .kind != "failure" and (.severity != "error" or .approvable or .debt or .ignored))' /tmp/findings.jsonl
 ```
 
 The second command succeeds where nothing failed and every error is one that a person
-may approve.
+may approve, or one that a marker covers: [debt](cli/lint/README.MD#recording-debt) keeps the
+severity `error`, and debt that is new is a `debt_added` beside it.
 
 A rule cannot make its `beforeRelease` final. Its author would be deciding for whoever
 releases, and what must never pass in any version belongs in `lint`.

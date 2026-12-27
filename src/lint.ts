@@ -8,7 +8,7 @@ import { fail, OperationalError } from "./errors.js";
 import { startImplementations } from "./implementation.js";
 import { prepareAddons, snapshot, type Invocation, type Job, type ReleaseFiles, type SourceSnapshot } from "./execution.js";
 import { aggregateInvocations, aggregateMatches, aggregatesOf, fileInvocations, groupInvocations, groupPath, groupsOf, invoker, ownedFile, type Match, type OwnedFile } from "./invocations.js";
-import { applyMarkers } from "./suppression.js";
+import { addedDebt, applyMarkers, failing } from "./suppression.js";
 import { jobLimit, runJobs, type Jobs } from "./workers.js";
 import { requirements, structuralChecks, type CaptureValue, type Recognition, type UndeclaredDirectory } from "./match.js";
 import type { Issue, Reporter } from "./output.js";
@@ -19,7 +19,7 @@ import { excludedBy } from "./ignore.js";
 import { guardedModules } from "./guardMarks.js";
 import { boundaryChanges, configChange, copyAt, fileChanges, loadBase, ruleChanges, type Base } from "./changes.js";
 import { answersTo, checksReleases, governedAt, judgedBy, judgedFiles, lastRelease, newFindings, releaseInvocations, type Finding } from "./releases.js";
-import { hashFiles, resolveRevision } from "./git.js";
+import { hashFiles, readObjects, resolveRevision } from "./git.js";
 
 export interface LintOptions {
   cwd: string;
@@ -171,10 +171,24 @@ async function lintOne(
   }
   const { sources, inScope, complete, notices, partial } = run as Collected;
   const issues = applyMarkers(held, sources, { inScope, complete });
+  if (options.base !== undefined) issues.push(...debtSince(repository, issues.filter((issue) => inScope(issue.path)), options.base));
   for (const issue of issues) reporter.issue(issue);
   for (const notice of notices) reporter.warning(notice);
   if (partial !== null) reporter.warning(partial);
-  return issues.some((issue) => issue.severity === "error") ? 1 : 0;
+  return issues.some(failing) ? 1 : 0;
+}
+
+/**
+ * Debt that is new since the revision `--base` names. Read from git alone, so a
+ * revision without an espalier had none. docs/APPROVAL.MD "Debt".
+ */
+function debtSince(repository: Repository, issues: readonly Issue[], base: string): Issue[] {
+  const files = new Set(issues.flatMap((issue) => (issue.debt === undefined ? [] : [issue.path])));
+  if (files.size === 0) return [];
+  const { root } = repository.config;
+  const objects = new Map([...governedAt(repository, resolveRevision(root, base))].filter(([file]) => files.has(file)));
+  const contents = readObjects(root, [...objects.values()]);
+  return addedDebt(issues, new Map([...objects].map(([file, object]) => [file, contents.get(object)!.toString("utf8")])), base);
 }
 
 interface Collected {

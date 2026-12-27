@@ -335,6 +335,7 @@ Without `--base`, lint never consults git.
 | `approval_removed` | a rule or a file that needed approval no longer does, by [a change that took it away](#taking-approval-away) |
 | `config_changed` | in `espalier.config.yaml`, `extends` or `root` changed where the revision extends a base; or, while anything needed approval, `extends`, `root`, `addons` or [`lint.released`](CONFIG.MD#lintreleased) changed, or the module `lint.released` names or a file it imports |
 | `untraceable_import` | a module whose rule needs approval, or a repository file it imports, imports a computed path |
+| `debt_added` | an error was [recorded as debt](cli/lint/README.MD#recording-debt), whatever needs approval: see [Debt](#debt) |
 
 They are errors, and name the revision as `base` in their metadata. Each is
 [`approvable`](RELEASES.MD#approval-in-a-commit-gate) in JSON output but
@@ -371,6 +372,20 @@ before a failing check may be overridden:
     fetch-depth: 0 # the revision, and the tags a beforeRelease compares with
 - run: npx espalier lint --base origin/main
 ```
+
+### Debt
+
+A marker that [records an error as debt](cli/lint/README.MD#recording-debt) lets the
+run pass, so adding one always needs approval. No setting asks for it or turns it off.
+`debt_added` is reported on the marker's line, with the marker's `code` and
+`reason` and the `base` in its metadata. Removing debt is free.
+
+Debt is compared for each file and code, line markers and file markers apart. Moving
+the line, or rewording the reason, adds none. Debt that moves to another
+file, a renamed one included, is new there and is reported again. One debt paid and
+another with the same code taken on in the same file count as no change. What the
+revision recorded is read from its files in git, so where it had no espalier yet
+every debt is new.
 
 ### In a project with a base
 

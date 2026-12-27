@@ -13,7 +13,7 @@ forbidden.ts
   7  warning  mixed   warning mixed on this line, fixed  (not ignorable)
   8  warning  locked   warning locked on this line, fixed  (not ignorable)
   8  error  fatal   error fatal on this line
-  10  error  stop   error stop on this line, fixed
+  10  error  stop   error stop on this line, fixed  (not ignorable)
   warning  entire   warning entire on the file, fixed  (not ignorable)
   info  slight   info slight on the file, fixed  (not ignorable)
   2:4  error  forbidden_ignore   `entire` is reported on this file by a rule that forbids ignoring it; fix what it reports instead, and remove it from this espalier-ignore-file marker

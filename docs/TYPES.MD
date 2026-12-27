@@ -832,18 +832,19 @@ matcher enforces that relationship before `lint` runs.
  *
  * A `warning` or `info` can be ignored at the site: a marker in the file
  * the issue is reported on names its code and gives a reason. An `error`
- * cannot be ignored. A rule whose finding nobody may wave through reports
- * an error, or, to keep it a warning or info, sets `ignorable: false`.
- * See docs/cli/lint/README.MD "Ignoring a warning".
+ * cannot be ignored, but a marker can record it as debt, which is still
+ * reported and does not fail the run. A rule whose finding nobody may wave
+ * through sets `ignorable: false`, whatever its severity.
+ * See docs/cli/lint/README.MD "Ignoring a warning" and "Recording debt".
  *
  * @property {boolean} [ignorable=true]
- * Whether a marker may ignore this warning or info at the site. Decided by
+ * Whether a marker may ignore this warning or info at the site, or record
+ * this error as debt. Decided by
  * the rule, never by configuration; a reusable check exposes it as an
  * argument, as it does severity. With `false`, the finding is reported
  * whatever marker names its code, and the marker is reported as the error
- * `forbidden_ignore`. It changes nothing on an `error`, which is never
- * ignored. Reported issues carry `ignorable: false` only when it is false
- * on a warning or info, and no field otherwise.
+ * `forbidden_ignore`, or `forbidden_debt` on an error. Reported issues carry
+ * `ignorable: false` only when it is false, and no field otherwise.
  *
  * @property {string} [path]
  * Attach the issue to a different file than the one being linted.

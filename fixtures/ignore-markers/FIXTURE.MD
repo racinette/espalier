@@ -47,8 +47,8 @@ is reported there by espalier itself, so the marker is forbidden for it, with
   reported, and the marker is forbidden for that report;
 - a line marker naming `forbidden_ignore` beside an error: the marker is
   forbidden for the error, and then for the report that says so. The rule
-  emits the error with `ignorable: false`, which an error accepts and which
-  changes nothing;
+  emits the error with `ignorable: false`, which forbids recording
+  it as debt and is reported with it;
 - a file marker naming `forbidden_ignore`: that report always has a line,
   so nothing is reported at the file marker's site, and the code is stale,
   reported as `unused_ignore` like any other.

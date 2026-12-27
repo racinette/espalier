@@ -1,0 +1,36 @@
+
+mixed.ts
+
+    Guidance (a module):
+      Reports what each line asks it to: `REPORT(code,severity)` on that line, and
+      `FILEREPORT(code,severity)` on the file, without a line. A third argument,
+      `fixed`, forbids covering the finding with a marker.
+
+  1  debt  owed   error owed on this line  (known)
+  2  error  owed   error owed on this line
+  4:4  error  unused_debt   no error `owed` is reported on this file without a line; remove it from this espalier-debt-file marker
+
+owed.ts
+  2  debt  owed   error owed on this line  (the split moves it)
+  4  debt  owed   error owed on this line  (the line below)
+  debt  whole   error whole on the file  (the file as such)
+
+refused.ts
+
+    Guidance (a module): printed above, under mixed.ts
+
+  1  error  pinned   error pinned on this line, fixed  (not ignorable)
+  2  warning  soft   warning soft on this line
+  3  error  hard   error hard on this line
+  5  error  owed   error owed on this line
+  5:36  warning  malformed_debt   this espalier-debt marker gives no reason in parentheses after its codes, so it records nothing
+  1:44  error  forbidden_debt   `pinned` is reported on line 1 by a rule that forbids recording it as debt; fix what it reports instead, and remove it from this espalier-debt marker
+  2:38  error  forbidden_debt   `soft` is reported on line 2 as a warning or info, and only an error can be debt; remove it from this espalier-debt marker
+  3:36  error  forbidden_ignore   `hard` is reported on line 3 as an error, and an error cannot be ignored; remove it from this espalier-ignore marker
+  4:17  error  unused_debt   no error `paid` is reported on line 4; remove it from this espalier-debt marker
+
+stray.txt
+  error  unexpected_path   this path is not declared in the espalier
+  1:4  error  forbidden_debt   `unexpected_path` is reported on this file by espalier itself, and a built-in issue cannot be debt; remove it from this espalier-debt-file marker
+
+11 errors, 2 warnings, 4 debts, 3 ignored

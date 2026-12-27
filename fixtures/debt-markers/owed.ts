@@ -1,0 +1,5 @@
+// The marker of each form, on what it covers. FILEREPORT(whole,error)
+const a = 1; // REPORT(owed,error) espalier-debt: owed (the split moves it)
+// espalier-debt-next-line: owed (the line below)
+const b = 2; // REPORT(owed,error)
+// espalier-debt-file: whole (the file as such)

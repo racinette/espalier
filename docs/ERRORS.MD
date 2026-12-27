@@ -12,16 +12,18 @@ Seven codes are **issues** rather than failures and are not listed here:
 `unexpected_path`, `missing_required_file`, `missing_required_directory`,
 `missing_required_match`, `missing_required_group`, `undeclared_instance` and
 `outside_declared_group`. They come from matching, exit `1`, and are documented in [MATCHING.MD](MATCHING.MD#built-in-issues) and [cli/lint/README.MD](cli/lint/README.MD#built-in-issues).
-Six more come from checking a change against a base revision and are documented
+Seven more come from checking a change against a base revision and are documented
 in [APPROVAL.MD](APPROVAL.MD#checking-against-a-base-revision): `rule_changed`,
-`rule_added`, `file_changed`, `approval_removed`, `config_changed` and
-`untraceable_import`.
+`rule_added`, `file_changed`, `approval_removed`, `config_changed`,
+`untraceable_import` and `debt_added`.
 One more, `guard_in_place`, is a warning that a module still carries a guard,
 documented in [cli/guard/README.MD](cli/guard/README.MD#one-guard-at-a-time).
 Three more are about markers that ignore a warning at the site, documented in
 [cli/lint/README.MD](cli/lint/README.MD#ignoring-a-warning):
 `malformed_ignore` and `unused_ignore` are warnings, and `forbidden_ignore`, a
 marker aimed at what cannot be ignored, is an error that exits `1`.
+Three are about markers that [record an error as debt](cli/lint/README.MD#recording-debt):
+`malformed_debt` is a warning, and `unused_debt` and `forbidden_debt` are errors.
 
 Codes emitted by rule modules are free-form strings chosen by their authors. `espalier` neither validates nor namespaces them. Everything below is `espalier`'s own.
 

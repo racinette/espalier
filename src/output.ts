@@ -41,8 +41,13 @@ export interface Issue {
    */
   ignored?: { reason: string; line: number };
   /**
-   * Present only on a rule's warning or info that forbids ignoring it, and
-   * then always `false`. docs/cli/lint/README.MD "Ignoring a warning".
+   * Present only on a rule's error whose marker records it as debt, which does
+   * not fail the run. docs/cli/lint/README.MD "Recording debt".
+   */
+  debt?: { reason: string; line: number };
+  /**
+   * Present only on a rule's finding that no marker may cover, and then always
+   * `false`. docs/cli/lint/README.MD "Ignoring a warning".
    */
   ignorable?: false;
   /**
@@ -190,6 +195,7 @@ function serialize(issue: Issue): string {
     ...(issue.approvable === true ? { approvable: true } : {}),
     ...(issue.key === undefined ? {} : { key: issue.key }),
     ...(issue.ignored === undefined ? {} : { ignored: issue.ignored }),
+    ...(issue.debt === undefined ? {} : { debt: issue.debt }),
   });
 }
 
@@ -368,6 +374,17 @@ class HumanReporter implements Reporter {
     this.destination.write(`\n${summary}\n`);
   }
 
+  private finding(issue: Issue): void {
+    const position =
+      issue.line === null
+        ? ""
+        : `${issue.line}${issue.column === null ? "" : `:${issue.column}`}  `;
+    // Said where the finding is read, before anyone writes a marker
+    // for it; the build report marks an optional file the same way.
+    const mark = issue.debt !== undefined ? `  (${issue.debt.reason})` : issue.ignorable === false ? "  (not ignorable)" : "";
+    this.destination.write(`  ${position}${issue.debt === undefined ? issue.severity : "debt"}  ${issue.code}   ${issue.message}${mark}\n`);
+  }
+
   finish(): void {
     // An operational failure here means the run produced nothing to summarize.
     // What it found before that is still shown, without a tally.
@@ -430,7 +447,13 @@ class HumanReporter implements Reporter {
       }
 
       for (const group of rules.values()) {
-        const first = group[0]!;
+        // Debt is a line and its reason. The guidance is for who has something
+        // to fix now, and known debt must not bury that.
+        const first = group.find((issue) => issue.debt === undefined);
+        if (first === undefined) {
+          for (const issue of group) this.finding(issue);
+          continue;
+        }
         if (first.guidance !== null) {
           const heading = first.description == null ? "Guidance:" : `Guidance (${first.description}):`;
           const key = JSON.stringify([first.espalier ?? null, first.rule, first.group, first.description, first.guidance]);
@@ -444,14 +467,7 @@ class HumanReporter implements Reporter {
         if (first.guidance !== null || first.referenceImplementation != null) this.destination.write("\n");
 
         for (const issue of group) {
-          const position =
-            issue.line === null
-              ? ""
-              : `${issue.line}${issue.column === null ? "" : `:${issue.column}`}  `;
-          // Said where the finding is read, before anyone writes a marker
-          // for it; the build report marks an optional file the same way.
-          const mark = issue.ignorable === false ? "  (not ignorable)" : "";
-          this.destination.write(`  ${position}${issue.severity}  ${issue.code}   ${issue.message}${mark}\n`);
+          this.finding(issue);
 
           const recognized = issue.metadata["recognized"];
           if (typeof recognized === "string") {
@@ -470,13 +486,15 @@ class HumanReporter implements Reporter {
     }
 
     const counts = { error: 0, warning: 0, info: 0 };
-    for (const issue of shown) counts[issue.severity] += 1;
+    const debts = shown.filter((issue) => issue.debt !== undefined).length;
+    for (const issue of shown) if (issue.debt === undefined) counts[issue.severity] += 1;
     const ignored = this.issues.length - shown.length;
 
     const summary = [
       ...(["error", "warning", "info"] as const)
         .filter((severity) => counts[severity] > 0)
         .map((severity) => `${counts[severity]} ${severity}${counts[severity] === 1 ? "" : "s"}`),
+      ...(debts > 0 ? [`${debts} debt${debts === 1 ? "" : "s"}`] : []),
       ...(ignored > 0 ? [`${ignored} ignored`] : []),
     ].join(", ");
 

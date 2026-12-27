@@ -1,0 +1,239 @@
+{
+  "exit": 1,
+  "human": "human/report.txt",
+  "issues": [
+    {
+      "path": "stray.txt",
+      "code": "unexpected_path",
+      "message": "this path is not declared in the espalier",
+      "severity": "error",
+      "rule": null,
+      "metadata": {
+        "recognized": null,
+        "captures": {},
+        "declared": []
+      }
+    },
+    {
+      "path": "mixed.ts",
+      "code": "owed",
+      "message": "error owed on this line",
+      "severity": "error",
+      "rule": "[name].ts.mjs",
+      "line": 1,
+      "debt": {
+        "reason": "known",
+        "line": 1
+      }
+    },
+    {
+      "path": "mixed.ts",
+      "code": "owed",
+      "message": "error owed on this line",
+      "severity": "error",
+      "rule": "[name].ts.mjs",
+      "line": 2
+    },
+    {
+      "path": "mixed.ts",
+      "code": "soft",
+      "message": "warning soft on this line",
+      "severity": "warning",
+      "rule": "[name].ts.mjs",
+      "line": 3,
+      "ignored": {
+        "reason": "does not apply here",
+        "line": 3
+      }
+    },
+    {
+      "path": "owed.ts",
+      "code": "owed",
+      "message": "error owed on this line",
+      "severity": "error",
+      "rule": "[name].ts.mjs",
+      "line": 2,
+      "debt": {
+        "reason": "the split moves it",
+        "line": 2
+      }
+    },
+    {
+      "path": "owed.ts",
+      "code": "owed",
+      "message": "error owed on this line",
+      "severity": "error",
+      "rule": "[name].ts.mjs",
+      "line": 4,
+      "debt": {
+        "reason": "the line below",
+        "line": 3
+      }
+    },
+    {
+      "path": "owed.ts",
+      "code": "whole",
+      "message": "error whole on the file",
+      "severity": "error",
+      "rule": "[name].ts.mjs",
+      "debt": {
+        "reason": "the file as such",
+        "line": 5
+      }
+    },
+    {
+      "path": "refused.ts",
+      "code": "pinned",
+      "message": "error pinned on this line, fixed",
+      "severity": "error",
+      "rule": "[name].ts.mjs",
+      "line": 1,
+      "ignorable": false
+    },
+    {
+      "path": "refused.ts",
+      "code": "soft",
+      "message": "warning soft on this line",
+      "severity": "warning",
+      "rule": "[name].ts.mjs",
+      "line": 2
+    },
+    {
+      "path": "refused.ts",
+      "code": "hard",
+      "message": "error hard on this line",
+      "severity": "error",
+      "rule": "[name].ts.mjs",
+      "line": 3
+    },
+    {
+      "path": "refused.ts",
+      "code": "owed",
+      "message": "error owed on this line",
+      "severity": "error",
+      "rule": "[name].ts.mjs",
+      "line": 5
+    },
+    {
+      "path": "notes.md",
+      "code": "malformed_debt",
+      "message": "this espalier-debt marker lists something other than codes separated by commas, so it records nothing",
+      "severity": "warning",
+      "rule": null,
+      "line": 2,
+      "column": 46,
+      "ignored": {
+        "reason": "this page shows the markers",
+        "line": 1
+      }
+    },
+    {
+      "path": "refused.ts",
+      "code": "malformed_debt",
+      "message": "this espalier-debt marker gives no reason in parentheses after its codes, so it records nothing",
+      "severity": "warning",
+      "rule": null,
+      "line": 5,
+      "column": 36
+    },
+    {
+      "path": "mixed.ts",
+      "code": "unused_debt",
+      "message": "no error `owed` is reported on this file without a line; remove it from this espalier-debt-file marker",
+      "severity": "error",
+      "rule": null,
+      "line": 4,
+      "column": 4,
+      "metadata": {
+        "code": "owed",
+        "form": "file"
+      }
+    },
+    {
+      "path": "notes.md",
+      "code": "unused_debt",
+      "message": "no error `code` is reported on line 2; remove it from this espalier-debt marker",
+      "severity": "error",
+      "rule": null,
+      "line": 2,
+      "column": 8,
+      "metadata": {
+        "code": "code",
+        "form": "line"
+      },
+      "ignored": {
+        "reason": "this page shows the markers",
+        "line": 1
+      }
+    },
+    {
+      "path": "refused.ts",
+      "code": "forbidden_debt",
+      "message": "`pinned` is reported on line 1 by a rule that forbids recording it as debt; fix what it reports instead, and remove it from this espalier-debt marker",
+      "severity": "error",
+      "rule": null,
+      "line": 1,
+      "column": 44,
+      "metadata": {
+        "code": "pinned",
+        "form": "line",
+        "aimedAt": "unignorable"
+      }
+    },
+    {
+      "path": "refused.ts",
+      "code": "forbidden_debt",
+      "message": "`soft` is reported on line 2 as a warning or info, and only an error can be debt; remove it from this espalier-debt marker",
+      "severity": "error",
+      "rule": null,
+      "line": 2,
+      "column": 38,
+      "metadata": {
+        "code": "soft",
+        "form": "line",
+        "aimedAt": "not-error"
+      }
+    },
+    {
+      "path": "refused.ts",
+      "code": "forbidden_ignore",
+      "message": "`hard` is reported on line 3 as an error, and an error cannot be ignored; remove it from this espalier-ignore marker",
+      "severity": "error",
+      "rule": null,
+      "line": 3,
+      "column": 36,
+      "metadata": {
+        "code": "hard",
+        "form": "line",
+        "aimedAt": "error"
+      }
+    },
+    {
+      "path": "refused.ts",
+      "code": "unused_debt",
+      "message": "no error `paid` is reported on line 4; remove it from this espalier-debt marker",
+      "severity": "error",
+      "rule": null,
+      "line": 4,
+      "column": 17,
+      "metadata": {
+        "code": "paid",
+        "form": "line"
+      }
+    },
+    {
+      "path": "stray.txt",
+      "code": "forbidden_debt",
+      "message": "`unexpected_path` is reported on this file by espalier itself, and a built-in issue cannot be debt; remove it from this espalier-debt-file marker",
+      "severity": "error",
+      "rule": null,
+      "line": 1,
+      "column": 4,
+      "metadata": {
+        "code": "unexpected_path",
+        "form": "file",
+        "aimedAt": "built-in"
+      }
+    }
+  ]
+}
