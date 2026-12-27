@@ -37,7 +37,7 @@ const USAGE = `espalier <command> [options]
   examples [name]       locate a worked example; --copy <dir> copies it
 
   top-level options:
-  -h, --help            print this short synopsis
+  -h, --help            print this short synopsis, or one command's after its name
   --version             print the installed package version
 
   options shared by every command except create, help, and examples:
@@ -86,6 +86,22 @@ const USAGE = `espalier <command> [options]
   --no-build            do not rebuild the generated documentation
   --dry-run             print what would be written, write nothing
 `;
+
+/** Whether a command was asked for its help; what follows `--` is an operand. */
+function asksHelp(args: string[]): boolean {
+  const end = args.indexOf("--");
+  return (end === -1 ? args : args.slice(0, end)).some((arg) => arg === "--help" || arg === "-h");
+}
+
+/** One command's part of the synopsis, taken from it so the two cannot differ. */
+function usageOf(command: string): string {
+  const [commands = "", ...sections] = USAGE.split("\n\n").slice(1);
+  const lines = commands.split("\n").filter((line) => line.trim().split(" ")[0] === command);
+  const options = sections.filter((section) => section.startsWith(`  ${command} only:`)
+    || (command !== "create" && section.startsWith("  options shared by every command")));
+  return `${[`espalier ${command}`, lines.join("\n"), ...options.map((section) => section.trimEnd()),
+    `  \`espalier help ${command}\` prints the whole page.`].join("\n\n")}\n`;
+}
 
 async function runCreate(argv: string[]): Promise<number> {
   const reporter = createReporter("human", "stdout", process.cwd(), "create");
@@ -145,6 +161,11 @@ async function main(): Promise<number> {
 
   if (command === "help") return help(argv[1]);
   if (command === "examples") return examples(argv.slice(1));
+  // After a path, everything `create` is given is its own to read.
+  if (command === "create" ? asksHelp(argv.slice(1, 2)) : asksHelp(argv.slice(1))) {
+    process.stdout.write(usageOf(command));
+    return 0;
+  }
   if (command === "create") return await runCreate(argv.slice(1));
 
   let values: Record<string, unknown>;

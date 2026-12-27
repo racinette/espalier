@@ -8,7 +8,7 @@ espalier help authoring
 espalier help types
 ```
 
-The pages live in the installed package. The running binary prints its own copy, so the pages always describe the version that runs: `espalier help types` prints TYPES.MD from the running version. There is no machine path in the interface, and no GitHub URL. `--help` remains the short synopsis of commands and flags; this command is the manual. `espalier --version` prints the installed package version as a single line, without loading a repository or configuration.
+The pages live in the installed package. The running binary prints its own copy, so the pages always describe the version that runs: `espalier help types` prints TYPES.MD from the running version. There is no machine path in the interface, and no GitHub URL. `--help` remains the short synopsis of commands and flags, and after a command's name, as in `espalier lint --help`, that command's part of it; this command is the manual. For `create`, `--help` stands in place of the path: after one, `espalier create <path> help` is the request. `espalier --version` prints the installed package version as a single line, without loading a repository or configuration.
 
 ## Usage
 

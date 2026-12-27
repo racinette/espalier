@@ -135,6 +135,25 @@ test("--help and -h are the same request, and succeed", () => {
   });
 });
 
+test("every command prints its own part of the synopsis for --help, without a repository", () => {
+  scratch((root) => {
+    for (const command of ["init", "migrate", "build", "adopt", "create", "lint", "explain", "guard", "unguard"]) {
+      const long = run(root, [command, "--help"]);
+      assert.equal(long.status, 0, command);
+      assert.equal(long.stderr, "", command);
+      assert.match(long.stdout, new RegExp(`^espalier ${command}\n\n  ${command} `), command);
+      assert.match(long.stdout, new RegExp(`\`espalier help ${command}\` prints the whole page\\.\n$`), command);
+      assert.equal(run(root, [command, "-h"]).stdout, long.stdout, command);
+      // Another command's options are not this one's.
+      assert.equal(/lint only:/.test(long.stdout), command === "lint", command);
+      assert.equal(/options shared by every command/.test(long.stdout), command !== "create", command);
+    }
+    // Beside other arguments it is still a request for help, but not after `--`.
+    assert.equal(run(root, ["lint", "src", "--base", "main", "--help"]).stdout, run(root, ["lint", "--help"]).stdout);
+    assert.doesNotMatch(run(root, ["lint", "--", "--help"]).stdout, /^espalier lint/);
+  });
+});
+
 test("--version prints the installed package version without loading the repository", () => {
   scratch((root) => {
     writeFileSync(path.join(root, "espalier.config.yaml"), "not: valid: yaml\n");
